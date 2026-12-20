@@ -71,7 +71,10 @@ function escapeCsv(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-// Returns "active", "inactive", or null when an open invitation has no verified or active account behind it.
+// Staff open reset links on their own devices, so they must always point at the live app.
+const STAFF_APP_ORIGIN = "https://app.pumpk.media";
+
+// Returns "active" or "inactive" when an open invitation belongs to a verified account, otherwise null.
 function invitationAccountState(invitation, users, memberDetails) {
   if (["accepted", "revoked"].includes(invitation.status)) return null;
   const email = invitation.email?.toLowerCase();
@@ -79,9 +82,8 @@ function invitationAccountState(invitation, users, memberDetails) {
     || users.find((member) => email && member.email?.toLowerCase() === email);
   const accountId = account?.id || invitation.auth_user_id;
   const verified = Boolean(accountId && memberDetails.find((member) => member.id === accountId)?.email_confirmed_at);
-  const status = account ? profileOf(account).status : null;
-  if (!verified && status !== "active") return null;
-  return status === "inactive" ? "inactive" : "active";
+  if (!verified) return null;
+  return account && profileOf(account).status === "inactive" ? "inactive" : "active";
 }
 
 function invitationStatusLabel(status) {
@@ -338,7 +340,7 @@ export default function Staff() {
     if (invitationActionId || !window.confirm(`Send a password reset email to ${invitation.email}?`)) return;
     setInvitationActionId(invitation.id);
     try {
-      await authService.requestPasswordReset(invitation.email);
+      await authService.requestPasswordReset(invitation.email, STAFF_APP_ORIGIN);
       toast({ title: "Password reset requested", description: `A password reset email was requested for ${invitation.email}.` });
     } catch (error) {
       console.error("Staff password reset failed:", error);

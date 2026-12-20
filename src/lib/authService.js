@@ -167,10 +167,10 @@ export const authService = {
     if (error) throw error;
   },
 
-  async requestPasswordReset(email) {
+  async requestPasswordReset(email, appOrigin = window.location.origin) {
     const client = requireSupabase();
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${appOrigin}/reset-password`,
     });
     if (error) throw error;
   },
