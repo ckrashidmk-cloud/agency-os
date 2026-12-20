@@ -53,7 +53,8 @@ function statusLabel(status) {
   })[status] || status || "Not checked";
 }
 
-function resendVerificationState(value) {
+function resendVerificationState(rawValue) {
+  const value = String(rawValue || "").toLowerCase();
   if (value === "verified") return "verified";
   if (["failed", "not_verified"].includes(value)) return "failed";
   return "pending_verification";
@@ -181,7 +182,7 @@ export default function EmailSettingsPanel() {
       setSettings(loadedSettings);
       setDomainInput(result.status?.senderDomain || "");
       setDomainDetails(result.status?.senderDomainRecords?.length
-        ? { name: result.status.senderDomain, status: result.status.senderDomainStatus, records: result.status.senderDomainRecords }
+        ? { name: result.status.senderDomainMatchedName || result.status.senderDomain, status: result.status.senderDomainStatus, records: result.status.senderDomainRecords }
         : null);
       if (result.settings?.test_subject) setTestSubject(result.settings.test_subject);
       if (result.settings?.test_body) setTestMessage(result.settings.test_body);
@@ -321,9 +322,15 @@ export default function EmailSettingsPanel() {
   const secretDialogTitle = keyDialog === "remove" ? "Remove Resend API key" : keyDialog === "rotate" ? "Rotate Resend API key" : "Configure Resend API key";
   const latestTest = activity.find((item) => item.email_type === "test");
   const lastSuccessfulSend = activity.find((item) => item.status === "accepted");
+  const domainUnchecked = status?.senderDomainStatus === "unable_to_check";
+  const matchedDomain = status?.senderDomainMatchedName;
+  const domainDetail = domainUnchecked ? "Could not check"
+    : status?.senderDomainVerified
+      ? matchedDomain && matchedDomain.toLowerCase() !== status.senderDomain ? `OK (via ${matchedDomain})` : "OK"
+      : matchedDomain ? `Not verified (Resend status for ${matchedDomain}: ${status.senderDomainStatus})` : undefined;
   const checklist = [
     { label: "API key OK", ok: status?.apiKeyStatus === "verified" },
-    { label: "Domain verified", ok: status?.senderDomainVerified },
+    { label: "Domain verified", ok: status?.senderDomainVerified, state: domainUnchecked ? "unable_to_check" : undefined, detail: domainDetail },
     { label: "Sender saved", ok: status?.senderEmailSaved },
     { label: "URL valid (public HTTPS)", ok: status?.applicationUrlPublicHttps },
   ];
@@ -344,7 +351,7 @@ export default function EmailSettingsPanel() {
               <div className="grid gap-1.5"><Label htmlFor="email-org-name">Organization name</Label><Input id="email-org-name" value={settings.organization_name} onChange={(event) => setField("organization_name", event.target.value)} maxLength={120} /></div>
               <div className="grid gap-1.5"><Label htmlFor="email-sender-name">Sender display name</Label><Input id="email-sender-name" value={settings.sender_name} onChange={(event) => setField("sender_name", event.target.value)} maxLength={120} placeholder="Agency Planner" /></div>
               <div className="grid gap-1.5"><Label htmlFor="email-sender-address">Sender email address</Label><Input id="email-sender-address" type="email" value={settings.sender_email} onChange={(event) => { setSaveError(""); setField("sender_email", event.target.value); }} maxLength={254} placeholder="info@pumpk.media" /></div>
-              <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="email-app-url">Application URL</Label><Input id="email-app-url" type="url" value={settings.application_url} onChange={(event) => setField("application_url", event.target.value)} placeholder="https://your-agency.example" /><p className="text-xs text-muted-foreground">Use a public HTTPS URL for invitations. HTTP is accepted for localhost development only.</p>{status?.applicationUrlIsLocal && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">Application URL is localhost. Invitation links will only work on this computer. You must confirm before sending invitations to other people.</p>}</div>
+              <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="email-app-url">Application URL</Label><Input id="email-app-url" type="url" value={settings.application_url} onChange={(event) => setField("application_url", event.target.value)} placeholder="https://your-agency.example" /><p className="text-xs text-muted-foreground">Use a public HTTPS URL for invitations. HTTP is accepted for localhost development only.</p>{!settings.application_url?.trim() && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Application URL is empty. Enter <strong>https://app.pumpk.media</strong> and save the email settings.</p>}{status?.applicationUrlIsLocal && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">Application URL is localhost. Invitation links will only work on this computer. You must confirm before sending invitations to other people.</p>}</div>
               <div className="grid gap-1.5"><Label htmlFor="email-expiry">Invitation expiration (hours)</Label><Input id="email-expiry" type="number" min="1" max="168" value={settings.invitation_expiry_hours} onChange={(event) => setField("invitation_expiry_hours", Number(event.target.value))} /></div>
               <div className="grid gap-1.5"><Label>Email sending status</Label><div className="flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm" role="status"><StatusIcon status={status?.configurationVerified ? "verified" : "failed"} />{status?.configurationVerified ? "Verified" : status?.configurationIssues?.join("; ") || "Configuration has not been verified."}</div></div>
             </div>
@@ -379,7 +386,7 @@ export default function EmailSettingsPanel() {
       <section className="rounded-xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4"><div><h2 className="font-semibold">Email setup checklist</h2><p className="mt-1 text-sm text-muted-foreground">Checked {formatTime(status?.lastVerifiedAt)}. “Verified” requires all four configuration checks to pass.</p></div><Button variant="outline" onClick={() => refresh("verify")} disabled={loading} className="gap-2"><ShieldCheck className="h-4 w-4" />Verify again</Button></div>
         <div className="space-y-2 p-5">
-          {checklist.map((item) => <div key={item.label} className="flex items-center gap-2 text-sm"><StatusIcon status={item.ok ? "verified" : "failed"} /><span>{item.label}: {item.ok ? "OK" : "Missing or not verified"}</span></div>)}
+          {checklist.map((item) => <div key={item.label} className="flex items-center gap-2 text-sm"><StatusIcon status={item.state || (item.ok ? "verified" : "failed")} /><span>{item.label}: {item.detail || (item.ok ? "OK" : "Missing or not verified")}</span></div>)}
           <div className="border-t pt-3 text-sm"><span className="font-medium">Last test result: </span>{latestTest ? `${activityFields(latestTest).status} · ${formatTime(latestTest.created_at)}${activityFields(latestTest).error ? ` · ${activityFields(latestTest).error}` : ""}` : "No test email recorded yet."}</div>
           <div className="text-sm"><span className="font-medium">Last successful send: </span>{lastSuccessfulSend ? `${activityFields(lastSuccessfulSend).type} to ${activityFields(lastSuccessfulSend).recipient} · ${formatTime(lastSuccessfulSend.created_at)}` : "No successful send recorded yet."}</div>
           {status?.checks?.filter((check) => check.status === "unable_to_check").map((check) => <p key={check.name} className="text-sm text-amber-700 dark:text-amber-300" role="status">{check.name}: {check.error || "Unable to check."}</p>)}

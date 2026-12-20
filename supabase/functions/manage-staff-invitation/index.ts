@@ -5,7 +5,6 @@ import { isAllowedApplicationOrigin, isLocalhostUrl, isValidApplicationUrl } fro
 type InvitationEmailConfiguration = {
   error: string | null;
   sender?: string;
-  senderDomain?: string;
   appSiteUrl?: string;
   organizationName?: string;
   expiryHours?: number;
@@ -91,33 +90,10 @@ async function verifyInvitationEmailConfiguration(adminClient: ReturnType<typeof
   if (!isAllowedApplicationOrigin(appSiteUrl, Deno.env.get("APP_SITE_URL") || "")) {
     return { error: "The saved Application URL does not match APP_SITE_URL. Set both to the same public origin so Edge Function CORS allows invitations." };
   }
-  const senderMatch = /<([^<>]+)>/.exec(fromAddress);
-  const senderEmail = (senderMatch?.[1] || fromAddress).trim();
-  const senderDomain = senderEmail.split("@")[1]?.toLowerCase();
-  if (!senderDomain) return { error: "The configured invitation sender address is invalid." };
-
-  try {
-    const response = await fetch("https://api.resend.com/domains", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(8000),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const detail = typeof payload?.message === "string" ? safeProviderError(payload.message) : `HTTP ${response.status}`;
-      return { error: `Could not verify the invitation sender with Resend: ${detail}` };
-    }
-    const domain = (Array.isArray(payload?.data) ? payload.data : [])
-      .find((entry: { name?: string }) => entry.name?.toLowerCase() === senderDomain);
-    if (domain?.status !== "verified") {
-      return { error: `Invitation sender domain ${senderDomain} is not verified in Resend.` };
-    }
-  } catch {
-    return { error: "Could not reach Resend to verify the invitation sender domain." };
-  }
+  // Sender domain status is not checked here: Resend accepts or rejects the send itself, and its error is reported.
   return {
     error: null,
     sender: fromAddress,
-    senderDomain,
     appSiteUrl,
     organizationName: settings.organization_name,
     expiryHours: settings.invitation_expiry_hours,
@@ -495,11 +471,19 @@ Deno.serve(async (request) => {
     if (!invite || ["accepted", "revoked"].includes(invite.status)) {
       return response({ error: "This invitation is no longer pending." }, 409, origin);
     }
+    let accountKept = false;
     if (invite.auth_user_id) {
-      const { data: authUser } = await adminClient.auth.admin.getUserById(invite.auth_user_id);
-      if (authUser.user?.email_confirmed_at) {
-        return response({ error: "This person has already verified their email. Deactivate their staff profile instead." }, 409, origin);
-      }
+      const { data: authUser, error: authUserError } = await adminClient.auth.admin.getUserById(invite.auth_user_id);
+      const { data: accountProfile, error: accountProfileError } = await adminClient
+        .from("agency_profiles")
+        .select("status")
+        .eq("id", invite.auth_user_id)
+        .maybeSingle();
+      if (authUserError || accountProfileError) return response({ error: "Could not inspect the invited account. Nothing was revoked." }, 502, origin);
+      // A verified or activated account is real: close the invitation only and never delete the account.
+      accountKept = Boolean(authUser.user?.email_confirmed_at) || ["active", "inactive"].includes(accountProfile?.status);
+    }
+    if (invite.auth_user_id && !accountKept) {
       const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(invite.auth_user_id);
       if (deleteUserError) return response({ error: `Could not invalidate the pending account: ${deleteUserError.message}` }, 502, origin);
       await adminClient.from("agency_records").delete().eq("entity", "User").eq("record_id", invite.auth_user_id);
@@ -508,8 +492,8 @@ Deno.serve(async (request) => {
       .from("staff_invitations")
       .update({ status: "revoked", updated_at: new Date().toISOString() })
       .eq("id", invite.id);
-    if (revokeError) return response({ error: "The pending account was removed but the invitation record could not be updated." }, 500, origin);
-    await recordAudit("staff_invitation_revoked", null, { invitation_id: invite.id, revoked_auth_user_id: invite.auth_user_id });
+    if (revokeError) return response({ error: accountKept ? "The invitation record could not be updated." : "The pending account was removed but the invitation record could not be updated." }, 500, origin);
+    await recordAudit("staff_invitation_revoked", null, { invitation_id: invite.id, revoked_auth_user_id: accountKept ? null : invite.auth_user_id, account_kept: accountKept });
     return response({ invitation: { id: invite.id, status: "revoked" } }, 200, origin);
   }
 

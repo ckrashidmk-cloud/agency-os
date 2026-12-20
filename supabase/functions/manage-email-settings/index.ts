@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordEmailActivity } from "../_shared/emailActivity.ts";
+import { matchSenderDomain } from "../_shared/emailDomain.ts";
 import { isAllowedApplicationOrigin, isLocalhostUrl, isPublicHttpsUrl, isValidApplicationUrl } from "../_shared/emailUrl.ts";
 
 const ACTIONS = ["status", "verify", "save-settings", "domain", "test", "activity"];
@@ -280,7 +281,8 @@ Deno.serve(async (request) => {
     const senderEmail = String(patch.sender_email ?? storedSettings.sender_email ?? "");
     const candidateSender = senderEmail ? parseSender(senderName, senderEmail) : null;
     if (senderEmail && !candidateSender) return response({ error: "Enter a valid sender email address." }, 400, origin);
-    if (candidateSender) {
+    const savedSenderEmail = String(storedSettings.sender_email || "").trim().toLowerCase();
+    if (candidateSender && candidateSender.email !== savedSenderEmail) {
       const apiKey = Deno.env.get("RESEND_API_KEY");
       if (!apiKey) return response({ error: "Sender email cannot be saved until RESEND_API_KEY is configured." }, 503, origin);
       const domainCheck = await readResendDomains(apiKey);
@@ -289,11 +291,7 @@ Deno.serve(async (request) => {
           error: `Could not verify sender domain ${candidateSender.domain} with Resend: ${domainCheck.error || "try again shortly."}`,
         }, domainCheck.status === 401 ? 401 : 502, origin);
       }
-      const verifiedDomain = domainCheck.domains.find((domain) =>
-        String(domain.name || "").toLowerCase() === candidateSender.domain
-          && domain.status === "verified"
-      );
-      if (!verifiedDomain) {
+      if (!matchSenderDomain(domainCheck.domains, candidateSender.domain).verified) {
         return response({ error: `Sender domain ${candidateSender.domain} is not verified in Resend. The sender was not saved.` }, 400, origin);
       }
     }
@@ -385,9 +383,8 @@ Deno.serve(async (request) => {
   const invitationFunction = ["status", "verify"].includes(action)
     ? await checkInvitationFunction(url)
     : { available: false, error: null };
-  const isDomainVerified = foundDomain?.status === "verified";
-  const senderDomainMatches = Boolean(sender && foundDomain && String(foundDomain.name).toLowerCase() === sender.domain);
-  const senderDomainVerified = Boolean(isDomainVerified && senderDomainMatches);
+  const senderDomainMatch = matchSenderDomain(domains.domains, sender?.domain || "");
+  const senderDomainVerified = senderDomainMatch.verified;
   let appUrlIsPublicHttps = false;
   let appUrlIsLocal = false;
   try {
@@ -402,7 +399,7 @@ Deno.serve(async (request) => {
   else if (!domains.ok) configurationIssues.push("API key could not be verified");
   if (!senderEmailSaved) configurationIssues.push("Sender email not saved");
   else if (!sender) configurationIssues.push("Sender email is invalid");
-  if (senderEmailSaved && sender && !domains.ok) configurationIssues.push("Sender domain could not be verified");
+  if (senderEmailSaved && sender && !domains.ok) configurationIssues.push("Could not check sender domain");
   else if (senderEmailSaved && sender && !senderDomainVerified) configurationIssues.push("Sender domain is not verified");
   if (!appUrlIsPublicHttps) {
     configurationIssues.push(appUrlIsLocal
@@ -415,7 +412,7 @@ Deno.serve(async (request) => {
   const checks = [
     { name: "Resend API key authenticates", status: !apiKey ? "not_configured" : resendValid ? "verified" : domains.status === 401 ? "failed" : "unable_to_check", error: apiKey && !domains.ok ? domains.error : null, fix: domains.status === 401 ? "Replace the key with a valid Resend API key." : "Retry the Resend API verification." },
     { name: "Sender email saved", status: senderEmailSaved ? sender ? "configured" : "failed" : "not_configured", error: null, fix: "Save a valid sender email in Email provider configuration." },
-    { name: "Sender domain verified", status: !sender ? "not_configured" : !domains.ok ? (apiKey ? "unable_to_check" : "not_configured") : senderDomainVerified ? "verified" : "failed", error: !domains.ok && apiKey ? domains.error : null, fix: "Use a sender address on the exact verified Resend domain." },
+    { name: "Sender domain verified", status: !sender ? "not_configured" : !domains.ok ? (apiKey ? "unable_to_check" : "not_configured") : senderDomainVerified ? "verified" : "failed", error: !domains.ok && apiKey ? domains.error : null, fix: "Use a sender address on a verified Resend domain, its parent, or its subdomain." },
     { name: "Application URL is public HTTPS", status: appUrlIsPublicHttps && appUrlOriginAllowed ? "configured" : "not_configured", error: appUrlIsLocal ? "Invitation links will only work on this computer while the URL is localhost." : appUrlIsPublicHttps && !appUrlOriginAllowed ? "Set APP_SITE_URL to the same public origin; it controls Edge Function CORS." : null, fix: "Save a public HTTPS application origin and match APP_SITE_URL for Edge Function CORS." },
     { name: "Application URL is localhost", status: appUrlIsLocal ? "failed" : "configured", error: appUrlIsLocal ? "Invitation links will only work on this computer. Confirm before sending invitations to other people." : null, fix: "Replace localhost with the public HTTPS application URL before sending external invitations." },
     { name: "Invitation Edge Function available", status: invitationFunction.available ? "verified" : "failed", error: invitationFunction.error, fix: "Deploy manage-staff-invitation to this Supabase project." },
@@ -436,9 +433,10 @@ Deno.serve(async (request) => {
         senderEmail: sender?.email || storedSettings.sender_email || "",
         senderDomain: sender?.domain || "",
         senderDomainVerified,
-        senderDomainStatus: foundDomain?.status || (domains.ok ? "not_added" : apiKey ? "unable_to_check" : "not_configured"),
+        senderDomainMatchedName: senderDomainMatch.domain?.name || "",
+        senderDomainStatus: senderDomainMatch.domain?.status || (domains.ok ? "not_added" : apiKey ? "unable_to_check" : "not_configured"),
         senderDomainError: domains.ok ? null : domains.error,
-        senderDomainRecords: foundDomain?.records || [],
+        senderDomainRecords: senderDomainMatch.domain?.records || [],
         applicationUrl: appUrl,
         applicationUrlConfigured: appUrlValid,
         applicationUrlPublicHttps: appUrlIsPublicHttps,
@@ -473,7 +471,7 @@ Deno.serve(async (request) => {
   }
   if (!senderEmailSaved) return await failTest("Sender email not saved. Add and save a sender address on your verified domain.", 503);
   if (!sender) return await failTest("The saved sender email address is invalid.", 503);
-  if (!foundDomain || foundDomain.status !== "verified" || !senderDomainMatches) {
+  if (!senderDomainVerified) {
     return await failTest(`Sender domain ${sender.domain} is not verified in Resend. Save an address on a verified domain.`, 503);
   }
   if (!appUrlValid) return await failTest("Application URL is not valid. Save a public HTTPS origin or localhost for development.", 503);

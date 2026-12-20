@@ -73,7 +73,7 @@ export const staffInvitationService = {
     const client = requireSupabase();
     const { data, error } = await client
       .from("staff_invitations")
-      .select("id,email,full_name,role,department,status,expires_at,created_at,failure_reason")
+      .select("id,email,full_name,role,department,status,expires_at,created_at,failure_reason,auth_user_id")
       .order("created_at", { ascending: false });
     if (error) throw error;
     const now = Date.now();

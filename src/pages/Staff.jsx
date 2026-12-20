@@ -15,6 +15,7 @@ import { Grid2X2, List, Download, Mail, Pencil, Plus, RefreshCw, Search, Setting
 import InviteStaffDialog from "@/components/staff/InviteStaffDialog";
 import StaffProfileDialog from "@/components/staff/StaffProfileDialog";
 import StaffProfileForm from "@/components/staff/StaffProfileForm";
+import { authService } from "@/lib/authService";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
@@ -68,6 +69,19 @@ function parseJson(value, fallback) {
 function escapeCsv(value) {
   const text = String(value ?? "");
   return `"${text.replaceAll('"', '""')}"`;
+}
+
+// Returns "active", "inactive", or null when an open invitation has no verified or active account behind it.
+function invitationAccountState(invitation, users, memberDetails) {
+  if (["accepted", "revoked"].includes(invitation.status)) return null;
+  const email = invitation.email?.toLowerCase();
+  const account = users.find((member) => member.id === invitation.auth_user_id)
+    || users.find((member) => email && member.email?.toLowerCase() === email);
+  const accountId = account?.id || invitation.auth_user_id;
+  const verified = Boolean(accountId && memberDetails.find((member) => member.id === accountId)?.email_confirmed_at);
+  const status = account ? profileOf(account).status : null;
+  if (!verified && status !== "active") return null;
+  return status === "inactive" ? "inactive" : "active";
 }
 
 function invitationStatusLabel(status) {
@@ -187,7 +201,10 @@ export default function Staff() {
       setRemoteProfiles(Array.isArray(remoteRows) ? remoteRows : []);
       setAvailability(Array.isArray(availabilityRows) ? availabilityRows : []);
       setRemoteSettings({ ...DEFAULT_REMOTE_SETTINGS, ...remoteSettingsRow });
-      setInvitations(Array.isArray(invitationRows) ? invitationRows : []);
+      setInvitations((Array.isArray(invitationRows) ? invitationRows : []).map((invitation) => ({
+        ...invitation,
+        accountState: invitationAccountState(invitation, Array.isArray(userRows) ? userRows : [], memberDetails),
+      })));
       const saved = settingsResponse?.items?.[0];
       setSettingsId(saved?.id || "");
       setStaffSettings({
@@ -214,7 +231,7 @@ export default function Staff() {
     active: users.filter((member) => getStatus(member) === "active").length,
     inactive: users.filter((member) => getStatus(member) === "inactive").length,
     leave: users.filter((member) => getStatus(member) === "on_leave").length,
-    pending: invitations.filter((invite) => ["pending", "sent"].includes(invite.status)).length
+    pending: invitations.filter((invite) => !invite.accountState && ["pending", "sent"].includes(invite.status)).length
       + users.filter((member) => getStatus(member) === "pending" && !invitations.some((invite) => invite.email?.toLowerCase() === member.email?.toLowerCase())).length,
   }), [users, invitations]);
 
@@ -317,8 +334,23 @@ export default function Staff() {
     }
   };
 
+  const sendPasswordReset = async (invitation) => {
+    if (invitationActionId || !window.confirm(`Send a password reset email to ${invitation.email}?`)) return;
+    setInvitationActionId(invitation.id);
+    try {
+      await authService.requestPasswordReset(invitation.email);
+      toast({ title: "Password reset requested", description: `A password reset email was requested for ${invitation.email}.` });
+    } catch (error) {
+      console.error("Staff password reset failed:", error);
+      toast({ title: "Could not send password reset", description: error.message || "Check Supabase email delivery configuration.", variant: "destructive" });
+    } finally {
+      setInvitationActionId("");
+    }
+  };
+
   const revokeInvitation = async (invitation) => {
-    if (!window.confirm(`Revoke the invitation for ${invitation.email}?`) || invitationActionId) return;
+    const accountNote = invitation.accountState ? "\n\nThis only closes the invitation. Their account and access are not changed." : "";
+    if (!window.confirm(`Revoke the invitation for ${invitation.email}?${accountNote}`) || invitationActionId) return;
     setInvitationActionId(invitation.id);
     try {
       await staffInvitationService.send({ invitationId: invitation.id, action: "revoke" });
@@ -602,15 +634,18 @@ export default function Staff() {
                 <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><tr><th className="px-4 py-3 text-left">Email</th><th className="px-4 py-3 text-left">Role / Department</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Expires</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                 <tbody className="divide-y divide-border">{invitations.map((invitation) => {
                   const isOpen = !["accepted", "revoked"].includes(invitation.status);
-                  const badgeStatus = invitation.status === "accepted" ? "active" : invitation.status;
+                  const badgeStatus = invitation.accountState || (invitation.status === "accepted" ? "active" : invitation.status);
+                  const badgeLabel = invitation.accountState ? `Account ${invitation.accountState}` : invitationStatusLabel(invitation.status);
+                  const working = invitationActionId === invitation.id;
                   return <tr key={invitation.id}>
                     <td className="px-4 py-3 font-medium">{invitation.email}{invitation.failure_reason && <p className="mt-1 max-w-sm text-xs text-rose-700 dark:text-rose-300">{invitation.failure_reason}</p>}</td>
                     <td className="px-4 py-3 capitalize">{invitation.role === "admin" ? "Admin" : "Staff"}{invitation.department ? ` · ${invitation.department}` : ""}</td>
-                    <td className="px-4 py-3"><StatusBadge status={badgeStatus} label={invitationStatusLabel(invitation.status)} /></td>
-                    <td className="px-4 py-3 text-muted-foreground">{invitation.expires_at ? formatDate(invitation.expires_at) : "—"}</td>
+                    <td className="px-4 py-3"><StatusBadge status={badgeStatus} label={badgeLabel} /></td>
+                    <td className="px-4 py-3 text-muted-foreground">{invitation.expires_at && !invitation.accountState ? formatDate(invitation.expires_at) : "—"}</td>
                     <td className="px-4 py-3 text-right">{isOpen && <span className="inline-flex gap-1">
-                      <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={invitationActionId === invitation.id}>{invitationActionId === invitation.id ? "Working…" : "Resend"}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={invitationActionId === invitation.id}>Revoke</Button>
+                      {!invitation.accountState && <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={working}>{working ? "Working…" : "Resend"}</Button>}
+                      {invitation.accountState === "active" && <Button size="sm" variant="outline" onClick={() => sendPasswordReset(invitation)} disabled={working}>{working ? "Working…" : "Send password reset"}</Button>}
+                      <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={working}>Revoke</Button>
                     </span>}</td>
                   </tr>;
                 })}</tbody>

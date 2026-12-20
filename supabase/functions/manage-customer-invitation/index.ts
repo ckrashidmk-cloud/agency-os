@@ -343,7 +343,6 @@ Deno.serve(async (request) => {
     const resendKey = Deno.env.get("RESEND_API_KEY");
     const senderEmail = String(emailSettings.sender_email || "").trim();
     const senderName = String(emailSettings.sender_name || "").trim();
-    const senderDomain = senderEmail.includes("@") ? senderEmail.split("@").pop()?.toLowerCase() || "" : "";
     const sender = senderName && senderEmail ? `${senderName} <${senderEmail}>` : senderEmail;
     const siteUrl = emailSettings.application_url || Deno.env.get("APP_SITE_URL") || "";
     if (!resendKey) return await failBeforeSend("Resend API key is not configured. Set RESEND_API_KEY as an Edge Function secret.");
@@ -353,28 +352,7 @@ Deno.serve(async (request) => {
       return await failBeforeSend("The configured sender display name is invalid.");
     }
 
-    let domainsResponse: Response;
-    try {
-      domainsResponse = await fetch("https://api.resend.com/domains", {
-        headers: { Authorization: `Bearer ${resendKey}` },
-        signal: AbortSignal.timeout(8000),
-      });
-    } catch {
-      return await failBeforeSend("Could not reach Resend to verify the sender domain.");
-    }
-    const domainsPayload = await domainsResponse.json().catch(() => ({}));
-    if (!domainsResponse.ok) {
-      const detail = typeof domainsPayload?.message === "string" ? safeError(domainsPayload.message) : `HTTP ${domainsResponse.status}`;
-      return await failBeforeSend(`Could not verify sender domain ${senderDomain} with Resend: ${detail}`, domainsResponse.status === 401 ? 401 : 502);
-    }
-    const verifiedSenderDomain = Array.isArray(domainsPayload?.data)
-      && domainsPayload.data.some((domain: { name?: string; status?: string }) =>
-        domain.name?.toLowerCase() === senderDomain && domain.status === "verified"
-      );
-    if (!verifiedSenderDomain) {
-      return await failBeforeSend(`Sender domain ${senderDomain} is not verified in Resend. The invitation was not sent.`);
-    }
-
+    // Sender domain status is not checked here: Resend accepts or rejects the send itself, and its error is reported.
     let appUrl: URL;
     try {
       appUrl = new URL(siteUrl);
