@@ -1,3 +1,21 @@
+const DEFAULT_TITLE = "Agency OS";
+const BRANDING_CACHE_KEY = "__agency_os_branding_cache__";
+const CACHED_FIELDS = [
+  "workspace_name", "favicon_url", "primary_hex", "secondary_hex", "accent_hex",
+  "text_hex", "sidebar_text_hex", "font_family", "border_radius", "theme_mode",
+];
+
+// Every custom property applyTheme can set.
+const THEME_PROPERTIES = [
+  "--primary", "--primary-foreground", "--ring", "--chart-1",
+  "--secondary", "--secondary-foreground", "--accent", "--accent-foreground",
+  "--background", "--foreground", "--card", "--card-foreground",
+  "--popover", "--popover-foreground", "--muted",
+  "--sidebar-background", "--sidebar-foreground", "--sidebar-primary", "--sidebar-primary-foreground",
+  "--sidebar-accent", "--sidebar-accent-foreground", "--sidebar-ring",
+  "--font-heading", "--font-body", "--font-display", "--radius",
+];
+
 export function hexToHsl(hex) {
   hex = (hex || "").replace("#", "");
   if (hex.length !== 6) return "135 100% 50%";
@@ -38,6 +56,9 @@ export function hexToHsl(hex) {
 export function applyTheme(settings) {
   const root = document.documentElement;
   const isDark = settings.theme_mode !== "light";
+
+  // Clear the previous theme so values missing from this one fall back to the stylesheet
+  THEME_PROPERTIES.forEach((property) => root.style.removeProperty(property));
 
   // Apply dark/light class
   if (isDark) {
@@ -98,10 +119,6 @@ export function applyTheme(settings) {
     root.style.setProperty("--font-body", fontStack);
     root.style.setProperty("--font-display", fontStack);
     loadFont(settings.font_family);
-  } else if (settings.font_family === "system") {
-    root.style.removeProperty("--font-heading");
-    root.style.removeProperty("--font-body");
-    root.style.removeProperty("--font-display");
   }
   if (settings.border_radius) {
     const map = { sharp: "0px", rounded: "0.5rem", pill: "1rem" };
@@ -109,26 +126,40 @@ export function applyTheme(settings) {
   }
 }
 
-/**
- * Load saved theme from localStorage DB and apply it SYNCHRONOUSLY.
- * Called once at app startup (in Layout mount) so theme persists across refreshes.
- * Returns the settings object if found, or null.
- */
-export function loadSavedTheme() {
+/** Apply everything the workspace brand controls outside React: colours, font, favicon and title. */
+export function applyBranding(settings) {
+  applyTheme(settings);
+  updateFavicon(settings.favicon_url);
+  updateTitle(settings.workspace_name || DEFAULT_TITLE);
+}
+
+/** Return to the stylesheet defaults and forget the cached brand. */
+export function resetBranding() {
+  applyBranding({});
   try {
-    const dbRaw = localStorage.getItem("__agency_os_db__");
-    if (!dbRaw) return null;
-    const db = JSON.parse(dbRaw);
-    const wsRows = db.WorkspaceSettings;
-    if (!wsRows || !wsRows.length) return null;
-    const s = wsRows[0]; // first saved settings
-    applyTheme(s);
-    if (s.workspace_name) updateTitle(s.workspace_name);
-    if (s.favicon_url) updateFavicon(s.favicon_url);
-    return s;
-  } catch (e) {
-    console.warn("[themeUtils] Failed to load saved theme:", e);
-    return null;
+    localStorage.removeItem(BRANDING_CACHE_KEY);
+  } catch {
+    // Storage can be unavailable; the cache is optional.
+  }
+}
+
+/** Remember the brand so the next page load can paint it before the database responds. */
+export function cacheBranding(settings) {
+  try {
+    const branding = Object.fromEntries(CACHED_FIELDS.map((field) => [field, settings[field]]));
+    localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(branding));
+  } catch {
+    // Storage can be unavailable; the cache is optional.
+  }
+}
+
+/** Paint the last known brand before first render. The database value replaces it once loaded. */
+export function applyCachedBranding() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(BRANDING_CACHE_KEY) || "null");
+    if (cached && typeof cached === "object") applyBranding(cached);
+  } catch (error) {
+    console.warn("[themeUtils] Ignoring unreadable branding cache:", error);
   }
 }
 
@@ -144,8 +175,11 @@ export function loadFont(fontFamily) {
 }
 
 export function updateFavicon(faviconUrl) {
-  if (!faviconUrl) return;
   let link = document.querySelector("link[rel~='icon']");
+  if (!faviconUrl) {
+    link?.remove();
+    return;
+  }
   if (!link) {
     link = document.createElement("link");
     link.rel = "icon";

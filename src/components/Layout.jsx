@@ -5,10 +5,9 @@ import {
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
   LogOut,
 } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { loadSavedTheme } from "@/lib/themeUtils";
 import { useAuth } from "@/lib/AuthContext";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { Settings as SettingsIcon } from "lucide-react";
@@ -36,8 +35,6 @@ const navItems = [
 
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
-  const [brand, setBrand] = useState({ workspace_name: "Agency OS", logo_url: "", collapsed_logo_url: "" });
-  const themeLoaded = useRef(false);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -50,45 +47,8 @@ export default function Layout() {
     return isModuleEnabled(module);
   });
 
-  // Load saved branding/theme on first mount — this is the KEY fix
-  useEffect(() => {
-    if (themeLoaded.current) return;
-    themeLoaded.current = true;
-    const saved = loadSavedTheme();
-    if (saved) {
-      setBrand({
-        workspace_name: saved.workspace_name || "Agency OS",
-        logo_url: saved.logo_url || "",
-        collapsed_logo_url: saved.collapsed_logo_url || "",
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    setBrand((current) => ({
-      ...current,
-      workspace_name: settings.workspace_name || current.workspace_name,
-      logo_url: settings.logo_url || current.logo_url,
-      collapsed_logo_url: settings.collapsed_logo_url || current.collapsed_logo_url,
-    }));
-  }, [settings.workspace_name, settings.logo_url, settings.collapsed_logo_url]);
-
-  // Listen for custom event so branding page updates sidebar live
-  useEffect(() => {
-    const handler = (e) => {
-      if (e.detail) {
-        setBrand({
-          workspace_name: e.detail.workspace_name || "Agency OS",
-          logo_url: e.detail.logo_url || "",
-          collapsed_logo_url: e.detail.collapsed_logo_url || "",
-        });
-      }
-    };
-    window.addEventListener("branding-updated", handler);
-    return () => window.removeEventListener("branding-updated", handler);
-  }, []);
-
-  const initial = (brand.workspace_name || "A").charAt(0).toUpperCase();
+  const workspaceName = settings.workspace_name || "Agency OS";
+  const initial = workspaceName.charAt(0).toUpperCase();
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -119,18 +79,18 @@ export default function Layout() {
       >
         {/* Logo / brand */}
         <div className="flex h-14 items-center gap-3 border-b border-sidebar-border px-4">
-          {brand.logo_url && !collapsed ? (
-            <img src={brand.logo_url} alt="Logo" className="h-8 max-w-[140px] object-contain" />
-          ) : brand.collapsed_logo_url && collapsed ? (
-            <img src={brand.collapsed_logo_url} alt="Logo" className="h-8 w-8 object-contain" />
+          {settings.logo_url && !collapsed ? (
+            <img src={settings.logo_url} alt="Logo" className="h-8 max-w-[140px] object-contain" />
+          ) : settings.collapsed_logo_url && collapsed ? (
+            <img src={settings.collapsed_logo_url} alt="Logo" className="h-8 w-8 object-contain" />
           ) : (
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground text-xs font-bold">
               {initial}
             </div>
           )}
-          {!collapsed && !brand.logo_url && (
+          {!collapsed && !settings.logo_url && (
             <span className="font-semibold text-sidebar-foreground truncate">
-              {brand.workspace_name}
+              {workspaceName}
             </span>
           )}
         </div>

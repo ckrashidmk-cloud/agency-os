@@ -1,4 +1,4 @@
-import { db } from "@/lib/dataClient";
+import { loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
 
 import React, { useState, useEffect, useCallback } from "react";
 
@@ -21,7 +21,7 @@ import ColorPicker from "@/components/branding/ColorPicker";
 import TerminologyEditor from "@/components/branding/TerminologyEditor";
 import CustomFieldsManager from "@/components/branding/CustomFieldsManager";
 import { Save, Moon, Sun, Plus, Trash2, Download } from "lucide-react";
-import { applyTheme, loadFont, updateFavicon, updateTitle } from "@/lib/themeUtils";
+import { applyTheme, loadFont } from "@/lib/themeUtils";
 
 
 
@@ -89,9 +89,9 @@ const DEFAULT_FORM = {
 
 export default function BrandingSettings() {
   const { toast } = useToast();
-  const [settingsId, setSettingsId] = useState(null);
   const [form, setForm] = useState(DEFAULT_FORM);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [customPresets, setCustomPresets] = useState([]);
   const [savePresetOpen, setSavePresetOpen] = useState(false);
@@ -101,10 +101,8 @@ export default function BrandingSettings() {
   useEffect(() => {
     (async () => {
       try {
-        const result = await db.entities.WorkspaceSettings.filter({}, { limit: 1 });
-        const s = result.items?.[0];
+        const s = await loadWorkspaceSettings();
         if (s) {
-          setSettingsId(s.id);
           const loaded = {
             workspace_name: s.workspace_name || "",
             logo_url: s.logo_url || "",
@@ -121,11 +119,12 @@ export default function BrandingSettings() {
             theme_mode: s.theme_mode || DEFAULT_FORM.theme_mode,
           };
           setForm(loaded);
-          // Theme already applied by Layout mount, but re-apply in case this is first load
+          // Preview the form values, including defaults for any colours not saved yet
           applyTheme(loaded);
         }
       } catch (e) {
         console.error("Load branding:", e);
+        setLoadError(e?.message || "Branding could not be loaded.");
       } finally {
         setLoading(false);
       }
@@ -185,18 +184,8 @@ export default function BrandingSettings() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      let saved;
-      if (settingsId) {
-        saved = await db.entities.WorkspaceSettings.update(settingsId, form);
-      } else {
-        saved = await db.entities.WorkspaceSettings.create(form);
-        setSettingsId(saved.id);
-      }
-      applyTheme(form);
-      loadFont(form.font_family);
-      updateFavicon(form.favicon_url);
-      updateTitle(form.workspace_name);
-      // Notify Layout to update sidebar brand
+      await saveWorkspaceSettings(form);
+      // WorkspaceSettingsProvider applies and caches the new brand
       window.dispatchEvent(new CustomEvent("branding-updated", { detail: form }));
       toast({ title: "✅ Branding saved", description: "All changes applied and persisted." });
     } catch (e) {
@@ -209,6 +198,15 @@ export default function BrandingSettings() {
 
   if (loading) {
     return <div className="py-20 text-center text-sm text-muted-foreground animate-pulse">Loading settings…</div>;
+  }
+
+  // Saving now would overwrite the stored brand with the form defaults
+  if (loadError) {
+    return (
+      <div className="py-20 text-center text-sm text-destructive" role="alert">
+        Branding could not be loaded, so editing is disabled. Refresh the page to try again. ({loadError})
+      </div>
+    );
   }
 
   const allPresets = [...BUILT_IN_PRESETS, ...customPresets];
