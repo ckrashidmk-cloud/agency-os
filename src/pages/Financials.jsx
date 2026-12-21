@@ -7,6 +7,8 @@ import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import StatCard from "@/components/StatCard";
 import ExpenseDialog from "@/components/expenses/ExpenseDialog";
+import IncomeDialog from "@/components/income/IncomeDialog";
+import { useToast } from "@/components/ui/use-toast";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +18,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import {
-  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X,
+  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
@@ -24,15 +26,21 @@ import {
   formatExpenseCategory,
   loadCustomExpenseCategories,
 } from "@/lib/expenseCategories";
+import { addIncomeToMonths, incomeSourceLabel } from "@/lib/income";
 
 
 
 export default function Financials() {
   const { user } = useAuth();
   const lookups = useLookups();
+  const { toast } = useToast();
   const [expenses, setExpenses] = useState([]);
   const [customCategories, setCustomCategories] = useState([]);
-  const [paidInvoices, setPaidInvoices] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [incomeEntries, setIncomeEntries] = useState([]);
+  const [incomeDialogOpen, setIncomeDialogOpen] = useState(false);
+  const [editingIncome, setEditingIncome] = useState(null);
+  const [deletingIncomeId, setDeletingIncomeId] = useState("");
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -42,12 +50,14 @@ export default function Financials() {
   const load = async () => {
     setLoading(true);
     try {
-      const [expList, invList] = await Promise.all([
+      const [expList, invList, incomeList] = await Promise.all([
         db.entities.Expense.list("-date_incurred", 200),
         db.entities.Invoice.list("-created_date", 200),
+        db.entities.Income.list("-date_received", 500),
       ]);
       setExpenses(expList);
-      setPaidInvoices(invList.filter((i) => i.status === "paid"));
+      setInvoices(invList);
+      setIncomeEntries(incomeList);
     } catch (e) {
       console.error(e);
     } finally {
@@ -86,13 +96,7 @@ export default function Financials() {
     });
   }
 
-  paidInvoices.forEach((inv) => {
-    if (inv.paid_date) {
-      const key = inv.paid_date.slice(0, 7);
-      const m = months.find((m) => m.key === key);
-      if (m) m.income += inv.total_amount || 0;
-    }
-  });
+  addIncomeToMonths(months, invoices.filter((invoice) => invoice.status === "paid"), incomeEntries);
 
   expenses.forEach((exp) => {
     if (exp.date_incurred) {
@@ -124,6 +128,38 @@ export default function Financials() {
   const openNew = () => { setEditing(null); setDialogOpen(true); };
   const openEdit = (exp) => { setEditing(exp); setDialogOpen(true); };
 
+  const openNewIncome = () => { setEditingIncome(null); setIncomeDialogOpen(true); };
+  const openEditIncome = (entry) => { setEditingIncome(entry); setIncomeDialogOpen(true); };
+  const clientName = (id) => {
+    const client = lookups.clientMap[id];
+    return client ? client.company_name || client.name || client.email || "Unnamed client" : "—";
+  };
+
+  const saveIncome = async (formData) => {
+    if (editingIncome?.id) {
+      await db.entities.Income.update(editingIncome.id, formData);
+    } else {
+      await db.entities.Income.create({ ...formData, logged_by: user?.id });
+    }
+    await load();
+    toast({ title: editingIncome?.id ? "Income updated" : "Income logged", description: `${formatCurrency(formData.amount)} on ${formatDate(formData.date_received)}.` });
+  };
+
+  const deleteIncome = async (entry) => {
+    if (deletingIncomeId || !window.confirm(`Delete the income entry of ${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)}? This cannot be undone.`)) return;
+    setDeletingIncomeId(entry.id);
+    try {
+      await db.entities.Income.delete(entry.id);
+      await load();
+      toast({ title: "Income deleted", description: `${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)} was removed.` });
+    } catch (error) {
+      console.error("Income delete error:", error);
+      toast({ title: "Could not delete income", description: error.message || "Please try again.", variant: "destructive" });
+    } finally {
+      setDeletingIncomeId("");
+    }
+  };
+
   const updateStatus = async (id, status) => {
     try {
       await db.entities.Expense.update(id, { status });
@@ -143,7 +179,10 @@ export default function Financials() {
       <PageHeader
         title="Financials"
         description="Track income, expenses, and profitability"
-        action={<Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> Log Expense</Button>}
+        action={<div className="flex flex-wrap gap-2">
+          {isAdmin && <Button variant="outline" onClick={openNewIncome}><Plus className="mr-2 h-4 w-4" /> Log Income</Button>}
+          <Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> Log Expense</Button>
+        </div>}
       />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -191,6 +230,53 @@ export default function Financials() {
           </div>
         </div>
       </div>
+
+      <h3 className="mb-4 font-heading text-sm font-semibold">Recent Income</h3>
+      {loading ? (
+        <div className="mb-6 py-10 text-center text-sm text-muted-foreground">Loading…</div>
+      ) : (
+        <div className="mb-6 overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50">
+              <tr>
+                <th className="px-4 py-3 text-left font-medium">Date</th>
+                <th className="px-4 py-3 text-left font-medium">Source</th>
+                <th className="px-4 py-3 text-left font-medium">Client</th>
+                <th className="px-4 py-3 text-left font-medium">Amount</th>
+                <th className="px-4 py-3 text-left font-medium">Note</th>
+                <th className="px-4 py-3 text-left font-medium">Logged by</th>
+                {isAdmin && <th className="px-4 py-3 text-right font-medium">Actions</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {incomeEntries.map((entry) => {
+                const linkedInvoice = entry.invoice_id && invoices.find((invoice) => invoice.id === entry.invoice_id);
+                return (
+                  <tr key={entry.id} className="border-t hover:bg-muted/30">
+                    <td className="px-4 py-3 text-muted-foreground">{formatDate(entry.date_received)}</td>
+                    <td className="px-4 py-3 font-medium">{incomeSourceLabel(entry.source)}{linkedInvoice && <span className="block text-xs font-normal text-muted-foreground">{linkedInvoice.invoice_number || "Linked invoice"}</span>}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{entry.client_id ? clientName(entry.client_id) : "—"}</td>
+                    <td className="px-4 py-3 font-semibold">{formatCurrency(entry.amount)}</td>
+                    <td className="max-w-xs truncate px-4 py-3 text-muted-foreground" title={entry.note || ""}>{entry.note || "—"}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{lookups.userMap[entry.logged_by]?.full_name || lookups.userMap[entry.logged_by]?.email || "—"}</td>
+                    {isAdmin && (
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEditIncome(entry)} title="Edit income" aria-label="Edit income"><Pencil className="h-4 w-4" /></Button>
+                          <Button size="sm" variant="ghost" onClick={() => deleteIncome(entry)} disabled={deletingIncomeId === entry.id} title="Delete income" aria-label="Delete income"><Trash2 className="h-4 w-4 text-rose-500" /></Button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {incomeEntries.length === 0 && (
+                <tr><td colSpan={isAdmin ? 7 : 6} className="px-4 py-8 text-center text-muted-foreground">No income logged yet. Paid invoices are still counted in the totals.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="mb-4 flex items-center justify-between">
         <h3 className="font-heading text-sm font-semibold">Recent Expenses</h3>
@@ -271,6 +357,17 @@ export default function Financials() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {isAdmin && (
+        <IncomeDialog
+          open={incomeDialogOpen}
+          onOpenChange={setIncomeDialogOpen}
+          income={editingIncome}
+          clients={lookups.clients}
+          invoices={invoices}
+          onSave={saveIncome}
+        />
       )}
 
       <ExpenseDialog
