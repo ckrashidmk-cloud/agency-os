@@ -145,7 +145,7 @@ export default function Clients() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(c => {
             const projectCount = (lookups.projects || []).filter(p => p.client_id === c.id).length;
-            const budgetLabel = BUDGET_LABELS[c.budget_type] || "";
+            const budgetLabel = BUDGET_LABELS[c.budget_type] ?? c.budget_type ?? "";
             return (
               <div
                 key={c.id}

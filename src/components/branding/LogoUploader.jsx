@@ -82,6 +82,7 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
             {/* overlay on hover */}
             <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-xl bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
               <Button
+                type="button"
                 size="icon"
                 variant="secondary"
                 onClick={(e) => { e.stopPropagation(); inputRef.current?.click(); }}
@@ -91,6 +92,7 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
                 <Upload className="h-4 w-4" />
               </Button>
               <Button
+                type="button"
                 size="icon"
                 variant="destructive"
                 onClick={(e) => { e.stopPropagation(); onChange(""); }}

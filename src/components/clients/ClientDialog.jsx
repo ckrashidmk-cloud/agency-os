@@ -38,6 +38,14 @@ function saveCustomIndustries(list) {
   localStorage.setItem(CUSTOM_INDUSTRIES_KEY, JSON.stringify(list));
 }
 
+const CUSTOM_BUDGET_TYPES_KEY = "__agency_os_custom_budget_types__";
+function loadCustomBudgetTypes() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_BUDGET_TYPES_KEY) || "[]"); } catch { return []; }
+}
+function saveCustomBudgetTypes(list) {
+  localStorage.setItem(CUSTOM_BUDGET_TYPES_KEY, JSON.stringify(list));
+}
+
 const EMPTY_FORM = {
   company_name: "",
   contact_person: "",
@@ -65,6 +73,9 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
   const [customIndustries, setCustomIndustries] = useState([]);
   const [addingIndustry, setAddingIndustry] = useState(false);
   const [newIndustry, setNewIndustry] = useState("");
+  const [customBudgetTypes, setCustomBudgetTypes] = useState([]);
+  const [addingBudgetType, setAddingBudgetType] = useState(false);
+  const [newBudgetType, setNewBudgetType] = useState("");
   const [portalClient, setPortalClient] = useState(client);
   const [invitationEmail, setInvitationEmail] = useState("");
   const [invitationName, setInvitationName] = useState("");
@@ -79,6 +90,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   useEffect(() => {
     setCustomIndustries(loadCustomIndustries());
+    setCustomBudgetTypes(loadCustomBudgetTypes());
   }, []);
 
   useEffect(() => {
@@ -108,6 +120,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     }
     setAddingIndustry(false);
     setNewIndustry("");
+    setAddingBudgetType(false);
+    setNewBudgetType("");
   }, [client, open]);
 
   useEffect(() => {
@@ -161,6 +175,34 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     set("industry", trimmed);
     setNewIndustry("");
     setAddingIndustry(false);
+  };
+
+  const allBudgetTypes = [
+    ...BUDGET_TYPES,
+    ...customBudgetTypes.map((label) => ({ value: label, label })),
+  ];
+  // Keep a client's saved custom type selectable even if it was added on another device.
+  if (form.budget_type && !allBudgetTypes.some((b) => b.value === form.budget_type)) {
+    allBudgetTypes.push({ value: form.budget_type, label: form.budget_type });
+  }
+  const BUILT_IN_AMOUNT_LABELS = { monthly: "Monthly Amount", project: "Project Budget", hourly: "Hourly Rate" };
+
+  const handleAddBudgetType = () => {
+    const trimmed = newBudgetType.trim();
+    if (!trimmed) return;
+    const existing = allBudgetTypes.find(
+      (b) => b.label.toLowerCase() === trimmed.toLowerCase() || b.value.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) {
+      set("budget_type", existing.value);
+    } else {
+      const updated = [...customBudgetTypes, trimmed];
+      setCustomBudgetTypes(updated);
+      saveCustomBudgetTypes(updated);
+      set("budget_type", trimmed);
+    }
+    setNewBudgetType("");
+    setAddingBudgetType(false);
   };
 
   const handleSave = async () => {
@@ -250,50 +292,16 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-0 p-0">
+        <DialogHeader className="border-b px-6 py-4">
           <DialogTitle>{client ? "Edit Client" : "New Client"}</DialogTitle>
         </DialogHeader>
 
-        <div className="grid gap-4 py-2">
-        <section className="grid gap-3 rounded-lg border border-border p-3">
-          <h3 className="text-sm font-semibold">Content planning</h3>
-          <LogoUploader label="Client logo" value={form.logo_url || ""} onChange={(value) => set("logo_url", value)} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="client-content-target">Monthly content target</Label>
-              <Input id="client-content-target" type="number" min="0" step="1" value={form.monthly_content_target ?? 0} onChange={(event) => set("monthly_content_target", event.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Account manager</Label>
-              <Select value={form.account_manager_id || "__none__"} onValueChange={(value) => set("account_manager_id", value === "__none__" ? "" : value)}>
-                <SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Unassigned</SelectItem>
-                  {users.map((member) => <SelectItem key={member.id} value={member.id}>{member.full_name || member.email}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">Supported platforms</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
-              {PLATFORMS.map((platform) => (
-                <label key={platform.value} className="inline-flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="accent-emerald-600"
-                    checked={form.supported_platforms?.includes(platform.value) || false}
-                    onChange={() => set("supported_platforms", form.supported_platforms?.includes(platform.value)
-                      ? form.supported_platforms.filter((item) => item !== platform.value)
-                      : [...(form.supported_platforms || []), platform.value])}
-                  />
-                  {platform.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </section>
+        <form
+          id="client-dialog-form"
+          className="grid flex-1 gap-4 overflow-y-auto px-6 py-4"
+          onSubmit={(event) => { event.preventDefault(); handleSave(); }}
+        >
           {/* Company name */}
           <div className="grid gap-1.5">
             <Label>Company Name *</Label>
@@ -301,7 +309,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           </div>
 
           {/* Contact + Email */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Contact Person</Label>
               <Input value={form.contact_person} onChange={e => set("contact_person", e.target.value)} placeholder="John Doe" />
@@ -313,7 +321,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           </div>
 
           {/* Phone + WhatsApp */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Phone</Label>
               <Input value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="+1 555 0100" />
@@ -325,7 +333,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           </div>
 
           {/* Industry + Status */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Industry</Label>
               {addingIndustry ? (
@@ -336,15 +344,15 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                     placeholder="New industry type…"
                     autoFocus
                     onKeyDown={e => {
-                      if (e.key === "Enter") handleAddIndustry();
-                      if (e.key === "Escape") setAddingIndustry(false);
+                      if (e.key === "Enter") { e.preventDefault(); handleAddIndustry(); }
+                      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setAddingIndustry(false); }
                     }}
                     className="flex-1"
                   />
-                  <Button size="icon" variant="ghost" onClick={handleAddIndustry} className="shrink-0">
+                  <Button type="button" size="icon" variant="ghost" onClick={handleAddIndustry} className="shrink-0">
                     <Plus className="h-4 w-4" />
                   </Button>
-                  <Button size="icon" variant="ghost" onClick={() => setAddingIndustry(false)} className="shrink-0">
+                  <Button type="button" size="icon" variant="ghost" onClick={() => setAddingIndustry(false)} className="shrink-0">
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
@@ -359,6 +367,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                     </SelectContent>
                   </Select>
                   <Button
+                    type="button"
                     size="icon"
                     variant="outline"
                     onClick={() => setAddingIndustry(true)}
@@ -390,27 +399,61 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           </div>
 
           {/* Budget */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Budget Type</Label>
-              <Select value={form.budget_type} onValueChange={v => set("budget_type", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {BUDGET_TYPES.map(b => (
-                    <SelectItem key={b.value} value={b.value}>{b.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {addingBudgetType ? (
+                <div className="flex gap-1.5">
+                  <Input
+                    value={newBudgetType}
+                    onChange={e => setNewBudgetType(e.target.value)}
+                    placeholder="New budget type…"
+                    autoFocus
+                    onKeyDown={e => {
+                      if (e.key === "Enter") { e.preventDefault(); handleAddBudgetType(); }
+                      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setAddingBudgetType(false); }
+                    }}
+                    className="flex-1"
+                  />
+                  <Button type="button" size="icon" variant="ghost" onClick={handleAddBudgetType} className="shrink-0" title="Add budget type">
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                  <Button type="button" size="icon" variant="ghost" onClick={() => setAddingBudgetType(false)} className="shrink-0" title="Cancel">
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex gap-1.5">
+                  <Select value={form.budget_type} onValueChange={v => set("budget_type", v)}>
+                    <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {allBudgetTypes.map(b => (
+                        <SelectItem key={b.value} value={b.value}>{b.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    onClick={() => setAddingBudgetType(true)}
+                    title="Add new budget type"
+                    className="shrink-0"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
             </div>
             {form.budget_type !== "none" && (
               <div className="grid gap-1.5">
                 <Label>
-                  {form.budget_type === "monthly" ? "Monthly Amount ($)" :
-                   form.budget_type === "project" ? "Project Budget ($)" :
-                   "Hourly Rate ($)"}
+                  {BUILT_IN_AMOUNT_LABELS[form.budget_type] || `${form.budget_type} Amount`}
+                  {form.currency && form.currency !== "__default__" ? ` (${form.currency})` : ""}
                 </Label>
                 <Input
                   type="number"
+                  min="0"
                   value={form.budget_amount}
                   onChange={e => set("budget_amount", e.target.value)}
                   placeholder={form.budget_type === "hourly" ? "150" : "5000"}
@@ -429,12 +472,51 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
             </Select>
           </div>
 
+          <section className="grid gap-3 rounded-lg border border-border p-3">
+            <h3 className="text-sm font-semibold">Content planning</h3>
+            <LogoUploader label="Client logo" value={form.logo_url || ""} onChange={(value) => set("logo_url", value)} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="client-content-target">Monthly content target</Label>
+                <Input id="client-content-target" type="number" min="0" step="1" value={form.monthly_content_target ?? 0} onChange={(event) => set("monthly_content_target", event.target.value)} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Account manager</Label>
+                <Select value={form.account_manager_id || "__none__"} onValueChange={(value) => set("account_manager_id", value === "__none__" ? "" : value)}>
+                  <SelectTrigger><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Unassigned</SelectItem>
+                    {users.map((member) => <SelectItem key={member.id} value={member.id}>{member.full_name || member.email}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <fieldset className="grid gap-2">
+              <legend className="text-sm font-medium">Supported platforms</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {PLATFORMS.map((platform) => (
+                  <label key={platform.value} className="inline-flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="accent-emerald-600"
+                      checked={form.supported_platforms?.includes(platform.value) || false}
+                      onChange={() => set("supported_platforms", form.supported_platforms?.includes(platform.value)
+                        ? form.supported_platforms.filter((item) => item !== platform.value)
+                        : [...(form.supported_platforms || []), platform.value])}
+                    />
+                    {platform.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </section>
+
           {/* Notes */}
           <div className="grid gap-1.5">
             <Label>Notes</Label>
             <Textarea value={form.notes} onChange={e => set("notes", e.target.value)} rows={3} placeholder="Internal notes about this client…" />
           </div>
-          {showCustomerInvitations && (
+          {showCustomerInvitations && client && (
             <section className="grid gap-3 rounded-lg border border-border p-3">
               <div>
                 <h3 className="text-sm font-semibold">Customer portal access</h3>
@@ -495,11 +577,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               ) : <p className="text-xs text-muted-foreground">Save this Client record before sending a portal invitation.</p>}
             </section>
           )}
-        </div>
+        </form>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-          <Button onClick={handleSave} disabled={!form.company_name.trim() || saving}>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
+          <Button type="submit" form="client-dialog-form" disabled={!form.company_name.trim() || saving}>
             {saving ? "Saving…" : null}
             {!saving && (client ? "Save Changes" : "Create Client")}
           </Button>
