@@ -5,6 +5,8 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
 import ExpenseDialog from "@/components/expenses/ExpenseDialog";
 import IncomeDialog from "@/components/income/IncomeDialog";
@@ -42,6 +44,7 @@ export default function Financials() {
   const [editingIncome, setEditingIncome] = useState(null);
   const [deletingIncomeId, setDeletingIncomeId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadFailures, setLoadFailures] = useState([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -50,16 +53,15 @@ export default function Financials() {
   const load = async () => {
     setLoading(true);
     try {
-      const [expList, invList, incomeList] = await Promise.all([
-        db.entities.Expense.list("-date_incurred", 200),
-        db.entities.Invoice.list("-created_date", 200),
-        db.entities.Income.list("-date_received", 500),
-      ]);
-      setExpenses(expList);
-      setInvoices(invList);
-      setIncomeEntries(incomeList);
-    } catch (e) {
-      console.error(e);
+      const { values, failed } = await loadSettled({
+        expenses: { label: "Expenses", load: () => db.entities.Expense.list("-date_incurred", 200) },
+        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 200) },
+        income: { label: "Income", load: () => db.entities.Income.list("-date_received", 500) },
+      });
+      if ("expenses" in values) setExpenses(values.expenses || []);
+      if ("invoices" in values) setInvoices(values.invoices || []);
+      if ("income" in values) setIncomeEntries(values.income || []);
+      setLoadFailures(failed);
     } finally {
       setLoading(false);
     }
@@ -184,6 +186,8 @@ export default function Financials() {
           <Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> Log Expense</Button>
         </div>}
       />
+
+      <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" />

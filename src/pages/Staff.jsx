@@ -16,6 +16,7 @@ import InviteStaffDialog from "@/components/staff/InviteStaffDialog";
 import StaffProfileDialog from "@/components/staff/StaffProfileDialog";
 import StaffProfileForm from "@/components/staff/StaffProfileForm";
 import { staffInvitationService } from "@/lib/staffInvitationService";
+import { authService } from "@/lib/authService";
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
 
@@ -80,6 +81,8 @@ function invitationStatusLabel(status) {
     revoked: "Revoked",
   })[status] || status;
 }
+
+const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
 
 function StatButton({ label, value, icon: Icon, tone, active, onClick }) {
   return (
@@ -209,14 +212,27 @@ export default function Staff() {
   const departmentNames = staffSettings.department_names || DEFAULT_DEPARTMENTS;
   const remoteById = useMemo(() => Object.fromEntries(remoteProfiles.map((profile) => [profile.staff_id, profile])), [remoteProfiles]);
   const availabilityById = useMemo(() => Object.fromEntries(availability.map((record) => [record.staff_id, record])), [availability]);
+  // Invitations whose email already belongs to a verified account are shown as "Account active".
+  const verifiedAccountByEmail = useMemo(() => {
+    const map = {};
+    users.forEach((member) => {
+      const email = normalizeEmail(profileOf(member).email || member.email);
+      if (email && member.email_confirmed_at) map[email] = member;
+    });
+    return map;
+  }, [users]);
+  const hasActiveAccount = useCallback(
+    (invitation) => invitation.status !== "revoked" && Boolean(verifiedAccountByEmail[normalizeEmail(invitation.email)]),
+    [verifiedAccountByEmail],
+  );
   const summary = useMemo(() => ({
     total: users.length,
     active: users.filter((member) => getStatus(member) === "active").length,
     inactive: users.filter((member) => getStatus(member) === "inactive").length,
     leave: users.filter((member) => getStatus(member) === "on_leave").length,
-    pending: invitations.filter((invite) => ["pending", "sent"].includes(invite.status)).length
+    pending: invitations.filter((invite) => ["pending", "sent"].includes(invite.status) && !hasActiveAccount(invite)).length
       + users.filter((member) => getStatus(member) === "pending" && !invitations.some((invite) => invite.email?.toLowerCase() === member.email?.toLowerCase())).length,
-  }), [users, invitations]);
+  }), [users, invitations, hasActiveAccount]);
 
   const visibleStaff = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -312,6 +328,22 @@ export default function Staff() {
     } catch (error) {
       console.error("Staff verification resend failed:", error);
       toast({ title: "Could not resend verification email", description: error.message || "Check Supabase email delivery configuration.", variant: "destructive" });
+    } finally {
+      setInvitationActionId("");
+    }
+  };
+
+  const sendPasswordReset = async (invitation) => {
+    const email = invitation.email?.trim();
+    if (!email || invitationActionId) return;
+    if (!window.confirm(`Send a password reset email to ${email}?\n\nThey will get a link to choose a new password. Their current password keeps working until they use it.`)) return;
+    setInvitationActionId(invitation.id);
+    try {
+      await authService.requestPasswordReset(email);
+      toast({ title: "Password reset email sent", description: `A reset link was sent to ${email}.` });
+    } catch (error) {
+      console.error("Password reset request failed:", error);
+      toast({ title: "Could not send password reset", description: error.message || "Check Supabase email delivery configuration.", variant: "destructive" });
     } finally {
       setInvitationActionId("");
     }
@@ -602,16 +634,20 @@ export default function Staff() {
                 <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><tr><th className="px-4 py-3 text-left">Email</th><th className="px-4 py-3 text-left">Role / Department</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Expires</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                 <tbody className="divide-y divide-border">{invitations.map((invitation) => {
                   const isOpen = !["accepted", "revoked"].includes(invitation.status);
-                  const badgeStatus = invitation.status === "accepted" ? "active" : invitation.status;
+                  const accountActive = hasActiveAccount(invitation);
+                  const badgeStatus = accountActive || invitation.status === "accepted" ? "active" : invitation.status;
+                  const isWorking = invitationActionId === invitation.id;
                   return <tr key={invitation.id}>
                     <td className="px-4 py-3 font-medium">{invitation.email}{invitation.failure_reason && <p className="mt-1 max-w-sm text-xs text-rose-700 dark:text-rose-300">{invitation.failure_reason}</p>}</td>
                     <td className="px-4 py-3 capitalize">{invitation.role === "admin" ? "Admin" : "Staff"}{invitation.department ? ` · ${invitation.department}` : ""}</td>
-                    <td className="px-4 py-3"><StatusBadge status={badgeStatus} label={invitationStatusLabel(invitation.status)} /></td>
+                    <td className="px-4 py-3"><StatusBadge status={badgeStatus} label={accountActive ? "Account active" : invitationStatusLabel(invitation.status)} /></td>
                     <td className="px-4 py-3 text-muted-foreground">{invitation.expires_at ? formatDate(invitation.expires_at) : "—"}</td>
-                    <td className="px-4 py-3 text-right">{isOpen && <span className="inline-flex gap-1">
-                      <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={invitationActionId === invitation.id}>{invitationActionId === invitation.id ? "Working…" : "Resend"}</Button>
-                      <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={invitationActionId === invitation.id}>Revoke</Button>
-                    </span>}</td>
+                    <td className="px-4 py-3 text-right"><span className="inline-flex flex-wrap justify-end gap-1">
+                      {accountActive
+                        ? <Button size="sm" variant="outline" onClick={() => sendPasswordReset(invitation)} disabled={isWorking} title={`Email a password reset link to ${invitation.email}`}>{isWorking ? "Sending…" : "Send password reset"}</Button>
+                        : isOpen && <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={isWorking}>{isWorking ? "Working…" : "Resend"}</Button>}
+                      {isOpen && !accountActive && <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={isWorking}>Revoke</Button>}
+                    </span></td>
                   </tr>;
                 })}</tbody>
               </table></div>}

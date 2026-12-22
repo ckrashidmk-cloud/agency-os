@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Plus, Trophy, TrendingUp, Award, Target as TargetIcon } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import TargetDialog from "@/components/targets/TargetDialog";
+import { readTarget } from "@/lib/recordFields";
 
 
 
@@ -57,15 +58,19 @@ export default function Targets() {
     setLoading(true);
     try {
       const [targetRes, taskAgg, revAgg] = await Promise.all([
-        db.entities.IncentiveTarget.filter({ month: currentMonth }, { limit: 100 }),
+        // Read every target, then match the month on either field name (month or the older period).
+        db.entities.IncentiveTarget.filter({}, { limit: 1000 }),
         db.entities.Task.aggregate({ query: { status: "done" }, groupBy: "assigned_to", count: true }).catch(() => ({ rows: [] })),
-        db.entities.Invoice.aggregate({ query: { status: "paid" }, sum: "total_amount" }).catch(() => ({ rows: [] })),
+        // Invoices are admin-only; staff never need company revenue.
+        isAdmin
+          ? db.entities.Invoice.aggregate({ query: { status: "paid" }, sum: "total_amount" }).catch(() => ({ rows: [] }))
+          : Promise.resolve({ rows: [] }),
       ]);
-      setTargets(targetRes.items || []);
+      setTargets((targetRes.items || []).map(readTarget).filter((t) => t.month === currentMonth));
       const counts = {};
       (taskAgg.rows || []).forEach((r) => { if (r.assigned_to) counts[r.assigned_to] = r.count; });
       setTaskCounts(counts);
-      setCompanyRev(revAgg.rows?.[0]?.sum_total_amount || 0);
+      setCompanyRev(revAgg.rows?.[0]?.sum ?? revAgg.rows?.[0]?.sum_total_amount ?? 0);
     } catch (e) {
       console.error(e);
     } finally {

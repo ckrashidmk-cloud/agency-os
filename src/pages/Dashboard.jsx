@@ -1,10 +1,12 @@
 import { db } from "@/lib/dataClient";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
@@ -22,23 +24,31 @@ export default function Dashboard() {
     projects: [], tasks: [], invoices: [], timeLogs: [], users: [], loaded: false,
   });
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [projects, tasks, invoices, timeLogs, users] = await Promise.all([
-          db.entities.Project.list(),
-          db.entities.Task.list("-created_date", 100),
-          db.entities.Invoice.list(),
-          db.entities.TimeLog.list("-created_date", 200),
-          db.entities.User.list(),
-        ]);
-        setData({ projects, tasks, invoices, timeLogs, users, loaded: true });
-      } catch (e) {
-        console.error(e);
-        setData((d) => ({ ...d, loaded: true }));
-      }
-    })();
-  }, []);
+  const [loadFailures, setLoadFailures] = useState([]);
+  const [retrying, setRetrying] = useState(false);
+
+  const load = useCallback(async () => {
+    setRetrying(true);
+    try {
+      const { values, failed } = await loadSettled({
+        projects: { label: "Projects", load: () => db.entities.Project.list() },
+        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 100) },
+        timeLogs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date", 200) },
+        // Invoices and the full team list are admin-only; the staff dashboard doesn't use them.
+        ...(isAdmin ? {
+          invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
+          users: { label: "Team members", load: () => db.entities.User.list() },
+        } : {}),
+      });
+      // Keep previously loaded lists when a retry fails for one of them.
+      setData((current) => ({ ...current, ...values, loaded: true }));
+      setLoadFailures(failed);
+    } finally {
+      setRetrying(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => { load(); }, [load]);
 
   const activeProjects = data.projects.filter((p) => p.status === "active");
   const pendingInvoices = data.invoices.filter((i) => i.status === "sent" || i.status === "overdue");
@@ -63,6 +73,7 @@ export default function Dashboard() {
     return (
       <div>
         <PageHeader title="Dashboard" description="Your work at a glance" />
+        <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard label="My Tasks" value={myTasks.length} icon={FolderKanban} />
           <StatCard label="In Progress" value={myTasks.filter((t) => t.status === "in_progress").length} icon={Clock} tone="primary" />
@@ -94,6 +105,7 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader title="Dashboard" description="Business overview" />
+      <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} />

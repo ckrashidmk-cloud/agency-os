@@ -3,7 +3,10 @@ import React, { useEffect, useState } from "react";
 
 
 import { useLookups } from "@/hooks/useLookups";
+import { useAuth } from "@/lib/AuthContext";
 import PageHeader from "@/components/PageHeader";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
 import ProjectDialog from "@/components/projects/ProjectDialog";
 import CustomerRequestsPanel from "@/components/projects/CustomerRequestsPanel";
 import { StatusBadge } from "@/components/Badges";
@@ -16,29 +19,33 @@ import { calculateHourlyRate } from "@/lib/staffRates";
 
 export default function Projects() {
   const lookups = useLookups();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [projects, setProjects] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [logs, setLogs] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailures, setLoadFailures] = useState([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [p, t, l, ex] = await Promise.all([
-        db.entities.Project.list("-created_date", 200),
-        db.entities.Task.list(),
-        db.entities.TimeLog.list("-created_date", 500),
-        db.entities.Expense.list(),
-      ]);
-      setProjects(p);
-      setTasks(t);
-      setLogs(l);
-      setExpenses(ex);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+      const { values, failed } = await loadSettled({
+        projects: { label: "Projects", load: () => db.entities.Project.list("-created_date", 200) },
+        tasks: { label: "Tasks", load: () => db.entities.Task.list() },
+        logs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date", 500) },
+        // Expenses are admin-only; staff cards don't show costs.
+        ...(isAdmin ? { expenses: { label: "Expenses", load: () => db.entities.Expense.list() } } : {}),
+      });
+      if ("projects" in values) setProjects(values.projects || []);
+      if ("tasks" in values) setTasks(values.tasks || []);
+      if ("logs" in values) setLogs(values.logs || []);
+      if ("expenses" in values) setExpenses(values.expenses || []);
+      setLoadFailures(failed);
+    } finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, []);
@@ -62,6 +69,8 @@ export default function Projects() {
         description="Track project budgets, timelines, and progress"
         action={<Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> New Project</Button>}
       />
+
+      <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
       <CustomerRequestsPanel clients={lookups.clients} onProjectCreated={load} />
 
@@ -107,7 +116,7 @@ export default function Projects() {
                   <span>Budget: <span className="font-medium text-foreground">{formatCurrency(p.budget)}</span></span>
                   <span>Due {formatDate(p.end_date)}</span>
                 </div>
-                <div className="mt-2 space-y-1 border-t pt-2">
+                {isAdmin && <div className="mt-2 space-y-1 border-t pt-2">
                   <div className="flex justify-between text-xs">
                     <span className="text-muted-foreground">Labor Cost</span>
                     <span className="font-medium">{formatCurrency(laborCost)}</span>
@@ -120,7 +129,7 @@ export default function Projects() {
                     <span>{isProfit ? "Net Profit" : "Loss"}</span>
                     <span>{formatCurrency(Math.abs(profit))}</span>
                   </div>
-                </div>
+                </div>}
               </div>
             );
           })}

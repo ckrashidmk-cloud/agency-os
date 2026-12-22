@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 
 export function AdminRoute({ children, allowDevelopmentPreview = false }) {
   const { user, isLoadingAuth } = useAuth();
@@ -38,9 +39,12 @@ export function FeatureRoute({ feature, children }) {
 
 export function DefaultLandingRoute({ children }) {
   const { settings, isModuleEnabled } = useWorkspaceSettings();
+  const { user } = useAuth();
   const { pathname } = useLocation();
   const landingPage = settings.default_landing_page;
-  if (pathname === "/" && landingPage && landingPage !== "/" && isModuleEnabled(landingPage.slice(1))) {
+  // Staff skip an admin-only landing page; following it would bounce them back to "/" forever.
+  const canOpenLanding = user?.role === "admin" || !isAdminOnlyPath(landingPage || "");
+  if (pathname === "/" && landingPage && landingPage !== "/" && canOpenLanding && isModuleEnabled(landingPage.slice(1))) {
     return <Navigate to={landingPage} replace />;
   }
   return children;

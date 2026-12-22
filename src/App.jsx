@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
+import { Suspense } from 'react';
 import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider } from '@/lib/AuthContext';
@@ -10,39 +11,43 @@ import Layout from '@/components/Layout';
 import { AdminRoute, CustomerRoute, DefaultLandingRoute, FeatureRoute, StaffRoute } from '@/components/WorkspaceRouteGuard';
 import { WorkspaceSettingsProvider } from '@/lib/WorkspaceSettingsContext';
 import CustomerLayout from '@/components/CustomerLayout';
-// Auth pages
-import Login from '@/pages/Login';
-import AuthCallback from '@/pages/AuthCallback';
-import Register from '@/pages/Register';
-import ForgotPassword from '@/pages/ForgotPassword';
-import ResetPassword from '@/pages/ResetPassword';
-import AcceptInvitation from '@/pages/AcceptInvitation';
-import AcceptCustomerInvitation from '@/pages/AcceptCustomerInvitation';
-// App pages
-import Dashboard from '@/pages/Dashboard';
-import MyDay from '@/pages/MyDay';
-import Tasks from '@/pages/Tasks';
-import TimeTracking from '@/pages/TimeTracking';
-import StatusReports from '@/pages/StatusReports';
-import Staff from '@/pages/Staff';
-import Clients from '@/pages/Clients';
-import Projects from '@/pages/Projects';
-import Proposals from '@/pages/Proposals';
-import Invoices from '@/pages/Invoices';
-import Financials from '@/pages/Financials';
-import Workflows from '@/pages/Workflows';
-import WorkflowBuilder from '@/pages/WorkflowBuilder';
-import BrandingSettings from '@/pages/BrandingSettings';
-import ContentCalendar from '@/pages/ContentCalendar';
-import Services from '@/pages/Services';
-import Targets from '@/pages/Targets';
-import Settings from '@/pages/Settings';
-import CustomerJobs from '@/pages/CustomerJobs';
-import CustomerJobDetail from '@/pages/CustomerJobDetail';
-import CustomerProfile from '@/pages/CustomerProfile';
+import PageLoader from '@/components/PageLoader';
+import { lazyPage } from '@/lib/lazyPage';
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+// Pages are split into their own files and downloaded when first opened.
+// Auth pages
+const Login = lazyPage(() => import('@/pages/Login'));
+const AuthCallback = lazyPage(() => import('@/pages/AuthCallback'));
+const Register = lazyPage(() => import('@/pages/Register'));
+const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazyPage(() => import('@/pages/ResetPassword'));
+const AcceptInvitation = lazyPage(() => import('@/pages/AcceptInvitation'));
+const AcceptCustomerInvitation = lazyPage(() => import('@/pages/AcceptCustomerInvitation'));
+// App pages
+const Dashboard = lazyPage(() => import('@/pages/Dashboard'));
+const MyDay = lazyPage(() => import('@/pages/MyDay'));
+const Tasks = lazyPage(() => import('@/pages/Tasks'));
+const TimeTracking = lazyPage(() => import('@/pages/TimeTracking'));
+const StatusReports = lazyPage(() => import('@/pages/StatusReports'));
+const Staff = lazyPage(() => import('@/pages/Staff'));
+const Clients = lazyPage(() => import('@/pages/Clients'));
+const Projects = lazyPage(() => import('@/pages/Projects'));
+const Proposals = lazyPage(() => import('@/pages/Proposals'));
+const Invoices = lazyPage(() => import('@/pages/Invoices'));
+const Financials = lazyPage(() => import('@/pages/Financials'));
+const Workflows = lazyPage(() => import('@/pages/Workflows'));
+const WorkflowBuilder = lazyPage(() => import('@/pages/WorkflowBuilder'));
+const BrandingSettings = lazyPage(() => import('@/pages/BrandingSettings'));
+const ContentCalendar = lazyPage(() => import('@/pages/ContentCalendar'));
+const Services = lazyPage(() => import('@/pages/Services'));
+const Targets = lazyPage(() => import('@/pages/Targets'));
+const Settings = lazyPage(() => import('@/pages/Settings'));
+const CustomerJobs = lazyPage(() => import('@/pages/CustomerJobs'));
+const CustomerJobDetail = lazyPage(() => import('@/pages/CustomerJobDetail'));
+const CustomerProfile = lazyPage(() => import('@/pages/CustomerProfile'));
 
 const AuthenticatedApp = () => (
+  <Suspense fallback={<PageLoader fullScreen />}>
     <Routes>
       <Route path="/login" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/auth/callback" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <AuthCallback />} />
@@ -69,9 +74,9 @@ const AuthenticatedApp = () => (
           <Route path="/staff" element={<FeatureRoute feature="staff"><Staff /></FeatureRoute>} />
           <Route path="/clients" element={<FeatureRoute feature="clients"><Clients /></FeatureRoute>} />
           <Route path="/projects" element={<FeatureRoute feature="projects"><Projects /></FeatureRoute>} />
-          <Route path="/proposals" element={<FeatureRoute feature="proposals"><Proposals /></FeatureRoute>} />
-          <Route path="/invoices" element={<FeatureRoute feature="invoices"><Invoices /></FeatureRoute>} />
-          <Route path="/financials" element={<FeatureRoute feature="financials"><Financials /></FeatureRoute>} />
+          <Route path="/proposals" element={<AdminRoute><FeatureRoute feature="proposals"><Proposals /></FeatureRoute></AdminRoute>} />
+          <Route path="/invoices" element={<AdminRoute><FeatureRoute feature="invoices"><Invoices /></FeatureRoute></AdminRoute>} />
+          <Route path="/financials" element={<AdminRoute><FeatureRoute feature="financials"><Financials /></FeatureRoute></AdminRoute>} />
           <Route path="/workflows" element={<AdminRoute><FeatureRoute feature="workflows"><Workflows /></FeatureRoute></AdminRoute>} />
           <Route path="/workflows/:id" element={<AdminRoute><FeatureRoute feature="workflows"><WorkflowBuilder /></FeatureRoute></AdminRoute>} />
           <Route path="/branding" element={<AdminRoute><FeatureRoute feature="branding"><BrandingSettings /></FeatureRoute></AdminRoute>} />
@@ -84,6 +89,7 @@ const AuthenticatedApp = () => (
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+  </Suspense>
 );
 
 function App() {

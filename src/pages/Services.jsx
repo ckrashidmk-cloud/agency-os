@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Package, Pencil, Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
+import { readService } from "@/lib/recordFields";
 
 
 
@@ -30,7 +31,7 @@ export default function Services() {
     setLoading(true);
     try {
       const res = await db.entities.Service.list("-created_date", 200);
-      setServices(res || []);
+      setServices((res || []).map(readService));
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };

@@ -2,6 +2,11 @@
 /** @type {SettingsWindow | undefined} */
 const settingsWindow = typeof window === "undefined" ? undefined : window;
 
+/** The workspace's currency code (e.g. "INR"), for form labels. */
+export function currencyCode() {
+  return settingsWindow?.__AGENCY_OS_SETTINGS__?.default_currency || "INR";
+}
+
 export function formatCurrency(amount) {
   const value = amount == null || isNaN(amount) ? 0 : Number(amount);
   const settings = settingsWindow?.__AGENCY_OS_SETTINGS__;

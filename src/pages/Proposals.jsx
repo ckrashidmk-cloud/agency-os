@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, FileText, ArrowRightCircle } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { readProposal } from "@/lib/recordFields";
 
 
 
@@ -22,7 +23,8 @@ export default function Proposals() {
   const load = async () => {
     setLoading(true);
     try {
-      setProposals(await db.entities.Proposal.list("-created_date", 200));
+      const rows = await db.entities.Proposal.list("-created_date", 200);
+      setProposals((rows || []).map(readProposal));
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };

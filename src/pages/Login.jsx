@@ -133,30 +133,30 @@ export default function Login() {
         </div>
       )}
 
-      <Button
-        variant="outline"
-        className="mb-6 h-12 w-full text-sm font-medium"
-        onClick={handleGoogle}
-        disabled={!googleEnabled || loading}
-        title={!googleEnabled ? "Google sign-in must be enabled in both app settings and Supabase Auth." : undefined}
-      >
-        <GoogleIcon className="mr-2 h-5 w-5" />
-        {settingsError ? "Google sign-in unavailable" : authSettings ? "Continue with Google" : "Checking Google sign-in…"}
-      </Button>
-      {authSettings && !googleEnabled && (
-        <p className="-mt-4 mb-4 text-xs text-muted-foreground">
-          Google login is unavailable. Enable it in application Authentication Settings and in Supabase Auth Providers.
-        </p>
-      )}
+      {/* Shown only when Google is enabled in both app settings and Supabase Auth. */}
+      {googleEnabled && (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            className="mb-6 h-12 w-full text-sm font-medium"
+            onClick={handleGoogle}
+            disabled={loading}
+          >
+            <GoogleIcon className="mr-2 h-5 w-5" />
+            Continue with Google
+          </Button>
 
-      <div className="relative mb-6">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">or</span>
-        </div>
-      </div>
+          <div className="relative mb-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-border" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-card px-3 text-muted-foreground">or</span>
+            </div>
+          </div>
+        </>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">

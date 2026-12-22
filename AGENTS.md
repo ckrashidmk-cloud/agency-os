@@ -1,0 +1,37 @@
+# Agency OS: rules for AI coding agents
+
+`CLAUDE.md` points here. These rules apply to every task in this repository.
+
+## Rules
+
+1. **Plan first.** Before changing code, read the relevant files and state a short plan:
+   what you will change, in which files, and anything that will behave differently.
+   After making changes, show the diff.
+2. **No pushes without approval.** Never run `git push` (or merge into `main`, which
+   deploys to production through Vercel) until the user has approved that specific push.
+   Local edits and local commits are fine when asked for.
+3. **No Supabase commands without approval.** Never run `supabase` CLI commands
+   (`db push`, `migration`, `functions deploy`, `secrets`, `link`, and so on) or change the
+   live database or Edge Functions without the user's approval for that command.
+4. **Database before code.** When a change needs a new table, column, policy or function,
+   write and get approval for the migration in `supabase/migrations/` first, and have it
+   applied, before merging the front-end code that depends on it.
+5. **Never print keys.** Do not read, print or paste `.env` / `.env.*` files, API keys,
+   service-role keys, tokens or other secrets, and never commit them. Refer to variables by
+   name only (for example `VITE_SUPABASE_URL`).
+
+## Before handing work back
+
+- Run `npm run lint` and `npm run build`; report failures with their output.
+- List exactly what changed and what the user should retest.
+
+## Project notes
+
+- Vite + React (JSX), Supabase Auth and Postgres, Tailwind, Radix UI. Dev server:
+  http://localhost:5174
+- Most business records live in `public.agency_records` (`entity`, `record_id`,
+  `payload` jsonb) and are read through `src/lib/dataClient.js` as `db.entities.<Entity>`.
+- Route pages are lazy-loaded in `src/App.jsx` with `lazyPage()`; add new pages the same way.
+- Pages that load several lists use `loadSettled()` (`src/lib/loadSettled.js`) with
+  `LoadFailureBanner`, so one failed list does not blank the page.
+- More background for larger features: `AI_AGENT_HANDOFF.md`.

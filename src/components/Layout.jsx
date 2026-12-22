@@ -1,3 +1,4 @@
+import PageLoader from "@/components/PageLoader";
 import { Outlet, NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Sun, CheckSquare, Clock, FileText, Users, Building2,
@@ -5,7 +6,7 @@ import {
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
   LogOut,
 } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -13,6 +14,7 @@ import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { Settings as SettingsIcon } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 
 const navItems = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard" },
@@ -43,7 +45,7 @@ export default function Layout() {
   const location = useLocation();
   const visibleNavItems = navItems.filter(({ to }) => {
     const module = to === "/" ? "dashboard" : to.slice(1);
-    if (to === "/branding" && user?.role !== "admin") return false;
+    if (isAdminOnlyPath(to) && user?.role !== "admin") return false;
     return isModuleEnabled(module);
   });
 
@@ -164,7 +166,7 @@ export default function Layout() {
       {/* Main content */}
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-7xl px-6 py-6">
-          <Outlet />
+          <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
         </div>
       </main>
     </div>

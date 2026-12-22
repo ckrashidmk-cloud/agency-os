@@ -1,6 +1,7 @@
+import PageLoader from "@/components/PageLoader";
 import { Building2, BriefcaseBusiness, LogOut, UserRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
@@ -72,7 +73,7 @@ export default function CustomerLayout() {
           ))}
         </nav>
         <main className="min-w-0">
-          <Outlet />
+          <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
         </main>
       </div>
     </div>

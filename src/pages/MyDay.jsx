@@ -5,6 +5,8 @@ import React, { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +33,7 @@ export default function MyDay() {
   const [tasks, setTasks] = useState([]);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailures, setLoadFailures] = useState([]);
   const [activeLog, setActiveLog] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [tab, setTab] = useState("today");
@@ -40,22 +43,23 @@ export default function MyDay() {
   const load = async () => {
     setLoading(true);
     try {
-      const [taskRes, logRes] = await Promise.all([
-        db.entities.Task.filter(
-          { assigned_to: user.id },
-          { sort: "deadline", limit: 200 }
-        ),
-        db.entities.TimeLog.filter(
-          { user_id: user.id },
-          { sort: "-created_date", limit: 100 }
-        ),
-      ]);
-      setTasks(taskRes.items || []);
-      setLogs(logRes.items || []);
-      const running = (logRes.items || []).find((l) => l.start_time && !l.end_time);
-      setActiveLog(running || null);
-    } catch (e) {
-      console.error(e);
+      const { values, failed } = await loadSettled({
+        tasks: {
+          label: "Tasks",
+          load: () => db.entities.Task.filter({ assigned_to: user.id }, { sort: "deadline", limit: 200 }),
+        },
+        logs: {
+          label: "Time logs",
+          load: () => db.entities.TimeLog.filter({ user_id: user.id }, { sort: "-created_date", limit: 100 }),
+        },
+      });
+      if ("tasks" in values) setTasks(values.tasks?.items || []);
+      if ("logs" in values) {
+        const logItems = values.logs?.items || [];
+        setLogs(logItems);
+        setActiveLog(logItems.find((l) => l.start_time && !l.end_time) || null);
+      }
+      setLoadFailures(failed);
     } finally {
       setLoading(false);
     }
@@ -172,6 +176,8 @@ export default function MyDay() {
         title="My Day"
         description={`${greeting}, ${firstName} · ${dateStr}`}
       />
+
+      <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Today's Time" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
