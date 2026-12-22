@@ -177,6 +177,20 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     setAddingIndustry(false);
   };
 
+  const selectedPlatforms = Array.isArray(form.supported_platforms) ? form.supported_platforms : [];
+  // Saved values no longer in PLATFORMS still show (ticked) so older records keep them.
+  const platformOptions = [
+    ...PLATFORMS,
+    ...selectedPlatforms
+      .filter((value) => !PLATFORMS.some((platform) => platform.value === value))
+      .map((value) => ({ value, label: value.replaceAll("_", " ") })),
+  ];
+  const togglePlatform = (value) => set("supported_platforms", selectedPlatforms.includes(value)
+    ? selectedPlatforms.filter((item) => item !== value)
+    : [...selectedPlatforms, value]);
+  const selectAllPlatforms = () => set("supported_platforms", platformOptions.map((platform) => platform.value));
+  const clearPlatforms = () => set("supported_platforms", []);
+
   const allBudgetTypes = [
     ...BUDGET_TYPES,
     ...customBudgetTypes.map((label) => ({ value: label, label })),
@@ -491,24 +505,28 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                 </Select>
               </div>
             </div>
-            <fieldset className="grid gap-2">
-              <legend className="text-sm font-medium">Supported platforms</legend>
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {PLATFORMS.map((platform) => (
-                  <label key={platform.value} className="inline-flex items-center gap-2 text-sm">
+            <div role="group" aria-labelledby="client-platforms-label" className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span id="client-platforms-label" className="text-sm font-medium">Supported platforms</span>
+                <div className="flex items-center gap-3 text-xs">
+                  <button type="button" className="font-medium text-primary hover:underline" onClick={selectAllPlatforms}>Select all</button>
+                  <button type="button" className="font-medium text-muted-foreground hover:underline" onClick={clearPlatforms}>Clear</button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-x-4 gap-y-2 min-[360px]:grid-cols-2 sm:grid-cols-3">
+                {platformOptions.map((platform) => (
+                  <label key={platform.value} className="flex min-w-0 items-start gap-2 text-sm leading-tight">
                     <input
                       type="checkbox"
-                      className="accent-emerald-600"
-                      checked={form.supported_platforms?.includes(platform.value) || false}
-                      onChange={() => set("supported_platforms", form.supported_platforms?.includes(platform.value)
-                        ? form.supported_platforms.filter((item) => item !== platform.value)
-                        : [...(form.supported_platforms || []), platform.value])}
+                      className="mt-0.5 shrink-0 accent-emerald-600"
+                      checked={selectedPlatforms.includes(platform.value)}
+                      onChange={() => togglePlatform(platform.value)}
                     />
-                    {platform.label}
+                    <span className="break-words">{platform.label}</span>
                   </label>
                 ))}
               </div>
-            </fieldset>
+            </div>
           </section>
 
           {/* Notes */}

@@ -6,6 +6,10 @@ export const PLATFORMS = [
   { value: "linkedin", label: "LinkedIn", color: "#0A66C2" },
   { value: "tiktok", label: "TikTok", color: "#000000" },
   { value: "youtube", label: "YouTube", color: "#FF0000" },
+  { value: "whatsapp_status", label: "WhatsApp Status", color: "#25D366" },
+  { value: "pinterest", label: "Pinterest", color: "#E60023" },
+  { value: "google_business_profile", label: "Google Business Profile", color: "#4285F4" },
+  { value: "threads", label: "Threads", color: "#101010" },
 ];
 
 export const PLATFORM_MAP = Object.fromEntries(PLATFORMS.map(p => [p.value, p]));
