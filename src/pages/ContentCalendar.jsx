@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Kanban,
   List,
   Megaphone,
   Plus,
@@ -27,6 +28,18 @@ import { PLATFORMS, PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
+import { useSearchParams } from "react-router-dom";
+import BoardView from "@/components/content/BoardView";
+import LateBadge from "@/components/content/LateBadge";
+import {
+  filterByAssignment,
+  isPostLate,
+  lateReason,
+  postChangeError,
+  postStage,
+  stageLabel,
+  stagePatch,
+} from "@/lib/postRules";
 import {
   countDeliverables,
   fixedHolidaysForMonth,
@@ -41,12 +54,14 @@ import {
 const ALL_CLIENTS = "__all_clients__";
 const ALL_CAMPAIGNS = "__all_campaigns__";
 const POST_STAGES = ["planned", "writing", "design", "internal_review", "client_approval", "approved", "scheduled", "published", "revisions", "rejected", "failed"];
+const APPROVAL_LOG_STATUS = { client_approval: "pending", approved: "approved", rejected: "rejected", revisions: "needs_edit" };
 
 function SummaryStat({ label, value, tone = "default" }) {
   const tones = {
     default: "text-foreground",
     emerald: "text-emerald-700 dark:text-emerald-300",
     amber: "text-amber-700 dark:text-amber-300",
+    rose: "text-rose-600 dark:text-rose-400",
     blue: "text-blue-700 dark:text-blue-300",
   };
   return (
@@ -114,6 +129,10 @@ export default function ContentCalendar() {
   const [duplicateSource, setDuplicateSource] = useState(null);
   const [generateConfig, setGenerateConfig] = useState(null);
   const [dayList, setDayList] = useState(null);
+  const [assignment, setAssignment] = useState(() => (isAdmin ? "all" : "mine"));
+  const [lateOnly, setLateOnly] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const today = format(new Date(), "yyyy-MM-dd");
   const partiallySavedPostRef = useRef(null);
   const uploadedMediaRef = useRef(new Set());
   const deletedAssetRef = useRef(new Set());
@@ -195,22 +214,26 @@ export default function ContentCalendar() {
     [campaigns],
   );
 
-  const filteredPosts = useMemo(() => posts
+  const filteredPosts = useMemo(() => filterByAssignment(posts, { mode: assignment, userId: user?.id })
     .filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign)
+    .filter((post) => !lateOnly || isPostLate(post, today))
     .map((post) => ({
       ...post,
+      late: lateReason(post, today),
       media_assets: assetsByPost[post.id] || [],
       assigned_to_name: lookups.userMap[post.assigned_to]?.full_name || lookups.userMap[post.assigned_to]?.email,
     }))
     .sort((a, b) => `${a.publish_date} ${a.publish_time || ""}`.localeCompare(`${b.publish_date} ${b.publish_time || ""}`)),
-  [posts, selectedCampaign, assetsByPost, lookups.userMap]);
+  [posts, assignment, user?.id, selectedCampaign, lateOnly, today, assetsByPost, lookups.userMap]);
 
   const activePlans = monthlyPlans.filter((plan) => !plan.is_template);
   const planByClient = Object.fromEntries(activePlans.map((plan) => [plan.client_id, plan]));
   const target = (selectedClient === ALL_CLIENTS ? lookups.clients : [selectedClientRecord])
     .filter(Boolean)
     .reduce((total, client) => total + Number(planByClient[client.id]?.content_target ?? client.monthly_content_target ?? 0), 0);
-  const filteredMonthlyPosts = monthlyPosts.filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign);
+  const filteredMonthlyPosts = filterByAssignment(monthlyPosts, { mode: assignment, userId: user?.id })
+    .filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign);
+  const lateCount = filteredMonthlyPosts.filter((post) => isPostLate(post, today)).length;
   const stages = filteredMonthlyPosts.map((post) => post.workflow_stage || post.status || "planned");
   const stats = [
     { label: "target", value: target, tone: "emerald" },
@@ -221,6 +244,7 @@ export default function ContentCalendar() {
     { label: "scheduled", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "scheduled" || (!post.workflow_stage && post.status === "scheduled")).length },
     { label: "published", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "published" || (!post.workflow_stage && post.status === "published")).length, tone: "emerald" },
     { label: "remaining", value: Math.max(0, target - filteredMonthlyPosts.length), tone: "amber" },
+    { label: "late", value: lateCount, tone: lateCount ? "rose" : "default" },
   ];
 
   const platformsInUse = useMemo(() => {
@@ -425,6 +449,9 @@ export default function ContentCalendar() {
     if (["approved", "rejected", "published"].includes(action) && !isAdmin) {
       throw new Error("Only an administrator can approve, reject, or publish a post.");
     }
+    // Same rules the database enforces; checked here for a clear message.
+    const ruleError = postChangeError({ current: editingPost, next: { ...(editingPost || {}), ...postData }, isAdmin });
+    if (ruleError) throw new Error(ruleError);
     let savedPost;
     const existingPostId = editingPost?.id || partiallySavedPostRef.current;
     if (existingPostId) {
@@ -476,6 +503,61 @@ export default function ContentCalendar() {
     setEditingPost(null);
     await fetchPlannerData();
   };
+
+  const changePostStage = async (post, stage) => {
+    const patch = stagePatch(post, stage);
+    const ruleError = postChangeError({ current: post, next: { ...post, ...patch }, isAdmin });
+    if (ruleError) {
+      toast({ title: "Not allowed", description: ruleError, variant: "destructive" });
+      return;
+    }
+    if (stage === "published" && !window.confirm(`Confirm “${post.title || "this post"}” has actually been published?`)) return;
+    const previous = posts;
+    setPosts((current) => current.map((item) => (item.id === post.id ? { ...item, ...patch } : item)));
+    try {
+      await db.entities.SocialPost.update(post.id, patch);
+      if (APPROVAL_LOG_STATUS[stage]) {
+        await db.entities.ApprovalLog.create({
+          post_id: post.id,
+          client_id: post.client_id,
+          status: APPROVAL_LOG_STATUS[stage],
+          approved_by: ["approved", "rejected"].includes(stage) ? user?.id : undefined,
+          client_feedback: post.client_feedback || "",
+        });
+      }
+      toast({ title: `Moved to ${stageLabel(stage)}`, description: post.title || undefined });
+      await fetchPlannerData();
+    } catch (error) {
+      setPosts(previous);
+      console.error("Post stage change failed:", error);
+      toast({ title: "Could not move post", description: error.message || "Please try again.", variant: "destructive" });
+    }
+  };
+
+  // Links such as /content-calendar?post=<id> (from My Day and the Dashboard) open that post.
+  const linkedPostId = searchParams.get("post");
+  useEffect(() => {
+    if (!linkedPostId) return;
+    let active = true;
+    (async () => {
+      try {
+        const post = await db.entities.SocialPost.get(linkedPostId);
+        if (!active) return;
+        if (!post) {
+          toast({ title: "Post not found", description: "It may have been deleted.", variant: "destructive" });
+        } else {
+          if (post.publish_date) setMonthDate(new Date(`${post.publish_date.slice(0, 10)}T12:00:00`));
+          openEditPost(post);
+        }
+      } catch (error) {
+        toast({ title: "Could not open post", description: error.message || "Please try again.", variant: "destructive" });
+      } finally {
+        if (active) setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("post"); return next; }, { replace: true });
+      }
+    })();
+    return () => { active = false; };
+    // Runs once per linked id; openEditPost is recreated on every render.
+  }, [linkedPostId]);
 
   const handlePostMove = async (postId, newDate) => {
     const post = posts.find((item) => item.id === postId);
@@ -601,16 +683,33 @@ export default function ContentCalendar() {
             {campaignFilterItems.map((campaign) => <SelectItem key={campaign.id} value={campaign.id}>{campaign.name}</SelectItem>)}
           </SelectContent>
         </Select>
+        <Select value={assignment} onValueChange={setAssignment}>
+          <SelectTrigger className="w-[160px]" aria-label="Filter by assignee"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="mine">Assigned to me</SelectItem>
+            <SelectItem value="all">All</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          size="sm"
+          variant={lateOnly ? "destructive" : "outline"}
+          aria-pressed={lateOnly}
+          onClick={() => setLateOnly((current) => !current)}
+        >
+          Late{lateCount ? ` (${lateCount})` : ""}
+        </Button>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="outline" size="icon" onClick={() => stepRange(-1)} aria-label="Previous month or week"><ChevronLeft className="h-4 w-4" /></Button>
           <span className="min-w-[150px] text-center text-sm font-semibold">{format(monthDate, view === "week" ? "'Week of' MMM d, yyyy" : "MMMM yyyy")}</span>
           <Button variant="outline" size="icon" onClick={() => stepRange(1)} aria-label="Next month or week"><ChevronRight className="h-4 w-4" /></Button>
           <Button variant="ghost" size="sm" onClick={() => setMonthDate(new Date())}>Today</Button>
         </div>
-        <div className="flex gap-1" role="group" aria-label="Calendar view">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Calendar view">
           <ViewButton active={view === "month"} onClick={() => setView("month")}><CalendarDays className="mr-1.5 h-4 w-4" />Month</ViewButton>
           <ViewButton active={view === "week"} onClick={() => setView("week")}><CalendarDays className="mr-1.5 h-4 w-4" />Week</ViewButton>
           <ViewButton active={view === "list"} onClick={() => setView("list")}><List className="mr-1.5 h-4 w-4" />List</ViewButton>
+          <ViewButton active={view === "board"} onClick={() => setView("board")}><Kanban className="mr-1.5 h-4 w-4" />Board</ViewButton>
         </div>
       </div>
 
@@ -656,12 +755,20 @@ export default function ContentCalendar() {
           <span>Planner data could not be loaded: {loadError}</span>
           <Button variant="outline" size="sm" onClick={fetchPlannerData}>Try again</Button>
         </div>
+      ) : view === "board" ? (
+        <BoardView
+          posts={filteredPosts}
+          isAdmin={isAdmin}
+          clientMap={lookups.clientMap}
+          onMove={changePostStage}
+          onOpen={openEditPost}
+        />
       ) : view === "list" ? (
         <>
         {/* Phones: one card per post instead of a wide table. */}
         <ul className="grid gap-2 md:hidden" aria-label="Posts">
           {filteredPosts.map((post) => {
-            const stage = post.workflow_stage || post.status || "planned";
+            const stage = postStage(post);
             const important = importantDatesByDay[post.publish_date?.slice(0, 10)] || [];
             return (
               <li key={post.id}>
@@ -672,7 +779,10 @@ export default function ContentCalendar() {
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 font-medium break-words">{post.title || "Untitled post"}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs capitalize ${workflowBadgeClass(stage)}`}>{stage.replaceAll("_", " ")}</span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <LateBadge reason={post.late} />
+                      <span className={`rounded-full px-2 py-0.5 text-xs capitalize ${workflowBadgeClass(stage)}`}>{stage.replaceAll("_", " ")}</span>
+                    </span>
                   </span>
                   <span className="mt-1 block text-xs text-muted-foreground">
                     {formatDate(post.publish_date)}{post.publish_time ? ` · ${post.publish_time}` : ""}
@@ -700,7 +810,7 @@ export default function ContentCalendar() {
             </thead>
             <tbody className="divide-y divide-border">
               {filteredPosts.map((post) => {
-                const stage = post.workflow_stage || post.status || "planned";
+                const stage = postStage(post);
                 return <tr key={post.id} className="hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20">
                   <td className="px-4 py-3">{formatDate(post.publish_date)}{post.publish_time && <span className="ml-1 text-xs text-muted-foreground">{post.publish_time}</span>}</td>
                   <td className="px-4 py-3 font-medium"><button type="button" className="text-left hover:text-primary focus-visible:outline-none focus-visible:underline" onClick={() => openEditPost(post)}>{post.title || "Untitled post"}</button></td>
@@ -709,7 +819,10 @@ export default function ContentCalendar() {
                   <td className="px-4 py-3">{campaignMap[post.campaign_id]?.name || "—"}</td>
                   <td className="px-4 py-3">{post.assigned_to_name || "—"}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-1 text-xs capitalize ${workflowBadgeClass(stage)}`}>{stage.replaceAll("_", " ")}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className={`rounded-full px-2 py-1 text-xs capitalize ${workflowBadgeClass(stage)}`}>{stage.replaceAll("_", " ")}</span>
+                      <LateBadge reason={post.late} />
+                    </span>
                   </td>
                 </tr>;
               })}

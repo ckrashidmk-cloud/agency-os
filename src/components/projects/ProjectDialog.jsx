@@ -64,7 +64,7 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
               <SelectContent>{STATUSES.map(s => <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5"><Label>Budget ($)</Label><Input type="number" value={form.budget} onChange={e => set("budget", e.target.value)} placeholder="10000" /></div>
             <div className="grid gap-1.5"><Label>Start Date</Label><Input type="date" value={form.start_date} onChange={e => set("start_date", e.target.value)} /></div>
             <div className="grid gap-1.5"><Label>Due Date</Label><Input type="date" value={form.end_date} onChange={e => set("end_date", e.target.value)} /></div>

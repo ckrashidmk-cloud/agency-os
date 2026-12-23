@@ -27,6 +27,7 @@ import {
   Search,
   Kanban,
   Trash2,
+  SlidersHorizontal,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -108,6 +109,7 @@ export default function Tasks() {
   const [editing, setEditing] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [dashboardFilter, setDashboardFilter] = useState("all");
   const [sort, setSort] = useState({ field: "deadline", direction: "asc" });
   const [savingTaskIds, setSavingTaskIds] = useState([]);
@@ -171,6 +173,7 @@ export default function Tasks() {
     setDashboardFilter("all");
   };
   const hasFilters = dashboardFilter !== "all" || Object.entries(filters).some(([key, value]) => value !== DEFAULT_FILTERS[key]);
+  const activeFilterCount = Object.entries(filters).filter(([key, value]) => key !== "search" && value !== DEFAULT_FILTERS[key]).length;
 
   const filteredTasks = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -463,13 +466,29 @@ export default function Tasks() {
               <TabsTrigger value="list" className="gap-2"><List className="h-4 w-4" />List</TabsTrigger>
             </TabsList>
           </Tabs>
-          {hasFilters && <Button type="button" size="sm" variant="ghost" onClick={clearFilters}><FilterX className="mr-2 h-4 w-4" />Clear filters</Button>}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Phones: the dropdown filters sit behind this one button. */}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="md:hidden"
+              aria-expanded={filtersOpen}
+              aria-controls="task-filter-fields"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal className="mr-2 h-4 w-4" />Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
+            </Button>
+            {hasFilters && <Button type="button" size="sm" variant="ghost" onClick={clearFilters}><FilterX className="mr-2 h-4 w-4" />Clear filters</Button>}
+          </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative sm:col-span-2 lg:col-span-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label="Search tasks" placeholder="Search tasks, clients, projects…" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} className="pl-9" />
           </div>
+          {/* `contents` keeps the desktop grid unchanged; phones hide these until "Filters" is tapped. */}
+          <div id="task-filter-fields" className={filtersOpen ? "contents" : "contents max-md:hidden"}>
           <Select value={filters.status} onValueChange={(value) => setFilter("status", value)}>
             <SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
@@ -527,6 +546,7 @@ export default function Tasks() {
               <SelectItem value="no_date">No due date</SelectItem>
             </SelectContent>
           </Select>
+          </div>
         </div>
         <p className="px-1 text-xs text-muted-foreground">{filteredTasks.length} task{filteredTasks.length === 1 ? "" : "s"} shown</p>
       </section>

@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTENT_FORMATS, PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { Copy, Trash2, Upload } from "lucide-react";
+import { isPublished, postStage, STAFF_STAGES } from "@/lib/postRules";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -116,6 +117,11 @@ export default function PostDialog({
       ? current.also_publish_on.filter((item) => item !== value)
       : [...current.also_publish_on, value],
   }));
+  // Staff may only use the five production stages, and cannot change a published post.
+  const lockedForStaff = !isAdmin && Boolean(post) && isPublished(post);
+  const stageOptions = isAdmin
+    ? workflowStages
+    : workflowStages.filter((stage) => STAFF_STAGES.includes(stage) || stage === postStage(post));
   const liveAssets = assets.filter((asset) => !removedAssetIds.includes(asset.id));
 
   const selectFiles = (fileList) => {
@@ -235,6 +241,11 @@ export default function PostDialog({
         <DialogHeader>
           <DialogTitle>{post ? "Edit Social Post" : "New Social Post"}</DialogTitle>
           {titleClient && <p className="text-sm text-muted-foreground">{titleClient}</p>}
+          {lockedForStaff && (
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+              This post is published. Only an administrator can change it.
+            </p>
+          )}
         </DialogHeader>
         <div className="grid gap-5 py-2">
           <section className="grid gap-3">
@@ -379,6 +390,10 @@ export default function PostDialog({
             <h3 className="border-b pb-2 text-sm font-semibold text-emerald-950 dark:text-emerald-100">Production workflow</h3>
             <div className="grid gap-1.5 sm:max-w-sm"><Label>Production stage</Label>
               <Select value={form.workflow_stage} onValueChange={(value) => {
+                if (!isAdmin && !STAFF_STAGES.includes(value)) {
+                  toast({ title: "Administrator only", description: "Only an administrator can move a post to this stage.", variant: "destructive" });
+                  return;
+                }
                 if (["approved", "published", "rejected", "revisions"].includes(value)) {
                   toast({ title: "Use a workflow action", description: "Use the workflow buttons to approve, publish, reject, or request revisions.", variant: "destructive" });
                   return;
@@ -386,7 +401,7 @@ export default function PostDialog({
                 set("workflow_stage", value);
               }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{workflowStages.map((stage) => <SelectItem key={stage} value={stage}>{stage.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</SelectItem>)}</SelectContent>
+                <SelectContent>{stageOptions.map((stage) => <SelectItem key={stage} value={stage}>{stage.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -394,9 +409,9 @@ export default function PostDialog({
                 ["draft", "Save Draft"],
                 ["internal_review", "Submit for Internal Review"],
                 ["client_approval", "Submit for Client Approval"],
-                ["schedule", "Schedule"],
+                ...(isAdmin ? [["schedule", "Schedule"]] : []),
               ].map(([action, label]) => (
-                <Button key={action} type="button" variant="outline" size="sm" onClick={() => submit(action)} disabled={saving || !form.title?.trim() || !form.client_id}>{label}</Button>
+                <Button key={action} type="button" variant="outline" size="sm" onClick={() => submit(action)} disabled={saving || lockedForStaff || !form.title?.trim() || !form.client_id}>{label}</Button>
               ))}
               {post?.id && isAdmin && (
                 <>
@@ -417,7 +432,7 @@ export default function PostDialog({
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-            <Button type="button" onClick={() => submit("save")} disabled={saving || !form.title?.trim() || !form.client_id || !form.publish_date}>
+            <Button type="button" onClick={() => submit("save")} disabled={saving || lockedForStaff || !form.title?.trim() || !form.client_id || !form.publish_date}>
               {saving ? "Saving…" : post ? "Save Changes" : "Save Post"}
             </Button>
           </div>

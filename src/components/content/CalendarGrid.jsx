@@ -9,6 +9,7 @@ import {
   startOfWeek,
 } from "date-fns";
 import { PLATFORM_MAP } from "./platforms";
+import LateBadge from "./LateBadge";
 
 function PostDot({ post }) {
   const plat = PLATFORM_MAP[post.platform] || { label: post.platform || "Social", color: "#6B7280" };
@@ -40,6 +41,7 @@ function PostDot({ post }) {
           {post.content_format ? ` · ${post.content_format}` : ""}
         </span>
         <span className="flex items-center gap-1.5 truncate">
+          <LateBadge reason={post.late} className="px-1 py-0 text-[9px]" />
           <span className="truncate text-muted-foreground">{post.assigned_to_name}</span>
           <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] capitalize ${statusTone}`}>{statusLabel}</span>
         </span>

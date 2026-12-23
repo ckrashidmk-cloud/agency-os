@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { postPlatforms } from "@/lib/contentPlanning";
 import { PLATFORM_MAP } from "./platforms";
+import LateBadge from "./LateBadge";
 
 export default function DayPostsDialog({ open, onOpenChange, date, posts = [], importantDates = [], clientMap = {}, onPostClick, onAddPost }) {
   return (
@@ -34,7 +35,10 @@ export default function DayPostsDialog({ open, onOpenChange, date, posts = [], i
                       {clientMap[post.client_id]?.company_name ? ` · ${clientMap[post.client_id].company_name}` : ""}
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs capitalize text-muted-foreground">{stage}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <LateBadge reason={post.late} />
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs capitalize text-muted-foreground">{stage}</span>
+                  </span>
                 </button>
               </li>
             );

@@ -11,8 +11,12 @@ import StatCard from "@/components/StatCard";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
 import {
-  FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2,
+  FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { endOfWeek, format } from "date-fns";
+import LateBadge from "@/components/content/LateBadge";
+import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib/postRules";
 
 
 
@@ -21,7 +25,7 @@ export default function Dashboard() {
   const lookups = useLookups();
   const isAdmin = user?.role === "admin";
   const [data, setData] = useState({
-    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], loaded: false,
+    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], loaded: false,
   });
 
   const [loadFailures, setLoadFailures] = useState([]);
@@ -38,6 +42,7 @@ export default function Dashboard() {
         ...(isAdmin ? {
           invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
           users: { label: "Team members", load: () => db.entities.User.list() },
+          posts: { label: "Content posts", load: () => db.entities.SocialPost.list() },
         } : {}),
       });
       // Keep previously loaded lists when a retry fails for one of them.
@@ -102,6 +107,10 @@ export default function Dashboard() {
     );
   }
 
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const weekEnd = format(endOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd");
+  const content = contentDashboardCounts(data.posts || [], todayStr, weekEnd);
+
   return (
     <div>
       <PageHeader title="Dashboard" description="Business overview" />
@@ -113,6 +122,35 @@ export default function Dashboard() {
         <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" />
       </div>
+
+      <section className="mt-6 rounded-xl border p-5" aria-labelledby="content-health-heading">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="content-health-heading" className="font-heading text-lg font-semibold">Content</h2>
+          <Link to="/content-calendar" className="text-sm font-medium text-primary hover:underline">Open Content Calendar</Link>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatCard label="Posts late" value={content.late.length} icon={AlertTriangle} tone={content.late.length ? "danger" : "default"} hint="Creative or approval deadline passed" />
+          <StatCard label="Due this week" value={content.dueThisWeek.length} icon={CalendarDays} hint={`Publishing by ${formatDate(weekEnd)}`} />
+          <StatCard label="Waiting for approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Internal review or client approval" />
+        </div>
+        {content.late.length > 0 && (
+          <ul className="mt-4 space-y-2" aria-label="Late posts">
+            {content.late.slice(0, 6).map((post) => (
+              <li key={post.id}>
+                <Link to={`/content-calendar?post=${encodeURIComponent(post.id)}`} className="flex items-center justify-between gap-3 rounded-lg bg-rose-50 p-3 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/60">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{post.title || "Untitled post"}</span>
+                    <span className="block truncate text-xs text-muted-foreground capitalize">
+                      {[lookups.clientMap[post.client_id]?.company_name, stageLabel(postStage(post)), lateReason(post, todayStr) === "creative" ? `Creative due ${formatDate(post.creative_deadline)}` : `Approval due ${formatDate(post.approval_deadline)}`].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <LateBadge reason={lateReason(post, todayStr)} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div className="rounded-xl border p-5">

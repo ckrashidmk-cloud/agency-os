@@ -17,6 +17,18 @@ import {
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useNavigate } from "react-router-dom";
+import LateBadge from "@/components/content/LateBadge";
+import { PLATFORM_MAP } from "@/components/content/platforms";
+import { postPlatforms } from "@/lib/contentPlanning";
+import { groupMyContent, lateReason, postStage, rolesOnPost, stageLabel } from "@/lib/postRules";
+
+const ROLE_LABELS = { copywriter: "Copywriter", designer: "Designer", account_manager: "Account manager" };
+const CONTENT_GROUPS = [
+  { key: "late", label: "Late" },
+  { key: "today", label: "Today" },
+  { key: "upcoming", label: "Upcoming" },
+];
 
 
 
@@ -30,7 +42,9 @@ const TABS = [
 export default function MyDay() {
   const { user } = useAuth();
   const lookups = useLookups();
+  const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
+  const [posts, setPosts] = useState([]);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadFailures, setLoadFailures] = useState([]);
@@ -48,12 +62,18 @@ export default function MyDay() {
           label: "Tasks",
           load: () => db.entities.Task.filter({ assigned_to: user.id }, { sort: "deadline", limit: 200 }),
         },
+        posts: {
+          label: "Content posts",
+          // Posts are read straight from the calendar; no Task records are created for them.
+          load: () => db.entities.SocialPost.list(),
+        },
         logs: {
           label: "Time logs",
           load: () => db.entities.TimeLog.filter({ user_id: user.id }, { sort: "-created_date", limit: 100 }),
         },
       });
       if ("tasks" in values) setTasks(values.tasks?.items || []);
+      if ("posts" in values) setPosts(Array.isArray(values.posts) ? values.posts : []);
       if ("logs" in values) {
         const logItems = values.logs?.items || [];
         setLogs(logItems);
@@ -153,6 +173,9 @@ export default function MyDay() {
   const upcomingTasks = tasks.filter((t) => t.deadline && t.deadline > today && t.status !== "done");
   const completedTasks = tasks.filter((t) => t.status === "done");
 
+  const myContent = groupMyContent(posts, user?.id, today);
+  const myContentCount = myContent.late.length + myContent.today.length + myContent.upcoming.length;
+
   const todayLogs = logs.filter((l) => l.date === today);
   const todayMinutes = todayLogs.reduce((s, l) => s + (l.duration_minutes || 0), 0);
 
@@ -223,6 +246,46 @@ export default function MyDay() {
           <Plus className="mr-2 h-4 w-4" /> Add
         </Button>
       </div>
+
+      {myContentCount > 0 && (
+        <section className="mb-6 rounded-xl border p-4" aria-labelledby="my-content-heading">
+          <h2 id="my-content-heading" className="mb-3 font-heading text-lg font-semibold">My content</h2>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {CONTENT_GROUPS.map((group) => (
+              <div key={group.key} className="min-w-0">
+                <h3 className={cn("mb-2 text-sm font-semibold", group.key === "late" && myContent.late.length > 0 && "text-rose-600 dark:text-rose-400")}>
+                  {group.label} <span className="text-muted-foreground">({myContent[group.key].length})</span>
+                </h3>
+                <ul className="grid gap-2">
+                  {myContent[group.key].map(({ post, deadline }) => (
+                    <li key={post.id}>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/content-calendar?post=${encodeURIComponent(post.id)}`)}
+                        className="w-full rounded-lg border bg-card p-3 text-left hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 text-sm font-medium break-words">{post.title || "Untitled post"}</span>
+                          <LateBadge reason={lateReason(post, today)} />
+                        </span>
+                        <span className="mt-1 block text-xs text-muted-foreground break-words">
+                          {[lookups.clientMap[post.client_id]?.company_name, postPlatforms(post).map((value) => PLATFORM_MAP[value]?.label || value).join(", ")].filter(Boolean).join(" · ")}
+                        </span>
+                        <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                          <span className="rounded-full bg-muted px-1.5 py-0.5 capitalize">{stageLabel(postStage(post))}</span>
+                          <span>Due {formatDate(deadline)}</span>
+                          <span>{rolesOnPost(post, user?.id).map((role) => ROLE_LABELS[role]).join(", ")}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  {myContent[group.key].length === 0 && <li className="text-xs text-muted-foreground">Nothing here.</li>}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="mb-4 flex gap-1 overflow-x-auto border-b">
         {TABS.map((t) => (
