@@ -17,25 +17,53 @@ import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SchemaCheckBanner from "@/components/SchemaCheckBanner";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-const navItems = [
-  { to: "/", icon: LayoutDashboard, label: "Dashboard" },
-  { to: "/my-day", icon: Sun, label: "My Day" },
-  { to: "/tasks", icon: CheckSquare, label: "Tasks" },
-  { to: "/time", icon: Clock, label: "Time Tracking" },
-  { to: "/reports", icon: FileText, label: "Status Reports" },
-  { to: "/staff", icon: Users, label: "Staff" },
-  { to: "/clients", icon: Building2, label: "Clients" },
-  { to: "/projects", icon: FolderOpen, label: "Projects" },
-  { to: "/proposals", icon: ScrollText, label: "Proposals" },
-  { to: "/invoices", icon: Receipt, label: "Invoices" },
-  { to: "/financials", icon: DollarSign, label: "Financials" },
-  { to: "/workflows", icon: GitBranch, label: "Workflows" },
-  { to: "/content-calendar", icon: Calendar, label: "Content Calendar" },
-  { to: "/services", icon: Wrench, label: "Services" },
-  { to: "/targets", icon: Target, label: "Targets" },
-  { to: "/branding", icon: Palette, label: "Branding" },
+// The menu, in groups. Settings is added at the end of Setup for every signed-in user.
+export const NAV_GROUPS = [
+  { heading: "Work", items: [
+    { to: "/", icon: LayoutDashboard, label: "Dashboard" },
+    { to: "/my-day", icon: Sun, label: "My Day" },
+    { to: "/tasks", icon: CheckSquare, label: "Tasks" },
+    { to: "/content-calendar", icon: Calendar, label: "Content Calendar" },
+    { to: "/time", icon: Clock, label: "Time Tracking" },
+    { to: "/projects", icon: FolderOpen, label: "Projects" },
+  ] },
+  { heading: "Clients", items: [
+    { to: "/clients", icon: Building2, label: "Clients" },
+    { to: "/proposals", icon: ScrollText, label: "Proposals" },
+    { to: "/services", icon: Wrench, label: "Services" },
+  ] },
+  { heading: "Money", items: [
+    { to: "/invoices", icon: Receipt, label: "Invoices" },
+    { to: "/financials", icon: DollarSign, label: "Financials" },
+    { to: "/targets", icon: Target, label: "Targets" },
+  ] },
+  { heading: "Team", items: [
+    { to: "/staff", icon: Users, label: "Staff" },
+    { to: "/reports", icon: FileText, label: "Status Reports" },
+  ] },
+  { heading: "Setup", items: [
+    { to: "/workflows", icon: GitBranch, label: "Workflows" },
+    { to: "/branding", icon: Palette, label: "Branding" },
+  ] },
 ];
+const SETTINGS_ITEM = { to: "/settings", icon: SettingsIcon, label: "Settings" };
+
+/** The groups this user may see, with empty groups removed. Keeps the role and module rules. */
+export function visibleNavGroups({ isAdmin, isModuleEnabled, showSettings }) {
+  return NAV_GROUPS
+    .map((group) => {
+      const items = group.items.filter(({ to }) => {
+        const module = to === "/" ? "dashboard" : to.slice(1);
+        if (isAdminOnlyPath(to) && !isAdmin) return false;
+        return isModuleEnabled(module);
+      });
+      if (group.heading === "Setup" && showSettings) items.push(SETTINGS_ITEM);
+      return { ...group, items };
+    })
+    .filter((group) => group.items.length > 0);
+}
 
 function Brand({ settings, collapsed = false }) {
   const workspaceName = settings.workspace_name || "Agency OS";
@@ -60,47 +88,67 @@ function Brand({ settings, collapsed = false }) {
   );
 }
 
-/** The menu links, shared by the desktop sidebar and the phone drawer. */
-function SidebarNav({ items, collapsed = false, showSettings, pathname, onNavigate }) {
+function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate }) {
+  const link = (
+    <NavLink
+      to={to}
+      end={to === "/"}
+      onClick={onNavigate}
+      aria-label={collapsed ? label : undefined}
+      className={({ isActive }) =>
+        cn(
+          "relative flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-sidebar-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          collapsed && "justify-center",
+          // Light mode keeps dark text for contrast and marks the page with a brand-green bar.
+          isActive
+            ? "bg-sidebar-accent font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-sidebar-primary dark:text-sidebar-primary"
+            : "hover:bg-sidebar-accent/50"
+        )
+      }
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {!collapsed && <span className="truncate">{label}</span>}
+    </NavLink>
+  );
+  if (!collapsed) return link;
   return (
-    <nav className="flex-1 overflow-y-auto py-3 space-y-0.5 px-2" aria-label="Main">
-      {items.map(({ to, icon: Icon, label }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={to === "/"}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              "flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors",
-              isActive
-                ? "bg-sidebar-accent text-sidebar-primary font-medium"
-                : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-            )
-          }
-        >
-          <Icon className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="truncate">{label}</span>}
-        </NavLink>
-      ))}
-      {showSettings && (
-        <NavLink
-          to="/settings"
-          onClick={onNavigate}
-          className={() =>
-            cn(
-              "flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors",
-              pathname === "/settings"
-                ? "bg-sidebar-accent text-sidebar-primary font-medium"
-                : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-            )
-          }
-        >
-          <SettingsIcon className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="truncate">Settings</span>}
-        </NavLink>
-      )}
-    </nav>
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent side="right" className="border bg-popover text-popover-foreground">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The menu links in groups, shared by the desktop sidebar and the phone drawer. */
+function SidebarNav({ groups, collapsed = false, onNavigate, idPrefix = "nav" }) {
+  return (
+    <TooltipProvider delayDuration={200}>
+      <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Main">
+        {groups.map((group, index) => {
+          const headingId = `${idPrefix}-${group.heading.toLowerCase()}`;
+          return (
+            <div key={group.heading} role="group" aria-labelledby={headingId} className={cn(index > 0 && "mt-4")}>
+              {collapsed ? (
+                // Collapsed: a thin line stands in for the heading; screen readers still get its name.
+                <>
+                  <span id={headingId} className="sr-only">{group.heading}</span>
+                  {index > 0 && <div className="mx-2 mb-2 border-t border-sidebar-border" aria-hidden="true" />}
+                </>
+              ) : (
+                <p id={headingId} className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/70">
+                  {group.heading}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map((item) => (
+                  <NavItemLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </nav>
+    </TooltipProvider>
   );
 }
 
@@ -127,11 +175,7 @@ export default function Layout() {
   const [signingOut, setSigningOut] = useState(false);
   const { settings, isModuleEnabled } = useWorkspaceSettings();
   const location = useLocation();
-  const visibleNavItems = navItems.filter(({ to }) => {
-    const module = to === "/" ? "dashboard" : to.slice(1);
-    if (isAdminOnlyPath(to) && user?.role !== "admin") return false;
-    return isModuleEnabled(module);
-  });
+  const navGroups = visibleNavGroups({ isAdmin: user?.role === "admin", isModuleEnabled, showSettings: Boolean(user) });
 
 
   // Close the phone menu whenever the page changes (including back/forward).
@@ -171,7 +215,7 @@ export default function Layout() {
           <Brand settings={settings} collapsed={collapsed} />
         </div>
 
-        <SidebarNav items={visibleNavItems} collapsed={collapsed} showSettings={Boolean(user)} pathname={location.pathname} />
+        <SidebarNav groups={navGroups} collapsed={collapsed} idPrefix="sidebar" />
 
         {/* Collapse toggle */}
         <div className="border-t border-sidebar-border p-2">
@@ -201,12 +245,7 @@ export default function Layout() {
           <div className="flex h-14 items-center gap-3 border-b border-sidebar-border px-4 pr-12">
             <Brand settings={settings} />
           </div>
-          <SidebarNav
-            items={visibleNavItems}
-            showSettings={Boolean(user)}
-            pathname={location.pathname}
-            onNavigate={() => setMobileMenuOpen(false)}
-          />
+          <SidebarNav groups={navGroups} idPrefix="drawer" onNavigate={() => setMobileMenuOpen(false)} />
           <div className="border-t border-sidebar-border p-2">
             <AccountRow user={user} onSignOut={handleSignOut} signingOut={signingOut} />
           </div>

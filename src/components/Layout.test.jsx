@@ -7,11 +7,12 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const mocks = vi.hoisted(() => ({
   user: { id: "u1", role: "admin", email: "a@example.com" },
   checkSchemaOnce: vi.fn(() => Promise.resolve({ status: "ok" })),
+  disabledModules: [],
 }));
 
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user, logout: vi.fn() }) }));
 vi.mock("@/lib/WorkspaceSettingsContext", () => ({
-  useWorkspaceSettings: () => ({ settings: { workspace_name: "Pumpkin" }, isModuleEnabled: () => true }),
+  useWorkspaceSettings: () => ({ settings: { workspace_name: "Pumpkin" }, isModuleEnabled: (key) => !mocks.disabledModules.includes(key) }),
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false }));
@@ -87,6 +88,50 @@ describe("phone menu", () => {
     expect(overlay).toHaveAttribute("data-state", "open");
     await user.click(overlay);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("grouped menu", () => {
+  beforeEach(() => { mocks.disabledModules = []; });
+
+  const groupsIn = (nav) => within(nav).getAllByRole("group").map((group) => ({
+    heading: group.getAttribute("aria-labelledby") && within(nav).getByText((_, el) => el?.id === group.getAttribute("aria-labelledby")).textContent,
+    links: within(group).getAllByRole("link").map((link) => link.getAttribute("aria-label") || link.textContent),
+  }));
+
+  it("shows admins every link under its heading, with Settings last", () => {
+    mocks.user = { id: "u1", role: "admin" };
+    renderLayout();
+    expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
+      { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
+      { heading: "Clients", links: ["Clients", "Proposals", "Services"] },
+      { heading: "Money", links: ["Invoices", "Financials", "Targets"] },
+      { heading: "Team", links: ["Staff", "Status Reports"] },
+      { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
+    ]);
+  });
+
+  it("drops headings with no visible links for staff and for switched-off modules", () => {
+    mocks.user = { id: "u2", role: "user" };
+    mocks.disabledModules = ["targets", "staff", "reports"];
+    renderLayout();
+    const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.map((group) => group.heading)).toEqual(["Work", "Clients", "Setup"]);
+    expect(groups.find((group) => group.heading === "Clients").links).toEqual(["Clients", "Services"]);
+    expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
+  });
+
+  it("collapsed: icons only, each link named for screen readers and shown in a tooltip", async () => {
+    mocks.user = { id: "u1", role: "admin" };
+    const user = userEvent.setup();
+    renderLayout();
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    const sidebar = screen.getAllByRole("navigation", { name: "Main" })[0];
+    const tasks = within(sidebar).getByRole("link", { name: "Tasks" });
+    expect(tasks).not.toHaveTextContent("Tasks");
+    expect(within(sidebar).queryByText("Work", { selector: "p" })).not.toBeInTheDocument();
+    await user.hover(tasks);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Tasks");
   });
 });
 
