@@ -6,6 +6,7 @@ import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
+import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
 import TaskKanban from "@/components/tasks/TaskKanban";
 import TaskDialog from "@/components/tasks/TaskDialog";
 import TaskDetailsSheet from "@/components/tasks/TaskDetailsSheet";
@@ -577,6 +578,8 @@ export default function Tasks() {
 
       {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
 
+      {/* No counts until tasks have loaded; if they failed, the error below explains. */}
+      {loading ? <SummarySkeleton count={isAdmin ? 5 : 4} className={isAdmin ? "lg:grid-cols-5" : undefined} label="Loading task summary" /> : !tasksUnavailable && (
       <section className={cn("grid grid-cols-2 gap-3", isAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4")} aria-label="Task summary">
         <StatPill label="Total Tasks" value={counts.total} icon={ListTodo} color="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardFilter === "all"} onClick={() => handleStatClick("all")} />
         <StatPill label="In Progress" value={counts.inProgress} icon={Clock3} color="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardFilter === "in_progress"} onClick={() => handleStatClick("in_progress")} />
@@ -584,6 +587,7 @@ export default function Tasks() {
         <StatPill label="Overdue" value={counts.overdue} icon={AlertTriangle} color={counts.overdue ? "border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "overdue"} onClick={() => handleStatClick("overdue")} />
         {isAdmin && <StatPill label="Needs client" value={counts.needsClient} icon={UserRoundX} color={counts.needsClient ? "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "needs_client"} onClick={() => handleStatClick("needs_client")} />}
       </section>
+      )}
 
       <section className="space-y-3 rounded-xl border border-emerald-950/10 bg-white/85 p-3 shadow-sm dark:bg-card sm:p-4" aria-label="Task filters">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -679,12 +683,9 @@ export default function Tasks() {
       </section>
 
       {loading ? (
-        <div className="rounded-xl border border-border bg-card py-20 text-center text-sm text-muted-foreground" role="status">Loading tasks…</div>
+        <ListSkeleton rows={6} label="Loading tasks" />
       ) : tasksUnavailable ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100">
-          <span>Could not load tasks. Please try again.</span>
-          <Button variant="outline" size="sm" onClick={load} disabled={retrying}>{retrying ? "Trying again…" : "Try again"}</Button>
-        </div>
+        <LoadErrorPanel what="tasks" onRetry={load} retrying={retrying} />
       ) : accessibleTasks.length === 0 ? (
         <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-emerald-900/20 bg-white/60 py-16 dark:bg-card/60">
           <ListTodo className="h-10 w-10 text-emerald-800/35" />

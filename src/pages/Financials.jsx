@@ -29,6 +29,8 @@ import {
   loadCustomExpenseCategories,
 } from "@/lib/expenseCategories";
 import { addIncomeToMonths, incomeSourceLabel } from "@/lib/income";
+import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
+import { Skeleton } from "@/components/ui/skeleton";
 
 
 
@@ -45,6 +47,8 @@ export default function Financials() {
   const [deletingIncomeId, setDeletingIncomeId] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadFailures, setLoadFailures] = useState([]);
+  // Lists that have loaded at least once; a total is only shown once all of its lists have.
+  const [loadedKeys, setLoadedKeys] = useState([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -61,6 +65,7 @@ export default function Financials() {
       if ("expenses" in values) setExpenses(values.expenses || []);
       if ("invoices" in values) setInvoices(values.invoices || []);
       if ("income" in values) setIncomeEntries(values.income || []);
+      setLoadedKeys((current) => [...new Set([...current, ...Object.keys(values)])]);
       setLoadFailures(failed);
     } finally {
       setLoading(false);
@@ -176,6 +181,11 @@ export default function Financials() {
     } catch (e) { console.error(e); }
   };
 
+  const firstLoad = loading && loadedKeys.length === 0;
+  const has = (...keys) => keys.every((key) => loadedKeys.includes(key));
+  const statState = (...keys) => ({ loading: firstLoad, unavailable: !firstLoad && !has(...keys) });
+  const nothingLoaded = !loading && loadedKeys.length === 0;
+
   return (
     <div>
       <PageHeader
@@ -187,17 +197,20 @@ export default function Financials() {
         </div>}
       />
 
+      {nothingLoaded ? <LoadErrorPanel what="financial records" onRetry={load} retrying={loading} /> : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" />
-        <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" />
-        <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} />
+        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" {...statState("invoices", "income")} />
+        <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" {...statState("expenses")} />
+        <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} {...statState("invoices", "income", "expenses")} />
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-xl border bg-card p-5 lg:col-span-2">
           <h3 className="mb-4 font-heading text-sm font-semibold">Income vs Expenses</h3>
+          {firstLoad ? <Skeleton className="h-[280px] w-full" role="status" aria-label="Loading chart" />
+            : !has("invoices", "income", "expenses") ? <p className="flex h-[120px] items-center justify-center text-sm text-muted-foreground">The chart needs income, invoices and expenses. Use Retry above.</p> : (
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={months}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -212,10 +225,13 @@ export default function Financials() {
               <Bar dataKey="expenses" name="Expenses" fill="hsl(var(--chart-4))" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
+          )}
         </div>
 
         <div className="rounded-xl border bg-card p-5">
           <h3 className="mb-4 font-heading text-sm font-semibold">By Category</h3>
+          {firstLoad ? <ListSkeleton rows={4} label="Loading categories" className="border-0 p-0" />
+            : !has("expenses") ? <p className="text-sm text-muted-foreground">Expenses couldn’t be loaded.</p> : (
           <div className="space-y-3">
             {categories.map((cat) => {
               const total = categoryTotals[cat.value] || 0;
@@ -232,12 +248,15 @@ export default function Financials() {
               );
             })}
           </div>
+          )}
         </div>
       </div>
 
       <h3 className="mb-4 font-heading text-sm font-semibold">Recent Income</h3>
-      {loading ? (
-        <div className="mb-6 py-10 text-center text-sm text-muted-foreground">Loading…</div>
+      {firstLoad ? (
+        <ListSkeleton rows={3} label="Loading income" className="mb-6" />
+      ) : !has("income") ? (
+        <LoadErrorPanel what="income entries" onRetry={load} retrying={loading} className="mb-6" />
       ) : (
         <div className="mb-6 overflow-x-auto rounded-xl border">
           <table className="w-full text-sm">
@@ -293,8 +312,10 @@ export default function Financials() {
         </Select>
       </div>
 
-      {loading ? (
-        <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>
+      {firstLoad ? (
+        <ListSkeleton rows={5} label="Loading expenses" />
+      ) : !has("expenses") ? (
+        <LoadErrorPanel what="expenses" onRetry={load} retrying={loading} />
       ) : (
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[640px] text-sm">
@@ -362,6 +383,7 @@ export default function Financials() {
           </table>
         </div>
       )}
+      </>}
 
       {isAdmin && (
         <IncomeDialog

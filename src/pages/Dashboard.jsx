@@ -7,6 +7,7 @@ import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
+import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import StatCard from "@/components/StatCard";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
@@ -25,7 +26,7 @@ export default function Dashboard() {
   const lookups = useLookups();
   const isAdmin = user?.role === "admin";
   const [data, setData] = useState({
-    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], loaded: false,
+    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], loaded: false, loadedKeys: [],
   });
 
   const [loadFailures, setLoadFailures] = useState([]);
@@ -46,7 +47,12 @@ export default function Dashboard() {
         } : {}),
       });
       // Keep previously loaded lists when a retry fails for one of them.
-      setData((current) => ({ ...current, ...values, loaded: true }));
+      setData((current) => ({
+        ...current,
+        ...values,
+        loaded: true,
+        loadedKeys: [...new Set([...current.loadedKeys, ...Object.keys(values)])],
+      }));
       setLoadFailures(failed);
     } finally {
       setRetrying(false);
@@ -54,6 +60,13 @@ export default function Dashboard() {
   }, [isAdmin]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Until a list has loaded, its numbers are unknown: show a placeholder, not 0.
+  const loadingFirst = !data.loaded;
+  const has = (key) => data.loadedKeys.includes(key);
+  const statState = (...keys) => ({ loading: loadingFirst, unavailable: !loadingFirst && !keys.every(has) });
+  const nothingLoaded = data.loaded && data.loadedKeys.length === 0;
+  const errorPanel = <LoadErrorPanel what="the dashboard" onRetry={load} retrying={retrying} className="mt-4" />;
 
   const activeProjects = data.projects.filter((p) => p.status === "active");
   const pendingInvoices = data.invoices.filter((i) => i.status === "sent" || i.status === "overdue");
@@ -78,14 +91,16 @@ export default function Dashboard() {
     return (
       <div>
         <PageHeader title="Dashboard" description="Your work at a glance" />
+        {nothingLoaded ? errorPanel : <>
         <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard label="My Tasks" value={myTasks.length} icon={FolderKanban} />
-          <StatCard label="In Progress" value={myTasks.filter((t) => t.status === "in_progress").length} icon={Clock} tone="primary" />
-          <StatCard label="Completed" value={myTasks.filter((t) => t.status === "done").length} icon={CheckCircle2} tone="success" />
-          <StatCard label="Hours Logged" value={formatDuration(myHours)} icon={Clock} />
+          <StatCard label="My Tasks" value={myTasks.length} icon={FolderKanban} {...statState("tasks")} />
+          <StatCard label="In Progress" value={myTasks.filter((t) => t.status === "in_progress").length} icon={Clock} tone="primary" {...statState("tasks")} />
+          <StatCard label="Completed" value={myTasks.filter((t) => t.status === "done").length} icon={CheckCircle2} tone="success" {...statState("tasks")} />
+          <StatCard label="Hours Logged" value={formatDuration(myHours)} icon={Clock} {...statState("timeLogs")} />
         </div>
         <h2 className="mb-3 mt-8 font-heading text-lg font-semibold">My Active Tasks</h2>
+        {loadingFirst ? <ListSkeleton rows={4} label="Loading tasks" /> : !has("tasks") ? <p className="rounded-lg border p-3 text-sm text-muted-foreground">Tasks couldn’t be loaded. Use Retry above.</p> : (
         <div className="space-y-2">
           {myTasks.filter((t) => t.status !== "done").slice(0, 10).map((t) => (
             <div key={t.id} className="flex items-center justify-between rounded-lg border p-3">
@@ -100,9 +115,11 @@ export default function Dashboard() {
             </div>
           ))}
           {myTasks.filter((t) => t.status !== "done").length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">No active tasks</p>
+            <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">No active tasks</p>
           )}
         </div>
+        )}
+        </>}
       </div>
     );
   }
@@ -114,13 +131,14 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader title="Dashboard" description="Business overview" />
+      {nothingLoaded ? errorPanel : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} />
-        <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} />
-        <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" />
-        <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" />
+        <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
+        <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices")} />
+        <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" {...statState("timeLogs")} />
+        <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </div>
 
       <section className="mt-6 rounded-xl border p-5" aria-labelledby="content-health-heading">
@@ -129,9 +147,9 @@ export default function Dashboard() {
           <Link to="/content-calendar" className="text-sm font-medium text-primary hover:underline">Open Content Calendar</Link>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatCard label="Posts late" value={content.late.length} icon={AlertTriangle} tone={content.late.length ? "danger" : "default"} hint="Creative or approval deadline passed" />
-          <StatCard label="Due this week" value={content.dueThisWeek.length} icon={CalendarDays} hint={`Publishing by ${formatDate(weekEnd)}`} />
-          <StatCard label="Waiting for approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Internal review or client approval" />
+          <StatCard label="Posts late" value={content.late.length} icon={AlertTriangle} tone={content.late.length ? "danger" : "default"} hint="Creative or approval deadline passed" {...statState("posts")} />
+          <StatCard label="Due this week" value={content.dueThisWeek.length} icon={CalendarDays} hint={`Publishing by ${formatDate(weekEnd)}`} {...statState("posts")} />
+          <StatCard label="Waiting for approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Internal review or client approval" {...statState("posts")} />
         </div>
         {content.late.length > 0 && (
           <ul className="mt-4 space-y-2" aria-label="Late posts">
@@ -167,7 +185,9 @@ export default function Dashboard() {
                 <AlertTriangle className="h-4 w-4 text-rose-500" />
               </div>
             ))}
-            {overdueTasks.length === 0 && (
+            {loadingFirst && <ListSkeleton rows={3} label="Loading overdue tasks" className="border-0 p-0" />}
+            {!loadingFirst && !has("tasks") && <p className="py-2 text-sm text-muted-foreground">Tasks couldn’t be loaded.</p>}
+            {has("tasks") && overdueTasks.length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">No overdue tasks 🎉</p>
             )}
           </div>
@@ -190,7 +210,9 @@ export default function Dashboard() {
                 </div>
               </div>
             ))}
-            {pendingInvoices.length === 0 && (
+            {loadingFirst && <ListSkeleton rows={3} label="Loading invoices" className="border-0 p-0" />}
+            {!loadingFirst && !has("invoices") && <p className="py-2 text-sm text-muted-foreground">Invoices couldn’t be loaded.</p>}
+            {has("invoices") && pendingInvoices.length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">No pending invoices</p>
             )}
           </div>
@@ -223,11 +245,14 @@ export default function Dashboard() {
               </div>
             );
           })}
-          {activeProjects.length === 0 && (
+          {loadingFirst && <ListSkeleton rows={2} label="Loading projects" className="col-span-full border-0 p-0" />}
+          {!loadingFirst && !has("projects") && <p className="col-span-full py-2 text-sm text-muted-foreground">Projects couldn’t be loaded.</p>}
+          {has("projects") && activeProjects.length === 0 && (
             <p className="py-6 text-center text-sm text-muted-foreground col-span-full">No active projects</p>
           )}
         </div>
       </div>
+      </>}
     </div>
   );
 }

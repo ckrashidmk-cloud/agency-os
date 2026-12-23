@@ -24,6 +24,7 @@ import { describeInvitation, getStaffStatus as getStatus, normalizeEmail, profil
 const matchesStatus = (status, wanted) => status === wanted || (wanted === "pending" && status === "needs_activation");
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
+import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
 
 
 const ALL = "__all__";
@@ -130,6 +131,8 @@ export default function Staff() {
   const [staffSettings, setStaffSettings] = useState(DEFAULT_STAFF_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  // True once staff records have loaded at least once; until then no counts are shown.
+  const [loaded, setLoaded] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingUserIds, setSavingUserIds] = useState([]);
   const [filters, setFilters] = useState({ search: "", department: ALL, role: ALL, status: ALL, employment: ALL, arrangement: ALL, availability: ALL, timezone: ALL, manager: ALL });
@@ -181,6 +184,7 @@ export default function Staff() {
         department_names: parseJson(saved?.department_names_json, DEFAULT_DEPARTMENTS),
         department_heads: parseJson(saved?.department_heads_json, {}),
       });
+      setLoaded(true);
     } catch (error) {
       console.error("Staff data load failed:", error);
       setLoadError(error?.message || "Staff records could not be loaded.");
@@ -601,6 +605,10 @@ export default function Staff() {
         action={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={loadData} disabled={loading} className="gap-2"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button><Button variant="outline" onClick={exportStaff} disabled={loading} className="gap-2"><Download className="h-4 w-4" />Export</Button><Button onClick={() => setInviteOpen(true)} className="gap-2"><Plus className="h-4 w-4" />Add Staff</Button></div>}
       />
 
+      {!loaded && loadError ? <LoadErrorPanel what="staff records" onRetry={loadData} retrying={loading} /> : !loaded ? <>
+        <SummarySkeleton count={5} className="lg:grid-cols-5" label="Loading staff summary" />
+        <ListSkeleton rows={6} label="Loading staff records" />
+      </> : <>
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Staff summary">
         <StatButton label="Total Staff" value={summary.total} icon={Users} tone="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardStatus === ALL} onClick={() => setDashboardStatus(ALL)} />
         <StatButton label="Active Staff" value={summary.active} icon={UserCheck} tone="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={dashboardStatus === "active"} onClick={() => setDashboardStatus((current) => current === "active" ? ALL : "active")} />
@@ -812,6 +820,7 @@ export default function Staff() {
           </section>
         </TabsContent>
       </Tabs>
+      </>}
 
       <InviteStaffDialog
         open={inviteOpen}

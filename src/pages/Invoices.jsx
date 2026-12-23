@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee } from "lucide-react";
 import { jsPDF } from "jspdf";
 import { formatCurrency, formatDate } from "@/lib/format";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
+import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 
 
 
@@ -20,6 +23,8 @@ export default function Invoices() {
   const [invoiceTasks, setInvoiceTasks] = useState([]);
   const [createdClients, setCreatedClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  const [loadFailures, setLoadFailures] = useState([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [paying, setPaying] = useState(null);
@@ -27,14 +32,15 @@ export default function Invoices() {
   const load = async () => {
     setLoading(true);
     try {
-      const [invoiceList, taskList] = await Promise.all([
-        db.entities.Invoice.list("-created_date", 200),
-        db.entities.Task.list("-created_date", 500),
-      ]);
-      setInvoices(invoiceList);
-      setInvoiceTasks(taskList);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+      // Tasks only feed the invoice form; a failure there must not hide the invoices.
+      const { values, failed } = await loadSettled({
+        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 200) },
+        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 500) },
+      });
+      if ("invoices" in values) { setInvoices(values.invoices || []); setInvoicesLoaded(true); }
+      if ("tasks" in values) setInvoiceTasks(values.tasks || []);
+      setLoadFailures(failed);
+    } finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, []);
@@ -158,15 +164,19 @@ export default function Invoices() {
         action={<Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> New Invoice</Button>}
       />
 
+      {!invoicesLoaded && !loading ? (
+        <LoadErrorPanel what="invoices" onRetry={load} retrying={loading} />
+      ) : <>
+      <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Total Invoices" value={invoices.length} icon={Receipt} />
-        <StatCard label="Collected" value={formatCurrency(totalPaid)} icon={IndianRupee} tone="success" />
-        <StatCard label="Outstanding" value={formatCurrency(totalPending)} icon={Clock} tone="warning" />
-        <StatCard label="Draft" value={formatCurrency(totalDraft)} icon={Receipt} />
+        <StatCard label="Total Invoices" value={invoices.length} icon={Receipt} loading={!invoicesLoaded} />
+        <StatCard label="Collected" value={formatCurrency(totalPaid)} icon={IndianRupee} tone="success" loading={!invoicesLoaded} />
+        <StatCard label="Outstanding" value={formatCurrency(totalPending)} icon={Clock} tone="warning" loading={!invoicesLoaded} />
+        <StatCard label="Draft" value={formatCurrency(totalDraft)} icon={Receipt} loading={!invoicesLoaded} />
       </div>
 
-      {loading ? (
-        <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>
+      {!invoicesLoaded ? (
+        <ListSkeleton rows={5} label="Loading invoices" />
       ) : (
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[640px] text-sm">
@@ -214,6 +224,7 @@ export default function Invoices() {
           </table>
         </div>
       )}
+      </>}
 
       <InvoiceDialog
         open={dialogOpen}

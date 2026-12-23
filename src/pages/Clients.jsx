@@ -19,6 +19,8 @@ import {
 import { PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { formatCurrency } from "@/lib/format";
+import { CardGridSkeleton, LoadErrorPanel } from "@/components/LoadingState";
+import { Skeleton } from "@/components/ui/skeleton";
 
 
 
@@ -32,6 +34,8 @@ export default function Clients() {
   const lookups = useLookups();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [search, setSearch] = useState("");
@@ -39,11 +43,16 @@ export default function Clients() {
   const [deleting, setDeleting] = useState(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const list = await db.entities.Client.list("-created_date", 200);
       setClients(Array.isArray(list) ? list : []);
-    } catch (e) { console.error("Clients load:", e); }
-    finally { setLoading(false); }
+      setLoaded(true);
+      setLoadError(false);
+    } catch (e) {
+      console.error("Clients load:", e);
+      setLoadError(true);
+    } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -121,18 +130,29 @@ export default function Clients() {
         ) : undefined}
       />
 
-      {/* Quick stats */}
+      {/* A refresh that fails after a good load keeps the cards and says so. */}
+      {loaded && loadError && <LoadErrorPanel what="the latest clients" onRetry={load} retrying={loading} className="mb-4" />}
+
+      {/* Quick stats: shown only once clients have loaded. */}
+      {!loaded ? (
+        loadError ? null : (
+          <div className="mb-6 flex gap-4" role="status" aria-label="Loading client summary">
+            {[0, 1, 2].map((index) => <Skeleton key={index} className="h-9 w-24 rounded-lg" />)}
+          </div>
+        )
+      ) : (
       <div className="mb-6 flex gap-4">
         <div className="rounded-lg border bg-card px-4 py-2 text-sm">
           <span className="text-muted-foreground">Total:</span> <span className="font-semibold">{stats.total}</span>
         </div>
         <div className="rounded-lg border bg-card px-4 py-2 text-sm">
-          <span className="text-emerald-500">Active:</span> <span className="font-semibold">{stats.active}</span>
+          <span className="text-emerald-700 dark:text-emerald-400">Active:</span> <span className="font-semibold">{stats.active}</span>
         </div>
         <div className="rounded-lg border bg-card px-4 py-2 text-sm">
-          <span className="text-blue-500">Leads:</span> <span className="font-semibold">{stats.leads}</span>
+          <span className="text-blue-700 dark:text-blue-400">Leads:</span> <span className="font-semibold">{stats.leads}</span>
         </div>
       </div>
+      )}
 
       {/* Filters */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -153,8 +173,10 @@ export default function Clients() {
       </div>
 
       {/* Client cards */}
-      {loading ? (
-        <div className="py-20 text-center text-sm text-muted-foreground animate-pulse">Loading…</div>
+      {!loaded && loadError ? (
+        <LoadErrorPanel what="clients" onRetry={load} retrying={loading} />
+      ) : !loaded ? (
+        <CardGridSkeleton count={6} label="Loading clients" />
       ) : filtered.length === 0 && clients.length === 0 ? (
         <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed py-20">
           <Building2 className="h-10 w-10 text-muted-foreground/40" />

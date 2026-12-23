@@ -83,23 +83,24 @@ describe("Tasks loading", () => {
     mocks.users = [];
   });
 
-  it("shows the full error with Try again when Tasks fails, never the empty state", async () => {
+  it("shows the full error with Retry when Tasks fails, never the empty state or counts", async () => {
     mocks.lists.Task = fail;
     mocks.lists.Workflow = fail;
     render(<Tasks />);
-    expect(await screen.findByText("Could not load tasks. Please try again.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t load tasks/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(screen.queryByText("No tasks yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Task summary" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Couldn’t load:/)).not.toBeInTheDocument();
   });
 
-  it("Try again loads the tasks once the list is back", async () => {
+  it("Retry loads the tasks once the list is back", async () => {
     mocks.lists.Task = fail;
     const user = userEvent.setup();
     render(<Tasks />);
-    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
     mocks.lists.Task = ok([TASK]);
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Write launch post")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
