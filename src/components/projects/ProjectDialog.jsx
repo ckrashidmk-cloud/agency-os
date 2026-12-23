@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
+import { currencyCode } from "@/lib/format";
 
 const STATUSES = ["planning", "active", "on_hold", "completed"];
 const NO_CLIENT = "__none__";
@@ -69,7 +70,7 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
             </Select>
           </div>
           <div className={`grid gap-3 ${isAdmin ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-            {isAdmin && <div className="grid gap-1.5"><Label>Budget ($)</Label><Input type="number" value={form.budget} onChange={e => set("budget", e.target.value)} placeholder="10000" /></div>}
+            {isAdmin && <div className="grid gap-1.5"><Label>Budget ({currencyCode()})</Label><Input type="number" value={form.budget} onChange={e => set("budget", e.target.value)} placeholder="10000" /></div>}
             <div className="grid gap-1.5"><Label>Start Date</Label><Input type="date" value={form.start_date} onChange={e => set("start_date", e.target.value)} /></div>
             <div className="grid gap-1.5"><Label>Due Date</Label><Input type="date" value={form.end_date} onChange={e => set("end_date", e.target.value)} /></div>
           </div>

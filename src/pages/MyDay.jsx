@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { readLastClient, rememberLastClient } from "@/lib/taskClient";
+import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
@@ -65,6 +66,8 @@ export default function MyDay() {
   const [quickError, setQuickError] = useState("");
   const [quickSaving, setQuickSaving] = useState(false);
   const timerRef = useRef(null);
+  const [actionError, setActionError] = useState("");
+  const [stopping, setStopping] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -115,6 +118,7 @@ export default function MyDay() {
 
   const startTimer = async (taskId) => {
     if (activeLog) return;
+    setActionError("");
     try {
       const created = await db.entities.TimeLog.create({
         task_id: taskId,
@@ -127,11 +131,14 @@ export default function MyDay() {
       setActiveLog(created);
     } catch (e) {
       console.error(e);
+      setActionError(actionErrorMessage("start the timer", e, "Nothing is being tracked yet; try again."));
     }
   };
 
   const stopTimer = async () => {
-    if (!activeLog) return;
+    if (!activeLog || stopping) return;
+    setStopping(true);
+    setActionError("");
     try {
       const end = nowISO();
       const duration = Math.max(1, Math.round((new Date(end) - new Date(activeLog.start_time)) / 60000));
@@ -140,25 +147,33 @@ export default function MyDay() {
       load();
     } catch (e) {
       console.error(e);
+      // The timer stays on screen and keeps running.
+      setActionError(actionErrorMessage("stop the timer", e, "It is still running, so try again."));
+    } finally {
+      setStopping(false);
     }
   };
 
   const markDone = async (taskId) => {
+    setActionError("");
     try {
       await db.entities.Task.update(taskId, { status: "done" });
       load();
     } catch (e) {
       console.error(e);
+      setActionError(actionErrorMessage("mark the task done", e, "Its status has not changed."));
     }
   };
 
   const cycleStatus = async (taskId, current) => {
     const flow = { todo: "in_progress", in_progress: "review", review: "done", done: "todo" };
+    setActionError("");
     try {
       await db.entities.Task.update(taskId, { status: flow[current] || "todo" });
       load();
     } catch (e) {
       console.error(e);
+      setActionError(actionErrorMessage("change the task's status", e, "It has not changed."));
     }
   };
 
@@ -254,6 +269,7 @@ export default function MyDay() {
       />
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
+      <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Today's Time" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
@@ -280,10 +296,11 @@ export default function MyDay() {
                 {lookups.projectMap[activeTask?.project_id]?.name || "No project"} · {activeTask?.title || "Task"}
               </p>
             </div>
-            <Button size="lg" variant="destructive" onClick={stopTimer}>
-              <Square className="mr-2 h-4 w-4" /> Stop Timer
+            <Button size="lg" variant="destructive" onClick={stopTimer} disabled={stopping}>
+              <Square className="mr-2 h-4 w-4" /> {stopping ? "Stopping…" : "Stop Timer"}
             </Button>
           </div>
+          <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />
         </div>
       )}
 
@@ -445,7 +462,7 @@ export default function MyDay() {
                 {task.status !== "done" && (
                   <div className="flex shrink-0 items-center gap-1">
                     {isActive ? (
-                      <Button size="sm" variant="destructive" onClick={stopTimer}>
+                      <Button size="sm" variant="destructive" onClick={stopTimer} disabled={stopping}>
                         <Square className="mr-1 h-3 w-3" /> Stop
                       </Button>
                     ) : (

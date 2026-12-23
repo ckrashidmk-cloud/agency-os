@@ -268,6 +268,64 @@ describe("Needs client (admin)", () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Some tasks were not changed" }));
   });
 
+  it("leaves out tasks that already have a different client unless replacing is ticked", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    for (const title of ["Logo tweak", "Brochure"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
+    const bar = screen.getByLabelText("Selected tasks");
+    await choose(user, within(bar).getByRole("combobox", { name: "Client for selected tasks" }), "Beta");
+    await user.click(within(bar).getByRole("button", { name: "Set client" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading")).toHaveTextContent("Set client on 1 task?");
+    expect(dialog).toHaveTextContent("1 already has a different client and will be left out:");
+    expect(dialog).toHaveTextContent("Brochure: currently Acme");
+    const replace = within(dialog).getByRole("checkbox", { name: "Replace existing clients too" });
+    expect(replace).toHaveAttribute("data-state", "unchecked");
+
+    await user.click(within(dialog).getByRole("button", { name: "Change 1 task" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update).toHaveBeenCalledWith("n1", { client_id: "c2", client_note: "" });
+    expect(screen.getByText(/set to Beta/).closest("[role=status]")).toHaveTextContent("Kept their client (1):Brochure (Acme)");
+  });
+
+  it("replaces existing clients when asked", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    for (const title of ["Logo tweak", "Brochure"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
+    const bar = screen.getByLabelText("Selected tasks");
+    await choose(user, within(bar).getByRole("combobox", { name: "Client for selected tasks" }), "Beta");
+    await user.click(within(bar).getByRole("button", { name: "Set client" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Replace existing clients too" }));
+    expect(within(dialog).getByRole("heading")).toHaveTextContent("Set client on 2 tasks?");
+    expect(dialog).toHaveTextContent("and will be changed:");
+    await user.click(within(dialog).getByRole("button", { name: "Change 2 tasks" }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2));
+    expect(mocks.update).toHaveBeenCalledWith("t2", { client_id: "c2", client_note: "" });
+  });
+
+  it("starts each confirmation with replacing turned off", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    await user.click(within(table).getByRole("checkbox", { name: "Select Brochure" }));
+    const bar = screen.getByLabelText("Selected tasks");
+    await choose(user, within(bar).getByRole("combobox", { name: "Client for selected tasks" }), "Beta");
+    await user.click(within(bar).getByRole("button", { name: "Set client" }));
+    let dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Replace existing clients too" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(within(bar).getByRole("button", { name: "Set client" }));
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: "Replace existing clients too" })).toHaveAttribute("data-state", "unchecked");
+    expect(within(dialog).getByRole("button", { name: "Change 0 tasks" })).toBeDisabled();
+  });
+
   it("will not set a client that conflicts with the task's project", async () => {
     render(<Tasks />);
     await screen.findByText("Logo tweak");

@@ -4,14 +4,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { currencyCode } from "@/lib/format";
+
+const CURRENCIES = ["USD", "EUR", "GBP", "INR"];
 
 export default function SalaryDialog({ open, onOpenChange, staffUser, onSave }) {
-  const [form, setForm] = useState({ hourly_rate: "", monthly_salary: "", currency: "USD" });
+  // A staff member's own currency, else the workspace currency.
+  const [form, setForm] = useState({ hourly_rate: "", monthly_salary: "", currency: currencyCode() });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    if (staffUser) setForm({ hourly_rate: staffUser.hourly_rate || "", monthly_salary: staffUser.monthly_salary || "", currency: staffUser.currency || "USD" });
-    else setForm({ hourly_rate: "", monthly_salary: "", currency: "USD" });
+    if (staffUser) setForm({ hourly_rate: staffUser.hourly_rate || "", monthly_salary: staffUser.monthly_salary || "", currency: staffUser.currency || currencyCode() });
+    else setForm({ hourly_rate: "", monthly_salary: "", currency: currencyCode() });
   }, [staffUser, open]);
 
   const handleSave = () => {
@@ -24,14 +28,13 @@ export default function SalaryDialog({ open, onOpenChange, staffUser, onSave }) 
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>Set Compensation — {staffUser?.full_name || staffUser?.email}</DialogTitle></DialogHeader>
         <div className="grid gap-4 py-2">
-          <div className="grid gap-1.5"><Label>Hourly Rate ($)</Label><Input type="number" value={form.hourly_rate} onChange={e => set("hourly_rate", e.target.value)} placeholder="75" /></div>
-          <div className="grid gap-1.5"><Label>Monthly Salary ($)</Label><Input type="number" value={form.monthly_salary} onChange={e => set("monthly_salary", e.target.value)} placeholder="5000" /></div>
+          <div className="grid gap-1.5"><Label>Hourly Rate ({form.currency})</Label><Input type="number" value={form.hourly_rate} onChange={e => set("hourly_rate", e.target.value)} placeholder="75" /></div>
+          <div className="grid gap-1.5"><Label>Monthly Salary ({form.currency})</Label><Input type="number" value={form.monthly_salary} onChange={e => set("monthly_salary", e.target.value)} placeholder="5000" /></div>
           <div className="grid gap-1.5"><Label>Currency</Label>
             <Select value={form.currency} onValueChange={v => set("currency", v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="USD">USD</SelectItem><SelectItem value="EUR">EUR</SelectItem>
-                <SelectItem value="GBP">GBP</SelectItem><SelectItem value="INR">INR</SelectItem>
+                {[...new Set([...CURRENCIES, form.currency])].map((code) => <SelectItem key={code} value={code}>{code}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

@@ -20,6 +20,7 @@ import {
 import { Timer, Play, Square, Plus, Clock, DollarSign, ListChecks } from "lucide-react";
 import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
 import { taskClientId } from "@/lib/taskClient";
+import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 
 
 
@@ -32,6 +33,10 @@ export default function TimeTracking() {
   const [activeLog, setActiveLog] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const timerRef = useRef(null);
+  const [actionError, setActionError] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const [manualError, setManualError] = useState("");
+  const [manualSaving, setManualSaving] = useState(false);
 
   // new timer form
   const [timerTask, setTimerTask] = useState("");
@@ -80,6 +85,7 @@ export default function TimeTracking() {
 
   const startTimer = async () => {
     if (!timerTask) return;
+    setActionError("");
     try {
       const created = await db.entities.TimeLog.create({
         task_id: timerTask,
@@ -93,11 +99,14 @@ export default function TimeTracking() {
       setTimerTask("");
     } catch (e) {
       console.error(e);
+      setActionError(actionErrorMessage("start the timer", e, "Nothing is being tracked yet; try again."));
     }
   };
 
   const stopTimer = async () => {
-    if (!activeLog) return;
+    if (!activeLog || stopping) return;
+    setStopping(true);
+    setActionError("");
     try {
       const end = nowISO();
       const duration = Math.max(1, Math.round((new Date(end) - new Date(activeLog.start_time)) / 60000));
@@ -109,11 +118,17 @@ export default function TimeTracking() {
       load();
     } catch (e) {
       console.error(e);
+      // The timer stays on screen and keeps running.
+      setActionError(actionErrorMessage("stop the timer", e, "It is still running, so try again."));
+    } finally {
+      setStopping(false);
     }
   };
 
   const saveManual = async () => {
-    if (!manual.task_id || !manual.hours) return;
+    if (!manual.task_id || !manual.hours || manualSaving) return;
+    setManualSaving(true);
+    setManualError("");
     try {
       const minutes = Math.round(Number(manual.hours) * 60);
       const start = new Date(manual.date + "T09:00:00").toISOString();
@@ -133,15 +148,21 @@ export default function TimeTracking() {
       load();
     } catch (e) {
       console.error(e);
+      // The dialog stays open with what was typed.
+      setManualError(actionErrorMessage("save this time entry", e));
+    } finally {
+      setManualSaving(false);
     }
   };
 
   const deleteLog = async (id) => {
+    setActionError("");
     try {
       await db.entities.TimeLog.delete(id);
       load();
     } catch (e) {
       console.error(e);
+      setActionError(actionErrorMessage("delete the time entry", e, "It has not been removed."));
     }
   };
 
@@ -164,6 +185,8 @@ export default function TimeTracking() {
         action={<Button variant="outline" onClick={() => setManualOpen(true)}><Plus className="mr-2 h-4 w-4" /> Manual Entry</Button>}
       />
 
+      <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
+
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Today" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
         <StatCard label="Total Hours" value={formatDuration(totalMinutes)} icon={Timer} />
@@ -183,8 +206,8 @@ export default function TimeTracking() {
                 {activeLog.is_billable && <span className="ml-2 text-xs font-medium text-emerald-600">Billable</span>}
               </p>
             </div>
-            <Button size="lg" variant="destructive" onClick={stopTimer}>
-              <Square className="mr-2 h-4 w-4" /> Stop Timer
+            <Button size="lg" variant="destructive" onClick={stopTimer} disabled={stopping}>
+              <Square className="mr-2 h-4 w-4" /> {stopping ? "Stopping…" : "Stop Timer"}
             </Button>
           </div>
         ) : (
@@ -211,6 +234,7 @@ export default function TimeTracking() {
             </Button>
           </div>
         )}
+        {activeLog && <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />}
       </div>
 
       {/* Recent logs */}
@@ -265,7 +289,7 @@ export default function TimeTracking() {
         </table>
       </div>
 
-      <Dialog open={manualOpen} onOpenChange={setManualOpen}>
+      <Dialog open={manualOpen} onOpenChange={(open) => { setManualOpen(open); if (!open) setManualError(""); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Manual Time Entry</DialogTitle></DialogHeader>
           <div className="space-y-4">
@@ -301,9 +325,10 @@ export default function TimeTracking() {
               <Textarea rows={2} value={manual.description} onChange={(e) => setManual((m) => ({ ...m, description: e.target.value }))} placeholder="What did you work on" />
             </div>
           </div>
+          {manualError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{manualError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setManualOpen(false)}>Cancel</Button>
-            <Button onClick={saveManual} disabled={!manual.task_id || !manual.hours}>Save Entry</Button>
+            <Button onClick={saveManual} disabled={!manual.task_id || !manual.hours || manualSaving}>{manualSaving ? "Saving…" : "Save Entry"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

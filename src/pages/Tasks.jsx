@@ -135,6 +135,7 @@ export default function Tasks() {
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkReport, setBulkReport] = useState(null);
+  const [replaceExisting, setReplaceExisting] = useState(false);
   const uploadedFileUrls = useRef(new Map());
   const isAdmin = user?.role === "admin";
 
@@ -342,11 +343,16 @@ export default function Tasks() {
   };
 
   const selectedTasks = tasks.filter((task) => selectedIds.includes(task.id));
-  const bulkPlan = { change: [], skipped: [] };
+  // skipped: the project belongs to another client (never changed).
+  // replacing: already has a different client; left out unless "Replace existing clients too" is ticked.
+  const bulkPlan = { change: [], skipped: [], replacing: [] };
   for (const task of selectedTasks) {
     if (bulkClient && clientCheck(task, bulkClient)) bulkPlan.skipped.push(task);
+    else if (bulkClient && task.client_id && task.client_id !== bulkClient) bulkPlan.replacing.push(task);
     else bulkPlan.change.push(task);
   }
+  if (replaceExisting) bulkPlan.change.push(...bulkPlan.replacing);
+  const leftOut = replaceExisting ? [] : bulkPlan.replacing;
   const toggleSelected = (taskId, checked) => setSelectedIds((current) => (
     checked ? [...new Set([...current, taskId])] : current.filter((id) => id !== taskId)
   ));
@@ -355,6 +361,7 @@ export default function Tasks() {
     if (!bulkClient || bulkSaving) return;
     setBulkSaving(true);
     const { change, skipped } = bulkPlan;
+    const kept = leftOut;
     const results = await Promise.allSettled(change.map((task) => saveTaskClient(task, bulkClient)));
     const failed = [];
     let changed = 0;
@@ -367,12 +374,12 @@ export default function Tasks() {
     });
     // Keep the failed ones selected so they can be retried.
     setSelectedIds(failed.map(({ task }) => task.id));
-    setBulkReport({ changed, failed, skipped, clientName: lookups.clientMap[bulkClient]?.company_name || "the client" });
+    setBulkReport({ changed, failed, skipped, kept, clientName: lookups.clientMap[bulkClient]?.company_name || "the client" });
     setBulkConfirmOpen(false);
     setBulkSaving(false);
     toast({
       title: failed.length ? "Some tasks were not changed" : "Client set",
-      description: `${changed} changed${failed.length ? `, ${failed.length} failed` : ""}${skipped.length ? `, ${skipped.length} skipped` : ""}.`,
+      description: `${changed} changed${failed.length ? `, ${failed.length} failed` : ""}${skipped.length + kept.length ? `, ${skipped.length + kept.length} skipped` : ""}.`,
       variant: failed.length ? "destructive" : undefined,
     });
   };
@@ -704,6 +711,12 @@ export default function Tasks() {
                 <ul className="ml-5 list-disc">{bulkReport.failed.map(({ task, message }) => <li key={task.id}>{task.title}: {message}</li>)}</ul>
               </div>
             )}
+            {bulkReport.kept.length > 0 && (
+              <div className="mt-2 text-muted-foreground">
+                <p className="font-medium">Kept their client ({bulkReport.kept.length}):</p>
+                <ul className="ml-5 list-disc">{bulkReport.kept.map((task) => <li key={task.id}>{task.title} ({lookups.clientMap[task.client_id]?.company_name || "another client"})</li>)}</ul>
+              </div>
+            )}
             {bulkReport.skipped.length > 0 && (
               <div className="mt-2 text-amber-800 dark:text-amber-300">
                 <p className="font-medium">Skipped ({bulkReport.skipped.length}) — their project belongs to a different client:</p>
@@ -719,7 +732,7 @@ export default function Tasks() {
               <SelectTrigger aria-label="Client for selected tasks" className="h-8 w-52"><SelectValue placeholder="Choose client" /></SelectTrigger>
               <SelectContent>{lookups.clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}</SelectContent>
             </Select>
-            <Button type="button" size="sm" disabled={!bulkClient} onClick={() => setBulkConfirmOpen(true)}>Set client</Button>
+            <Button type="button" size="sm" disabled={!bulkClient} onClick={() => { setReplaceExisting(false); setBulkConfirmOpen(true); }}>Set client</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds([])}>Clear selection</Button>
           </div>
         )}
@@ -800,6 +813,21 @@ export default function Tasks() {
               {bulkPlan.change.length} task{bulkPlan.change.length === 1 ? "" : "s"} will be set to {lookups.clientMap[bulkClient]?.company_name || "this client"}. Only the client changes; any “client not listed” note is cleared.
             </DialogDescription>
           </DialogHeader>
+          {bulkPlan.replacing.length > 0 && (
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">
+                {bulkPlan.replacing.length} already {bulkPlan.replacing.length === 1 ? "has" : "have"} a different client
+                {replaceExisting ? " and will be changed:" : " and will be left out:"}
+              </p>
+              <ul className="ml-5 list-disc">
+                {bulkPlan.replacing.map((task) => <li key={task.id}>{task.title}: currently {lookups.clientMap[task.client_id]?.company_name || "another client"}</li>)}
+              </ul>
+              <label className="flex items-center gap-2">
+                <Checkbox checked={replaceExisting} onCheckedChange={(checked) => setReplaceExisting(checked === true)} disabled={bulkSaving} />
+                Replace existing clients too
+              </label>
+            </div>
+          )}
           {bulkPlan.skipped.length > 0 && (
             <div className="text-sm text-amber-800 dark:text-amber-300">
               <p className="font-medium">{bulkPlan.skipped.length} will be skipped because their project belongs to a different client:</p>

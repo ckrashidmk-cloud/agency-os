@@ -14,14 +14,19 @@ const mocks = vi.hoisted(() => ({
   clients: [],
   projects: [],
   create: vi.fn(),
+  tasks: [],
+  logs: [],
+  taskUpdate: vi.fn(),
+  logUpdate: vi.fn(),
+  logCreate: vi.fn(),
 }));
 
 vi.mock("@/lib/dataClient", () => ({
   db: {
     entities: {
-      Task: { filter: async () => ({ items: [] }), create: (...args) => mocks.create(...args), update: vi.fn() },
+      Task: { filter: async () => ({ items: mocks.tasks }), create: (...args) => mocks.create(...args), update: (...args) => mocks.taskUpdate(...args) },
       SocialPost: { list: async () => [] },
-      TimeLog: { filter: async () => ({ items: [] }), create: vi.fn(), update: vi.fn() },
+      TimeLog: { filter: async () => ({ items: mocks.logs }), create: (...args) => mocks.logCreate(...args), update: (...args) => mocks.logUpdate(...args) },
     },
   },
 }));
@@ -57,6 +62,8 @@ describe("My Day quick add", () => {
     mocks.clients = [ACME, BETA];
     mocks.projects = [WEBSITE, BETA_ADS];
     mocks.create.mockReset();
+    mocks.tasks = [];
+    mocks.logs = [];
     mocks.create.mockImplementation(async (data) => ({ id: "new", ...data }));
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -156,5 +163,68 @@ describe("My Day quick add", () => {
     await user.click(screen.getByRole("combobox", { name: "Client" }));
     const options = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
     expect(options).toEqual(["Acme", "Client not listed"]);
+  });
+});
+
+describe("My Day timer and status errors", () => {
+  const TASK = { id: "t1", title: "Write captions", status: "todo", priority: "medium", deadline: "" };
+  const running = (minutes) => ({ id: "run", task_id: "t1", user_id: "staff-1", date: "2026-12-23", start_time: new Date(Date.now() - minutes * 60000).toISOString() });
+
+  beforeEach(() => {
+    mocks.user = { id: "staff-1", role: "user", full_name: "Sam Staff" };
+    mocks.clients = [];
+    mocks.projects = [];
+    mocks.tasks = [TASK];
+    mocks.logs = [];
+    mocks.taskUpdate.mockReset();
+    mocks.logUpdate.mockReset();
+    mocks.logCreate.mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("keeps the timer on screen and explains when stopping fails", async () => {
+    mocks.logs = [running(30)];
+    mocks.logUpdate.mockRejectedValue(new Error("Network down"));
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByRole("button", { name: "Stop Timer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not stop the timer. It is still running, so try again. (Network down)");
+    expect(screen.getByText("Timer Running")).toBeInTheDocument();
+  });
+
+  it("explains when starting fails", async () => {
+    mocks.logCreate.mockRejectedValue(new Error("Network down"));
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByRole("button", { name: "Start" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not start the timer.");
+    expect(screen.queryByText("Timer Running")).not.toBeInTheDocument();
+  });
+
+  it("explains when marking a task done fails", async () => {
+    mocks.taskUpdate.mockRejectedValue(new Error("Not allowed"));
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByTitle("Mark done"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not mark the task done. Its status has not changed. (Not allowed)");
+  });
+
+  it("explains when changing a task's status fails", async () => {
+    mocks.taskUpdate.mockRejectedValue(new Error("Not allowed"));
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByTitle("Click to advance status"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not change the task's status. It has not changed. (Not allowed)");
+  });
+
+  it("asks after 4 hours without stopping the timer", async () => {
+    mocks.logs = [running(4 * 60 + 5)];
+    mocks.logUpdate.mockResolvedValue({});
+    const user = userEvent.setup();
+    renderMyDay();
+    const notice = (await screen.findByText("Still working on this?")).closest("[role=status]");
+    expect(mocks.logUpdate).not.toHaveBeenCalled();
+    await user.click(within(notice).getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(mocks.logUpdate).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: expect.any(Number) })));
   });
 });
