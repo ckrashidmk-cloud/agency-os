@@ -51,6 +51,7 @@ export default function TaskDetailsSheet({
   onChecklistChange,
   onAddComment,
   customerJob,
+  customerJobsUnavailable = false,
   customerDeliveries = [],
   onPublishCustomerDelivery,
 }) {
@@ -195,6 +196,9 @@ export default function TaskDetailsSheet({
           )}
           {task.internal_notes && <section className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30"><h3 className="mb-1 text-sm font-semibold">Internal notes</h3><p className="whitespace-pre-wrap text-sm text-muted-foreground">{task.internal_notes}</p></section>}
 
+          {!customerJob && customerJobsUnavailable && (
+            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Customer jobs could not be loaded, so customer deliveries for this task cannot be shown or published. Use Retry at the top of the page.</p>
+          )}
           {customerJob && (
             <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
               <div>

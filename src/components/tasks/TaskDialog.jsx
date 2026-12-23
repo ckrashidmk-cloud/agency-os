@@ -94,6 +94,7 @@ export default function TaskDialog({
   projects = [],
   workflows = [],
   stages = [],
+  workflowsUnavailable = false,
   canManageAssignments = false,
   onSave,
 }) {
@@ -324,7 +325,7 @@ export default function TaskDialog({
                 ...current,
                 workflow_id: value === NO_SELECTION ? "" : value,
                 workflow_stage_id: "",
-              }))}>
+              }))} disabled={workflowsUnavailable}>
                 <SelectTrigger><SelectValue placeholder="No workflow" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_SELECTION}>No workflow</SelectItem>
@@ -333,7 +334,7 @@ export default function TaskDialog({
               </Select>
             </div>
             <div className="grid gap-1.5"><Label>Workflow stage</Label>
-              <Select value={form.workflow_stage_id || NO_SELECTION} onValueChange={(value) => set("workflow_stage_id", value === NO_SELECTION ? "" : value)} disabled={!form.workflow_id}>
+              <Select value={form.workflow_stage_id || NO_SELECTION} onValueChange={(value) => set("workflow_stage_id", value === NO_SELECTION ? "" : value)} disabled={workflowsUnavailable || !form.workflow_id}>
                 <SelectTrigger><SelectValue placeholder="Choose stage" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_SELECTION}>No stage</SelectItem>
@@ -341,6 +342,7 @@ export default function TaskDialog({
                 </SelectContent>
               </Select>
             </div>
+            {workflowsUnavailable && <p className="text-xs text-muted-foreground sm:col-span-2">Workflows could not be loaded, so the workflow and stage cannot be changed now. Saving keeps the current ones.</p>}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

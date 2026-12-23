@@ -4,6 +4,8 @@ import { isAfter, isBefore, parseISO, startOfDay, addDays } from "date-fns";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
+import LoadFailureBanner from "@/components/LoadFailureBanner";
+import { loadSettled } from "@/lib/loadSettled";
 import TaskKanban from "@/components/tasks/TaskKanban";
 import TaskDialog from "@/components/tasks/TaskDialog";
 import TaskDetailsSheet from "@/components/tasks/TaskDetailsSheet";
@@ -38,6 +40,14 @@ import { customerPortalService } from "@/lib/customerPortalService";
 
 const ALL = "__all__";
 const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
+const LIST_LABELS = {
+  tasks: "Tasks",
+  workflows: "Workflows",
+  stages: "Workflow stages",
+  availability: "Staff availability",
+  jobs: "Customer jobs",
+  deliveries: "Customer deliveries",
+};
 const DEFAULT_FILTERS = { search: "", status: "all", priority: "all", client: ALL, project: ALL, assignee: ALL, remoteStaff: "all", due: "all" };
 
 function StatPill({ label, value, color, icon: Icon, active, onClick }) {
@@ -103,7 +113,9 @@ export default function Tasks() {
   const [customerJobs, setCustomerJobs] = useState([]);
   const [customerDeliveries, setCustomerDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [loadFailures, setLoadFailures] = useState([]);
+  const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState("kanban");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -117,32 +129,37 @@ export default function Tasks() {
   const isAdmin = user?.role === "admin";
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError("");
+    setRetrying(true);
     try {
-      const [taskList, workflowList, stageList, availabilityList, jobList, deliveryList] = await Promise.all([
-        db.entities.Task.list("-created_date", 1000),
-        db.entities.Workflow.list("-created_date", 200),
-        db.entities.WorkflowStage.list("order_index", 1000),
-        remoteWorkService.listAvailability(),
-        db.entities.JobRequest.list("-created_date", 1000),
-        db.entities.JobDelivery.list("-created_date", 1000),
-      ]);
-      setTasks(Array.isArray(taskList) ? taskList : []);
-      setWorkflows(Array.isArray(workflowList) ? workflowList : []);
-      setStages(Array.isArray(stageList) ? stageList : []);
-      setRemoteAvailability(Array.isArray(availabilityList) ? availabilityList : []);
-      setCustomerJobs(Array.isArray(jobList) ? jobList : []);
-      setCustomerDeliveries(Array.isArray(deliveryList) ? deliveryList : []);
-    } catch (error) {
-      console.error("Tasks load error:", error);
-      setLoadError(error.message || "Could not load tasks. Please try again.");
+      const { values, failed } = await loadSettled({
+        tasks: { label: LIST_LABELS.tasks, load: () => db.entities.Task.list("-created_date", 1000) },
+        workflows: { label: LIST_LABELS.workflows, load: () => db.entities.Workflow.list("-created_date", 200) },
+        stages: { label: LIST_LABELS.stages, load: () => db.entities.WorkflowStage.list("order_index", 1000) },
+        availability: { label: LIST_LABELS.availability, load: () => remoteWorkService.listAvailability() },
+        jobs: { label: LIST_LABELS.jobs, load: () => db.entities.JobRequest.list("-created_date", 1000) },
+        deliveries: { label: LIST_LABELS.deliveries, load: () => db.entities.JobDelivery.list("-created_date", 1000) },
+      });
+      // Only replace lists that loaded; a failed retry keeps what is already on screen.
+      const asList = (value) => (Array.isArray(value) ? value : []);
+      if ("tasks" in values) { setTasks(asList(values.tasks)); setTasksLoaded(true); }
+      if ("workflows" in values) setWorkflows(asList(values.workflows));
+      if ("stages" in values) setStages(asList(values.stages));
+      if ("availability" in values) setRemoteAvailability(asList(values.availability));
+      if ("jobs" in values) setCustomerJobs(asList(values.jobs));
+      if ("deliveries" in values) setCustomerDeliveries(asList(values.deliveries));
+      setLoadFailures(failed);
     } finally {
+      setRetrying(false);
       setLoading(false);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Tasks never loaded: show the full error, never an empty "No tasks yet".
+  const tasksUnavailable = !tasksLoaded && loadFailures.includes(LIST_LABELS.tasks);
+  const workflowsUnavailable = loadFailures.includes(LIST_LABELS.workflows) || loadFailures.includes(LIST_LABELS.stages);
+  const customerJobsUnavailable = loadFailures.includes(LIST_LABELS.jobs);
 
   const managedMemberIds = useMemo(
     () => lookups.users.filter((member) => member.id !== user?.id && member.status === "active").map((member) => member.id),
@@ -212,6 +229,10 @@ export default function Tasks() {
   const selectedJobDeliveries = customerDeliveries.filter((delivery) => delivery.job_id === selectedCustomerJob?.id);
 
   const publishCustomerDelivery = async (task, deliveryDraft) => {
+    if (customerJobsUnavailable) {
+      toast({ title: "Customer jobs could not be loaded", description: "Retry loading the page before publishing a delivery.", variant: "destructive" });
+      return false;
+    }
     const job = customerJobs.find((record) => record.project_id === task.project_id);
     if (!job) {
       toast({ title: "No customer job is linked", description: "Link the customer request to this task's project before publishing a delivery.", variant: "destructive" });
@@ -290,6 +311,17 @@ export default function Tasks() {
     }
     if (!isAdmin && formData.reviewer_id && ![user?.id, ...managedMemberIds].includes(formData.reviewer_id)) {
       throw new Error("You can only assign reviewers to yourself or your direct reports.");
+    }
+    if (workflowsUnavailable) {
+      // Without the workflow lists the dialog cannot show the real choice; keep what is stored.
+      formData = { ...formData };
+      if (existing) {
+        formData.workflow_id = existing.workflow_id;
+        formData.workflow_stage_id = existing.workflow_stage_id;
+      } else {
+        delete formData.workflow_id;
+        delete formData.workflow_stage_id;
+      }
     }
     const wasCreated = !existing;
     const activity = appendActivity(existing, wasCreated ? "Task created" : "Task details updated");
@@ -451,6 +483,8 @@ export default function Tasks() {
         action={canManageTeamTasks ? <Button onClick={openNew} className="gap-2"><Plus className="h-4 w-4" />New Task</Button> : undefined}
       />
 
+      {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
+
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Task summary">
         <StatPill label="Total Tasks" value={counts.total} icon={ListTodo} color="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardFilter === "all"} onClick={() => handleStatClick("all")} />
         <StatPill label="In Progress" value={counts.inProgress} icon={Clock3} color="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardFilter === "in_progress"} onClick={() => handleStatClick("in_progress")} />
@@ -553,9 +587,10 @@ export default function Tasks() {
 
       {loading ? (
         <div className="rounded-xl border border-border bg-card py-20 text-center text-sm text-muted-foreground" role="status">Loading tasks…</div>
-      ) : loadError ? (
+      ) : tasksUnavailable ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100">
-          <span>{loadError}</span><Button variant="outline" size="sm" onClick={load}>Try again</Button>
+          <span>Could not load tasks. Please try again.</span>
+          <Button variant="outline" size="sm" onClick={load} disabled={retrying}>{retrying ? "Trying again…" : "Try again"}</Button>
         </div>
       ) : accessibleTasks.length === 0 ? (
         <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-emerald-900/20 bg-white/60 py-16 dark:bg-card/60">
@@ -626,6 +661,7 @@ export default function Tasks() {
         projects={lookups.projects || []}
         workflows={workflows}
         stages={stages}
+        workflowsUnavailable={workflowsUnavailable}
         canManageAssignments={canManageTeamTasks}
         onSave={handleSave}
       />
@@ -644,6 +680,7 @@ export default function Tasks() {
         onChecklistChange={handleChecklistChange}
         onAddComment={handleAddComment}
         customerJob={selectedCustomerJob}
+        customerJobsUnavailable={customerJobsUnavailable}
         customerDeliveries={selectedJobDeliveries}
         onPublishCustomerDelivery={publishCustomerDelivery}
       />

@@ -4,7 +4,10 @@ import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-const mocks = vi.hoisted(() => ({ user: { id: "u1", role: "admin", email: "a@example.com" } }));
+const mocks = vi.hoisted(() => ({
+  user: { id: "u1", role: "admin", email: "a@example.com" },
+  checkSchemaOnce: vi.fn(() => Promise.resolve({ status: "ok" })),
+}));
 
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user, logout: vi.fn() }) }));
 vi.mock("@/lib/WorkspaceSettingsContext", () => ({
@@ -12,6 +15,7 @@ vi.mock("@/lib/WorkspaceSettingsContext", () => ({
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false }));
+vi.mock("@/lib/schemaCheck", () => ({ checkSchemaOnce: (...args) => mocks.checkSchemaOnce(...args) }));
 
 import Layout from "./Layout";
 
@@ -107,5 +111,53 @@ describe("admin-only links", () => {
     const drawer = await openMenu(user);
     for (const label of ADMIN_ONLY) expect(within(drawer).queryByRole("link", { name: label })).not.toBeInTheDocument();
     expect(within(drawer).getByRole("link", { name: "Content Calendar" })).toBeInTheDocument();
+  });
+});
+
+describe("database update banner", () => {
+  beforeEach(() => {
+    mocks.user = { id: "u1", role: "admin", email: "a@example.com" };
+    mocks.checkSchemaOnce.mockReset();
+    mocks.checkSchemaOnce.mockResolvedValue({ status: "ok" });
+  });
+
+  it("renders the page without waiting for the check", () => {
+    mocks.checkSchemaOnce.mockReturnValue(new Promise(() => {}));
+    renderLayout();
+    expect(screen.getByRole("heading", { name: "Dashboard page" })).toBeInTheDocument();
+    expect(screen.queryByText("Database update needed")).not.toBeInTheDocument();
+    expect(mocks.checkSchemaOnce).toHaveBeenCalledWith("u1");
+  });
+
+  it("lists the migrations to run and checks again on request", async () => {
+    mocks.checkSchemaOnce.mockResolvedValueOnce({ status: "missing", migrations: ["20261228100000_portal_posts.sql", "20261229000000_client_approved_changes.sql"] });
+    const user = userEvent.setup();
+    renderLayout();
+    const banner = (await screen.findByText("Database update needed")).closest("[role=alert]");
+    expect(banner).toHaveTextContent("20261228100000_portal_posts.sql");
+    expect(banner).toHaveTextContent("20261229000000_client_approved_changes.sql");
+    mocks.checkSchemaOnce.mockResolvedValueOnce({ status: "ok" });
+    await user.click(within(banner).getByRole("button", { name: "Check again" }));
+    expect(mocks.checkSchemaOnce).toHaveBeenLastCalledWith("u1", { force: true });
+    await waitFor(() => expect(screen.queryByText("Database update needed")).not.toBeInTheDocument());
+  });
+
+  it("names the schema check migration when the check function is missing", async () => {
+    mocks.checkSchemaOnce.mockResolvedValue({ status: "missing", migrations: ["20261231000000_schema_check.sql"] });
+    renderLayout();
+    expect(await screen.findByText("20261231000000_schema_check.sql")).toBeInTheDocument();
+  });
+
+  it("shows nothing when the check could not run", async () => {
+    mocks.checkSchemaOnce.mockResolvedValue({ status: "unknown" });
+    renderLayout();
+    await waitFor(() => expect(mocks.checkSchemaOnce).toHaveBeenCalled());
+    expect(screen.queryByText("Database update needed")).not.toBeInTheDocument();
+  });
+
+  it("never runs for staff", () => {
+    mocks.user = { id: "u2", role: "user" };
+    renderLayout();
+    expect(mocks.checkSchemaOnce).not.toHaveBeenCalled();
   });
 });

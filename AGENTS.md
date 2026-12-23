@@ -16,6 +16,9 @@
 4. **Database before code.** When a change needs a new table, column, policy or function,
    write and get approval for the migration in `supabase/migrations/` first, and have it
    applied, before merging the front-end code that depends on it.
+   Every new migration must also add the tables, columns, functions and triggers it creates
+   to `REQUIRED_SCHEMA` in `src/lib/schemaCheck.js` (keyed by its file name, at most 200
+   items in all), so admins see "Database update needed" when it has not been run.
 5. **Never print keys.** Do not read, print or paste `.env` / `.env.*` files, API keys,
    service-role keys, tokens or other secrets, and never commit them. Refer to variables by
    name only (for example `VITE_SUPABASE_URL`).

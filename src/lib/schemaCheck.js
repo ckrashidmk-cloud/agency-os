@@ -1,0 +1,107 @@
+import { supabase } from "@/lib/supabaseClient";
+import { withTimeout } from "@/lib/withTimeout";
+
+/**
+ * Database parts the app needs, by the migration file that creates them.
+ * Every new migration must add its tables, columns, functions and triggers here
+ * (see AGENTS.md). Item format: "table:name", "column:table.column",
+ * "function:name", "trigger:name".
+ */
+export const REQUIRED_SCHEMA = {
+  "20261015000000_independent_auth_and_data.sql": ["table:agency_profiles", "table:agency_records", "table:staff_invitations"],
+  "20261016000000_auth_controls_and_verified_access.sql": ["table:auth_security_settings", "table:auth_security_audit"],
+  "20261017000000_user_account_settings.sql": ["table:user_account_profiles", "function:is_username_available"],
+  "20261017120000_email_configuration.sql": ["table:agency_email_settings"],
+  "20261018000000_remote_staff_management.sql": [
+    "table:agency_remote_work_profiles",
+    "table:agency_remote_work_settings",
+    "table:agency_staff_availability",
+    "function:admin_save_remote_work_profile",
+  ],
+  "20261115000000_customer_portal_release_1.sql": [
+    "table:agency_customer_invitations",
+    "column:agency_profiles.client_record_id",
+    "column:agency_profiles.customer_owner",
+    "function:respond_to_customer_job_quote",
+  ],
+  "20261115100000_email_activity.sql": ["table:agency_email_activity"],
+  "20261225000000_content_post_rules.sql": ["trigger:agency_records_enforce_social_post_approval_rules"],
+  "20261226000000_lock_approved_posts.sql": ["trigger:agency_records_enforce_media_asset_post_lock"],
+  "20261227000000_approval_log_task_media_rules.sql": [
+    "trigger:agency_records_enforce_approval_log_rules",
+    "trigger:agency_records_enforce_task_client_access",
+  ],
+  "20261228000000_client_project_staff_limits.sql": ["trigger:agency_records_enforce_client_project_staff_limits"],
+  "20261228100000_portal_posts.sql": [
+    "function:respond_to_portal_post",
+    "trigger:agency_records_sync_portal_post",
+    "trigger:agency_records_enforce_portal_post_read_only",
+  ],
+  "20261229000000_client_approved_changes.sql": [
+    "trigger:agency_records_enforce_client_approved_media",
+    "trigger:agency_records_reset_client_decision_on_resubmit",
+  ],
+};
+
+/** The migration that adds agency_missing_schema itself. */
+export const SCHEMA_CHECK_MIGRATION = "20261231000000_schema_check.sql";
+export const MAX_SCHEMA_ITEMS = 200;
+const CHECK_TIMEOUT_MS = 10000;
+
+export function requiredSchemaItems(schema = REQUIRED_SCHEMA) {
+  const items = [...new Set(Object.values(schema).flat())];
+  if (items.length > MAX_SCHEMA_ITEMS) {
+    throw new Error(`REQUIRED_SCHEMA lists ${items.length} items; the database check accepts at most ${MAX_SCHEMA_ITEMS}.`);
+  }
+  return items;
+}
+
+/** Migration file names (in REQUIRED_SCHEMA order) that create any of the missing items. */
+export function migrationsForMissing(missing, schema = REQUIRED_SCHEMA) {
+  const missingSet = new Set(missing);
+  return Object.entries(schema)
+    .filter(([, items]) => items.some((item) => missingSet.has(item)))
+    .map(([migration]) => migration);
+}
+
+/**
+ * Ask the database which required parts are missing.
+ * @returns {Promise<{ status: "ok" } | { status: "missing", migrations: string[] } | { status: "unknown" }>}
+ *   "unknown" means the check could not run (network, timeout, permission); the app shows nothing.
+ */
+export async function runSchemaCheck(client = supabase) {
+  if (!client) return { status: "unknown" };
+  try {
+    const { data, error } = await withTimeout(
+      client.rpc("agency_missing_schema", { expected: requiredSchemaItems() }),
+      "The database check timed out.",
+      CHECK_TIMEOUT_MS,
+    );
+    if (error) {
+      if (error.code === "PGRST202") return { status: "missing", migrations: [SCHEMA_CHECK_MIGRATION] };
+      console.warn("Database check could not run:", error.message || error);
+      return { status: "unknown" };
+    }
+    const missing = Array.isArray(data) ? data : [];
+    if (!missing.length) return { status: "ok" };
+    const migrations = migrationsForMissing(missing);
+    // An item the map does not know still means the database is behind.
+    return { status: "missing", migrations: migrations.length ? migrations : missing };
+  } catch (error) {
+    console.warn("Database check could not run:", error?.message || error);
+    return { status: "unknown" };
+  }
+}
+
+// One check per signed-in user per browser session (page load).
+const cache = new Map();
+
+/** Cached runSchemaCheck; pass force to run it again ("Check again"). */
+export function checkSchemaOnce(userId, { force = false, client = supabase } = {}) {
+  if (force || !cache.has(userId)) cache.set(userId, runSchemaCheck(client));
+  return cache.get(userId);
+}
+
+export function resetSchemaCheckCache() {
+  cache.clear();
+}

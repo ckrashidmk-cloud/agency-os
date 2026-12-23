@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import SchemaCheckBanner from "@/components/SchemaCheckBanner";
 
 const navItems = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard" },
@@ -232,6 +233,8 @@ export default function Layout() {
         {/* Main content */}
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+            {/* Runs in the background; the page below renders without waiting for it. */}
+            {user?.role === "admin" && !isDevelopmentAuthBypass && <SchemaCheckBanner userId={user.id} />}
             <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
           </div>
         </main>
