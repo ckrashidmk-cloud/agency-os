@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { useAuth } from "@/lib/AuthContext";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { Button } from "@/components/ui/button";
@@ -126,6 +127,7 @@ export default function CustomerProfile() {
   const inviteColleague = async (event) => {
     event.preventDefault();
     if (savingInvitation || !user?.customer_owner) return;
+    if (!confirmInvitation({ email: invitationEmail, name: invitationName, client: profile.company_name || "your company" })) return;
     setSavingInvitation(true);
     try {
       const payload = {
@@ -158,6 +160,7 @@ export default function CustomerProfile() {
 
   const resendColleagueInvitation = async (invitation) => {
     if (savingInvitation) return;
+    if (!confirmInvitation({ email: invitation.email, name: invitation.full_name, client: profile.company_name || "your company" })) return;
     setSavingInvitation(true);
     try {
       try {
@@ -215,14 +218,17 @@ export default function CustomerProfile() {
             <p className="mt-1 text-sm text-muted-foreground">Invite colleagues from your company. They will share this Client portal.</p>
           </div>
           <form onSubmit={inviteColleague} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <div className="space-y-2"><Label htmlFor="colleague-name">Colleague name</Label><Input id="colleague-name" value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
-            <div className="space-y-2"><Label htmlFor="colleague-email">Colleague email</Label><Input id="colleague-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} required /></div>
+            <div className="space-y-2"><Label htmlFor="colleague-name">Colleague name</Label><Input id="colleague-name" name="colleague-name" {...NO_AUTOFILL} value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
+            <div className="space-y-2"><Label htmlFor="colleague-email">Colleague email</Label><Input id="colleague-email" name="colleague-email" type="email" {...NO_AUTOFILL} value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} required /></div>
             <Button type="submit" disabled={savingInvitation || !invitationEmail.trim()}>{savingInvitation ? "Sending..." : "Invite colleague"}</Button>
           </form>
           <ul className="divide-y">
             {invitations.map((invitation) => (
               <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <span>{invitation.full_name || invitation.email}{invitation.customer_owner ? " · owner" : ""}{invitation.failure_reason && <span className="mt-1 block max-w-lg text-xs text-destructive">{invitation.failure_reason}</span>}</span>
+                <span className="min-w-0">
+                  <span className="font-medium">{invitation.full_name || invitation.email}{invitation.customer_owner ? " · owner" : ""}</span>
+                  {invitation.full_name && <span className="block break-all text-xs text-muted-foreground">{invitation.email}</span>}
+                  {invitation.failure_reason && <span className="mt-1 block max-w-lg text-xs text-destructive">{invitation.failure_reason}</span>}</span>
                 <span className="flex items-center gap-3 capitalize text-muted-foreground">
                   {invitation.status}
                   {invitation.status === "failed" && <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => resendColleagueInvitation(invitation)} disabled={savingInvitation}>{savingInvitation ? "Sending…" : "Resend invitation"}</button>}

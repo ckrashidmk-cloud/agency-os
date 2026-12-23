@@ -16,6 +16,7 @@ import InviteStaffDialog from "@/components/staff/InviteStaffDialog";
 import StaffProfileDialog from "@/components/staff/StaffProfileDialog";
 import StaffProfileForm from "@/components/staff/StaffProfileForm";
 import { staffInvitationService } from "@/lib/staffInvitationService";
+import { confirmInvitation } from "@/lib/invitationConfirm";
 import { authService } from "@/lib/authService";
 import { describeInvitation, getStaffStatus as getStatus, normalizeEmail, profileOf, staffStatusLabel } from "@/lib/staffStatus";
 
@@ -270,6 +271,8 @@ export default function Staff() {
 
   const resendInvitation = async (invitation) => {
     if (invitationActionId) return;
+    const access = [invitation.role === "admin" ? "Admin" : "Staff", invitation.department].filter(Boolean).join(" · ");
+    if (!confirmInvitation({ email: invitation.email, name: invitation.full_name, client: "the agency team", details: [`Access: ${access}`] })) return;
     setInvitationActionId(invitation.id);
     try {
       const payload = {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -255,6 +256,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   const inviteCustomer = async () => {
     if (!portalClient?.id || sendingInvitation) return;
+    const clientName = portalClient.company_name || portalClient.name || "this client";
+    if (!confirmInvitation({ email: invitationEmail, name: invitationName, client: clientName })) return;
     setSendingInvitation(true);
     try {
       const result = await customerPortalService.sendInvitation({
@@ -553,8 +556,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               {portalClient?.id ? (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-name">Customer name</Label><Input id="portal-invite-name" value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
-                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-email">Email</Label><Input id="portal-invite-email" type="email" value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} required /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-name">Customer name</Label><Input id="portal-invite-name" name="portal-invite-name" {...NO_AUTOFILL} value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-email">Email</Label><Input id="portal-invite-email" name="portal-invite-email" type="email" {...NO_AUTOFILL} value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} required /></div>
                   </div>
                   <Button type="button" onClick={inviteCustomer} disabled={sendingInvitation || !invitationEmail.trim()}>
                     {sendingInvitation ? "Sending invitation..." : "Send customer invitation"}
@@ -563,7 +566,10 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                     <ul className="space-y-2">
                       {invitations.map((invitation) => (
                         <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
-                          <span>{invitation.full_name || invitation.email}{invitation.customer_owner ? " · owner" : ""}</span>
+                          <span className="min-w-0">
+                            <span className="font-medium">{invitation.full_name || invitation.email}{invitation.customer_owner ? " · owner" : ""}</span>
+                            {invitation.full_name && <span className="block break-all text-muted-foreground">{invitation.email}</span>}
+                          </span>
                           <span className="flex items-center gap-2 capitalize text-muted-foreground">
                             {invitation.status}
                             {["pending", "sent", "failed"].includes(invitation.status) && (

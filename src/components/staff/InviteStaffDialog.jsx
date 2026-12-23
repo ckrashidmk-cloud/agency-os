@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
+import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 
 export default function InviteStaffDialog({
   open,
@@ -30,6 +31,8 @@ export default function InviteStaffDialog({
       toast({ title: "Invalid email address", description: "Enter a valid email before sending an invitation.", variant: "destructive" });
       return;
     }
+    const access = [form.role === "admin" ? "Admin" : "Staff", form.department].filter(Boolean).join(" · ");
+    if (!confirmInvitation({ email, name: form.full_name, client: "the agency team", details: [`Access: ${access}`] })) return;
     setSaving(true);
     try {
       const payload = { full_name: form.full_name.trim(), email, role: form.role, department: form.department };
@@ -55,8 +58,8 @@ export default function InviteStaffDialog({
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>Invite Staff Member</DialogTitle></DialogHeader>
         <div className="grid gap-4 py-2">
-          <div className="grid gap-1.5"><Label htmlFor="invite-staff-name">Staff member name</Label><Input id="invite-staff-name" autoComplete="name" value={form.full_name} onChange={(event) => set("full_name", event.target.value)} maxLength={100} placeholder="Jane Smith" /></div>
-          <div className="grid gap-1.5"><Label>Email *</Label><Input type="email" value={form.email} onChange={(event) => set("email", event.target.value)} placeholder="jane@agency.com" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="invite-staff-name">Staff member name</Label><Input id="invite-staff-name" name="invite-staff-name" {...NO_AUTOFILL} value={form.full_name} onChange={(event) => set("full_name", event.target.value)} maxLength={100} placeholder="Jane Smith" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="invite-staff-email">Email *</Label><Input id="invite-staff-email" name="invite-staff-email" type="email" {...NO_AUTOFILL} value={form.email} onChange={(event) => set("email", event.target.value)} placeholder="jane@agency.com" /></div>
           <div className="grid gap-1.5"><Label>Access Role</Label>
             <Select value={form.role} onValueChange={(value) => set("role", value)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
