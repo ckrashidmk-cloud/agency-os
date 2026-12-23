@@ -3,6 +3,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { applyBranding, cacheBranding, resetBranding } from "@/lib/themeUtils";
 import { withTimeout } from "@/lib/withTimeout";
 import { loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
+import { saveWithoutOverwriting } from "@/lib/unsavedChanges";
 
 /** @typedef {Window & { __AGENCY_OS_SETTINGS__?: { default_currency?: string, currency_display?: string, default_language?: string, date_format?: string, timezone?: string } }} SettingsWindow */
 /** @type {SettingsWindow} */
@@ -45,7 +46,7 @@ const DEFAULT_SETTINGS = {
   enabled_modules: DEFAULT_MODULES,
 };
 
-function normalizeSettings(record = {}) {
+export function normalizeSettings(record = {}) {
   let savedModules = {};
   try {
     savedModules = JSON.parse(record.enabled_modules_json || "{}");
@@ -130,24 +131,36 @@ export function WorkspaceSettingsProvider({ children }) {
     return () => window.removeEventListener("branding-updated", handleBrandingUpdate);
   }, []);
 
-  const saveSettings = useCallback(async (changes) => {
+  /**
+   * Saves only the fields in `changes`. With `baseline` (the values the page loaded),
+   * it first re-reads the stored settings and refuses, with a SaveConflictError, if a
+   * changed field was saved elsewhere in the meantime.
+   */
+  const saveSettings = useCallback(async (changes, { baseline, labels } = {}) => {
     if (user?.role !== "admin") throw new Error("Only administrators can update workspace settings.");
-    const next = normalizeSettings({ ...settings, ...changes });
-    const persistedChanges = { ...changes };
-    delete persistedChanges.enabled_modules;
-    const payload = {
-      ...persistedChanges,
-      enabled_modules_json: JSON.stringify(next.enabled_modules),
-      workspace_name: next.workspace_name?.trim() || "Agency OS",
-    };
-    const record = await saveWorkspaceSettings(payload);
-    // Use the stored record: its branding may have been changed in another window.
-    const saved = normalizeSettings({ ...record, enabled_modules: next.enabled_modules });
+    const payload = { ...changes };
+    delete payload.enabled_modules;
+    if ("enabled_modules" in changes) {
+      payload.enabled_modules_json = JSON.stringify(normalizeSettings({ enabled_modules: changes.enabled_modules }).enabled_modules);
+    }
+    if ("workspace_name" in changes) payload.workspace_name = String(changes.workspace_name || "").trim() || "Agency OS";
+    const write = () => saveWorkspaceSettings(payload);
+    const record = baseline
+      ? await saveWithoutOverwriting({
+        changes,
+        baseline,
+        labels,
+        loadStored: async () => normalizeSettings((await loadWorkspaceSettings()) || {}),
+        save: write,
+      })
+      : await write();
+    // Use the stored record: other fields may have been changed in another window.
+    const saved = normalizeSettings(record || {});
     setSettings(saved);
     settingsWindow.__AGENCY_OS_SETTINGS__ = saved;
     window.dispatchEvent(new CustomEvent("branding-updated", { detail: saved }));
     return saved;
-  }, [settings, user?.role]);
+  }, [user?.role]);
 
   const value = useMemo(() => ({
     settings,

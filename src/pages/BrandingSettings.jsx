@@ -1,4 +1,6 @@
 import { loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
+import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar";
+import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConflictError } from "@/lib/unsavedChanges";
 
 import React, { useState, useEffect, useCallback } from "react";
 
@@ -20,7 +22,7 @@ import LogoUploader from "@/components/branding/LogoUploader";
 import ColorPicker from "@/components/branding/ColorPicker";
 import TerminologyEditor from "@/components/branding/TerminologyEditor";
 import CustomFieldsManager from "@/components/branding/CustomFieldsManager";
-import { Save, Moon, Sun, Plus, Trash2, Download } from "lucide-react";
+import { Moon, Sun, Plus, Trash2, Download } from "lucide-react";
 import { applyTheme, loadFont } from "@/lib/themeUtils";
 
 
@@ -87,9 +89,49 @@ const DEFAULT_FORM = {
   theme_mode: "dark",
 };
 
+const FORM_KEYS = Object.keys(DEFAULT_FORM);
+const FIELD_LABELS = {
+  workspace_name: "Workspace name",
+  logo_url: "Logo",
+  favicon_url: "Favicon",
+  collapsed_logo_url: "Collapsed logo",
+  login_bg_url: "Login background",
+  primary_hex: "Primary colour",
+  secondary_hex: "Secondary colour",
+  accent_hex: "Accent colour",
+  text_hex: "Text colour",
+  sidebar_text_hex: "Sidebar text colour",
+  font_family: "Font",
+  border_radius: "Corner style",
+  theme_mode: "Theme mode",
+};
+
+/** The Branding form's values for a stored settings record (defaults fill any gaps). */
+function brandingFromSettings(s) {
+  if (!s) return DEFAULT_FORM;
+  return {
+    workspace_name: s.workspace_name || "",
+    logo_url: s.logo_url || "",
+    favicon_url: s.favicon_url || "",
+    collapsed_logo_url: s.collapsed_logo_url || "",
+    login_bg_url: s.login_bg_url || "",
+    primary_hex: s.primary_hex || DEFAULT_FORM.primary_hex,
+    secondary_hex: s.secondary_hex || DEFAULT_FORM.secondary_hex,
+    accent_hex: s.accent_hex || DEFAULT_FORM.accent_hex,
+    text_hex: s.text_hex || DEFAULT_FORM.text_hex,
+    sidebar_text_hex: s.sidebar_text_hex || DEFAULT_FORM.sidebar_text_hex,
+    font_family: s.font_family || DEFAULT_FORM.font_family,
+    border_radius: s.border_radius || DEFAULT_FORM.border_radius,
+    theme_mode: s.theme_mode || DEFAULT_FORM.theme_mode,
+  };
+}
+
 export default function BrandingSettings() {
   const { toast } = useToast();
   const [form, setForm] = useState(DEFAULT_FORM);
+  // The values as last loaded or saved; only differences from these are saved.
+  const [baseline, setBaseline] = useState(DEFAULT_FORM);
+  const [saveError, setSaveError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -103,22 +145,9 @@ export default function BrandingSettings() {
       try {
         const s = await loadWorkspaceSettings();
         if (s) {
-          const loaded = {
-            workspace_name: s.workspace_name || "",
-            logo_url: s.logo_url || "",
-            favicon_url: s.favicon_url || "",
-            collapsed_logo_url: s.collapsed_logo_url || "",
-            login_bg_url: s.login_bg_url || "",
-            primary_hex: s.primary_hex || DEFAULT_FORM.primary_hex,
-            secondary_hex: s.secondary_hex || DEFAULT_FORM.secondary_hex,
-            accent_hex: s.accent_hex || DEFAULT_FORM.accent_hex,
-            text_hex: s.text_hex || DEFAULT_FORM.text_hex,
-            sidebar_text_hex: s.sidebar_text_hex || DEFAULT_FORM.sidebar_text_hex,
-            font_family: s.font_family || DEFAULT_FORM.font_family,
-            border_radius: s.border_radius || DEFAULT_FORM.border_radius,
-            theme_mode: s.theme_mode || DEFAULT_FORM.theme_mode,
-          };
+          const loaded = brandingFromSettings(s);
           setForm(loaded);
+          setBaseline(loaded);
           // Preview the form values, including defaults for any colours not saved yet
           applyTheme(loaded);
         }
@@ -181,16 +210,49 @@ export default function BrandingSettings() {
     toast({ title: "Preset deleted" });
   };
 
+  const dirty = hasChanges(form, baseline, FORM_KEYS);
+  const discard = () => {
+    setForm(baseline);
+    applyTheme(baseline);
+    setSaveError("");
+  };
+  // Leaving without saving also undoes the live colour preview.
+  useLeaveGuard(dirty, { onLeave: () => applyTheme(baseline) });
+
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
+    setSaveError("");
     try {
-      await saveWorkspaceSettings(form);
+      // Only the fields changed here are sent, so a newer value saved on Settings stays.
+      const record = await saveWithoutOverwriting({
+        changes: changedFields(form, baseline, FORM_KEYS),
+        baseline,
+        labels: FIELD_LABELS,
+        loadStored: async () => brandingFromSettings(await loadWorkspaceSettings()),
+        save: (changes) => saveWorkspaceSettings(changes),
+      });
+      const saved = brandingFromSettings(record);
+      setForm(saved);
+      setBaseline(saved);
       // WorkspaceSettingsProvider applies and caches the new brand
-      window.dispatchEvent(new CustomEvent("branding-updated", { detail: form }));
-      toast({ title: "✅ Branding saved", description: "All changes applied and persisted." });
+      window.dispatchEvent(new CustomEvent("branding-updated", { detail: saved }));
+      toast({ title: "Branding saved", description: "All changes applied and saved." });
     } catch (e) {
-      console.error(e);
-      toast({ title: "Error saving", description: String(e?.message || e), variant: "destructive" });
+      console.error("Branding save failed:", e);
+      setSaveError(e?.message || "Branding could not be saved. Please try again.");
+      if (e instanceof SaveConflictError) {
+        // Show the newer values for fields not edited here; keep the edits.
+        try {
+          const stored = brandingFromSettings(await loadWorkspaceSettings());
+          const next = rebaseForm(form, baseline, stored, FORM_KEYS);
+          setForm(next);
+          setBaseline(stored);
+          applyTheme(next);
+        } catch (reloadError) {
+          console.error("Branding reload failed:", reloadError);
+        }
+      }
     } finally {
       setSaving(false);
     }
@@ -218,12 +280,7 @@ export default function BrandingSettings() {
       <PageHeader
         title="Branding & Settings"
         description="White-label your workspace with custom logos, colors, and terminology"
-        action={
-          <Button onClick={handleSave} disabled={saving} className="gap-2">
-            <Save className="h-4 w-4" />
-            {saving ? "Saving…" : "Save Changes"}
-          </Button>
-        }
+        action={null}
       />
 
       <Tabs defaultValue="brand" className="w-full">
@@ -448,6 +505,8 @@ export default function BrandingSettings() {
           <CustomFieldsManager />
         </TabsContent>
       </Tabs>
+
+      <UnsavedChangesBar dirty={dirty} saving={saving} error={saveError} onSave={handleSave} onDiscard={discard} />
 
       {/* Save Preset Dialog */}
       <Dialog open={savePresetOpen} onOpenChange={setSavePresetOpen}>

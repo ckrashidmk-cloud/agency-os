@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: "admin-1", role: "admin" },
   settings: {},
   saveSettings: vi.fn(),
+  reloadSettings: vi.fn(),
+  auth: { getAdmin: vi.fn(), update: vi.fn() },
   toast: vi.fn(),
   // Records the currency-change check reads.
   records: { Invoice: [], Income: [], Project: [] },
@@ -17,7 +19,7 @@ vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/lib/WorkspaceSettingsContext", async (importOriginal) => ({
   ...(await importOriginal()),
   useWorkspaceSettings: () => ({
-    settings: mocks.settings, loading: false, error: "", saveSettings: mocks.saveSettings, reloadSettings: vi.fn(),
+    settings: mocks.settings, loading: false, error: "", saveSettings: mocks.saveSettings, reloadSettings: mocks.reloadSettings,
   }),
 }));
 vi.mock("@/lib/dataClient", () => ({ db: { entities: {
@@ -27,7 +29,7 @@ vi.mock("@/lib/dataClient", () => ({ db: { entities: {
   Income: { list: async () => mocks.records.Income },
   Project: { list: async () => mocks.records.Project },
 } } }));
-vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: { getAdmin: async () => ({ settings: {}, providers: {} }) } }));
+vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: mocks.auth }));
 vi.mock("@/lib/legacyDataMigration", () => ({ migrateLegacyBrowserRecords: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
 vi.mock("@/components/settings/UserSettingsPanel", () => ({ default: ({ section }) => <p>Account panel: {section}</p> }));
@@ -57,6 +59,13 @@ async function choose(user, comboName, optionName) {
   await user.click(screen.getByRole("combobox", { name: comboName }));
   await user.click(await screen.findByRole("option", { name: optionName }));
 }
+
+beforeEach(() => {
+  mocks.auth.getAdmin.mockReset();
+  mocks.auth.getAdmin.mockResolvedValue({ settings: {}, providers: {} });
+  mocks.auth.update.mockReset();
+  mocks.reloadSettings.mockReset();
+});
 
 describe("Settings sections", () => {
   beforeEach(() => {
@@ -140,9 +149,10 @@ describe("Settings > General currency", () => {
     const user = userEvent.setup();
     renderSettings();
     await choose(user, "Show currency as", "Code (INR)");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalled());
-    expect(mocks.saveSettings.mock.calls[0][0]).toMatchObject({ default_currency: "INR", currency_display: "code" });
+    // Only the changed field is sent.
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({ currency_display: "code" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -150,7 +160,7 @@ describe("Settings > General currency", () => {
     const user = userEvent.setup();
     renderSettings();
     await choose(user, "Default currency", "AED - United Arab Emirates Dirham");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("This changes the symbol only. Existing amounts are not converted.");
     expect(dialog).toHaveTextContent("₹100,000.00 will show as AED");
@@ -164,11 +174,11 @@ describe("Settings > General currency", () => {
     const user = userEvent.setup();
     renderSettings();
     await choose(user, "Default currency", "$ USD - US Dollar");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Change currency and save" }));
     await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
-    expect(mocks.saveSettings.mock.calls[0][0]).toMatchObject({ default_currency: "USD", currency_display: "symbol" });
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({ default_currency: "USD" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -176,7 +186,7 @@ describe("Settings > General currency", () => {
     const user = userEvent.setup();
     renderSettings();
     await choose(user, "Default currency", "$ USD - US Dollar");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Stored exchange rates and base amounts are not converted either.");
   });
 
@@ -194,7 +204,7 @@ describe("Settings > General currency", () => {
     const user = userEvent.setup();
     renderSettings();
     await choose(user, "Default currency", "$ USD - US Dollar");
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
     const message = mocks.toast.mock.calls[0][0];
     expect(message.title).toBe("The default currency cannot change yet");
@@ -202,5 +212,119 @@ describe("Settings > General currency", () => {
     expect(message.description).not.toContain("INV-8");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("Settings unsaved changes", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.settings = { ...SETTINGS };
+    mocks.saveSettings.mockReset();
+    mocks.saveSettings.mockResolvedValue({});
+    mocks.records = { Invoice: [], Income: [], Project: [] };
+  });
+
+  const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
+
+  it("shows the bar only after a change, and Discard puts the saved value back", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    const name = await screen.findByLabelText("Workspace name");
+    expect(bar()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.type(name, " Studio");
+    expect(bar()).toHaveTextContent("You have unsaved changes");
+    await user.click(within(bar()).getByRole("button", { name: "Discard" }));
+    expect(name).toHaveValue("Pumpkin");
+    expect(bar()).not.toBeInTheDocument();
+  });
+
+  it("saves only the changed fields, with the loaded values to check against", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await user.type(await screen.findByLabelText("Workspace name"), " Studio");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    const [changes, options] = mocks.saveSettings.mock.calls[0];
+    expect(changes).toEqual({ workspace_name: "Pumpkin Studio" });
+    expect(options.baseline.workspace_name).toBe("Pumpkin");
+  });
+
+  it("a failed save keeps what was typed and shows the error", async () => {
+    mocks.saveSettings.mockRejectedValue(new Error("Network down"));
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    const name = await screen.findByLabelText("Workspace name");
+    await user.type(name, " Studio");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    expect(await within(bar()).findByRole("alert")).toHaveTextContent("Network down");
+    expect(name).toHaveValue("Pumpkin Studio");
+    expect(bar()).toHaveTextContent("You have unsaved changes");
+  });
+
+  it("when a field was saved elsewhere, it saves nothing, keeps the edits and reloads", async () => {
+    const { SaveConflictError } = await import("@/lib/unsavedChanges");
+    mocks.saveSettings.mockRejectedValue(new SaveConflictError([{ key: "workspace_name", label: "Workspace name", value: "Pumpkin Media" }]));
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    const name = await screen.findByLabelText("Workspace name");
+    await user.type(name, " Studio");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    expect(await within(bar()).findByRole("alert")).toHaveTextContent("Workspace name is now “Pumpkin Media”");
+    expect(mocks.reloadSettings).toHaveBeenCalled();
+    expect(name).toHaveValue("Pumpkin Studio");
+  });
+
+  it("asks before leaving with unsaved changes, but not between sections of the same form", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await user.type(await screen.findByLabelText("Workspace name"), " Studio");
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+
+    // Region and currency is part of the same form: no question, and the edit stays.
+    await user.click(within(nav).getByRole("link", { name: "Region and currency" }));
+    expect(await screen.findByRole("combobox", { name: "Default currency" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(bar()).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole("link", { name: "Security" }));
+    const question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("Leave without saving?");
+    expect(within(question).getByRole("button", { name: "Stay on this page" })).toHaveFocus();
+    await user.click(within(question).getByRole("button", { name: "Stay on this page" }));
+    expect(screen.queryByText("Account panel: security")).not.toBeInTheDocument();
+
+    await user.click(within(nav).getByRole("link", { name: "Security" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
+    expect(await screen.findByText("Account panel: security")).toBeInTheDocument();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("warns when closing the tab with unsaved changes", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await user.type(await screen.findByLabelText("Workspace name"), " Studio");
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("Sign-in uses the same bar and sends the stored values with only the change", async () => {
+    mocks.auth.getAdmin.mockResolvedValue({
+      settings: { google_login_enabled: true, email_password_enabled: true, email_verification_required: true, staff_invitations_enabled: true },
+      providers: {},
+    });
+    mocks.auth.update.mockImplementation(async (settings) => ({ settings, providers: {} }));
+    const user = userEvent.setup();
+    renderSettings("/settings/sign-in");
+    const toggle = await screen.findByRole("switch", { name: "Staff invitations" });
+    expect(bar()).not.toBeInTheDocument();
+    await user.click(toggle);
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.auth.update).toHaveBeenCalledTimes(1));
+    expect(mocks.auth.update.mock.calls[0][0]).toEqual({
+      google_login_enabled: true, email_password_enabled: true, email_verification_required: true, staff_invitations_enabled: false,
+    });
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
   });
 });

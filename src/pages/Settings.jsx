@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import { confirmAction } from "@/components/ConfirmDialog";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveSettingsSection, settingsSection, visibleSettingsGroups } from "@/lib/settingsSections";
+import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar";
+import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConflictError } from "@/lib/unsavedChanges";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
 import { APP_MODULES, useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
-import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, Save, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
@@ -70,6 +72,28 @@ const DEFAULT_FORM = {
   proposal_default_terms: "",
   enabled_modules: {},
 };
+const FORM_KEYS = Object.keys(DEFAULT_FORM);
+const FIELD_LABELS = {
+  workspace_name: "Workspace name",
+  agency_email: "Agency contact email",
+  agency_phone: "Agency contact phone",
+  default_language: "Default language",
+  date_format: "Date format",
+  timezone: "Timezone",
+  default_currency: "Default currency",
+  currency_display: "Show currency as",
+  default_landing_page: "Default landing page",
+  portal_hide_assignee_names: "Hide staff names in the customer portal",
+  proposal_default_terms: "Default proposal terms",
+  enabled_modules: "Modules",
+};
+const AUTH_LABELS = {
+  google_login_enabled: "Google login",
+  email_password_enabled: "Email and password login",
+  email_verification_required: "Require verified email",
+  staff_invitations_enabled: "Staff invitations",
+};
+const formFromSettings = (settings) => ({ ...DEFAULT_FORM, ...settings, enabled_modules: { ...settings.enabled_modules } });
 const DEFAULT_AUTH_SETTINGS = {
   google_login_enabled: true,
   email_password_enabled: true,
@@ -173,14 +197,19 @@ export default function Settings() {
   const [authSaving, setAuthSaving] = useState(false);
   const [authError, setAuthError] = useState("");
   const [authCheckedAt, setAuthCheckedAt] = useState("");
+  const savedAuthRef = useRef(DEFAULT_AUTH_SETTINGS);
 
+  // The values as last loaded or saved. The form is compared with these, and only
+  // the differences are saved.
+  const baseline = useMemo(() => formFromSettings(settings), [settings]);
+  const previousBaseline = useRef(DEFAULT_FORM);
+  const [saveError, setSaveError] = useState("");
+  const [authSaveError, setAuthSaveError] = useState("");
+  // Newer stored values replace only the fields that have not been edited here.
   useEffect(() => {
-    setForm({
-      ...DEFAULT_FORM,
-      ...settings,
-      enabled_modules: { ...settings.enabled_modules },
-    });
-  }, [settings]);
+    setForm((current) => rebaseForm(current, previousBaseline.current, baseline, FORM_KEYS));
+    previousBaseline.current = baseline;
+  }, [baseline]);
 
   const loadWorkflows = async () => {
     setWorkflowLoading(true);
@@ -229,8 +258,11 @@ export default function Settings() {
         authSettingsService.getAdmin(),
         "Authentication settings request timed out. Check your connection and retry.",
       );
-      setAuthSettings({ ...DEFAULT_AUTH_SETTINGS, ...result.settings });
-      setSavedAuthSettings({ ...DEFAULT_AUTH_SETTINGS, ...result.settings });
+      const stored = { ...DEFAULT_AUTH_SETTINGS, ...result.settings };
+      // Keep any switches changed here; take the stored value for the rest.
+      setAuthSettings((current) => rebaseForm(current, savedAuthRef.current, stored));
+      setSavedAuthSettings(stored);
+      savedAuthRef.current = stored;
       setAuthProviders(result.providers);
       setAuthCheckedAt(new Date().toLocaleString());
     } catch (loadError) {
@@ -246,24 +278,50 @@ export default function Settings() {
   const saveAuthSettings = async () => {
     if (authSaving) return;
     setAuthSaving(true);
-    setAuthError("");
+    setAuthSaveError("");
     try {
-      const result = await authSettingsService.update(authSettings);
+      const result = await saveWithoutOverwriting({
+        changes: changedFields(authSettings, savedAuthSettings, Object.keys(DEFAULT_AUTH_SETTINGS)),
+        baseline: savedAuthSettings,
+        labels: AUTH_LABELS,
+        loadStored: async () => ({ ...DEFAULT_AUTH_SETTINGS, ...(await authSettingsService.getAdmin()).settings }),
+        save: (changes, stored) => authSettingsService.update({ ...stored, ...changes }),
+      });
       const saved = { ...DEFAULT_AUTH_SETTINGS, ...result.settings };
       setAuthSettings(saved);
       setSavedAuthSettings(saved);
+      savedAuthRef.current = saved;
       setAuthProviders(result.providers);
       toast({ title: "Authentication settings saved", description: "Application sign-in and invitation rules were updated." });
     } catch (saveError) {
       console.error("Authentication settings save failed:", saveError);
-      setAuthError(saveError.message || "Authentication settings could not be saved.");
-      toast({ title: "Could not save authentication settings", description: saveError.message || "Please try again.", variant: "destructive" });
+      setAuthSaveError(saveError.message || "Sign-in settings could not be saved. Please try again.");
+      if (saveError instanceof SaveConflictError) loadAuthSettings();
     } finally {
       setAuthSaving(false);
     }
   };
 
-  const resetAuthSettings = () => setAuthSettings(savedAuthSettings);
+  const resetAuthSettings = () => {
+    setAuthSettings(savedAuthSettings);
+    setAuthSaveError("");
+  };
+
+  const formChanges = changedFields(form, baseline, FORM_KEYS);
+  const formDirty = !isPreview && Object.keys(formChanges).length > 0;
+  const authDirty = !isPreview && hasChanges(authSettings, savedAuthSettings, Object.keys(DEFAULT_AUTH_SETTINGS));
+  const discardForm = () => {
+    setForm(baseline);
+    setSaveError("");
+  };
+  useLeaveGuard(formDirty || authDirty, {
+    // The workspace sections share one form, so moving between them keeps the edits.
+    allow: (path) => !authDirty && WORKSPACE_FORM_SECTIONS.some((id) => path === `/settings/${id}`),
+    onLeave: () => {
+      discardForm();
+      resetAuthSettings();
+    },
+  });
 
   const enabledModuleCount = useMemo(
     () => APP_MODULES.filter((module) => form.enabled_modules?.[module.key] !== false).length,
@@ -285,14 +343,15 @@ export default function Settings() {
 
   const handleSave = async ({ currencyConfirmed = false } = {}) => {
     if (saving) return;
+    setSaveError("");
     if (form.agency_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.agency_email)) {
-      toast({ title: "Check the agency email", description: "Enter a valid email address.", variant: "destructive" });
+      setSaveError("Check the agency email: enter a valid email address.");
       return;
     }
     try {
       new Intl.DateTimeFormat(form.default_language, { timeZone: form.timezone }).format(new Date());
     } catch {
-      toast({ title: "Check the timezone", description: "Enter a valid IANA timezone, such as Asia/Kolkata.", variant: "destructive" });
+      setSaveError("Check the timezone: enter a valid time zone, such as Asia/Kolkata.");
       return;
     }
     // Changing the currency only relabels amounts, so ask first; and stored base
@@ -309,6 +368,7 @@ export default function Settings() {
         setSaving(false);
       }
       if (blocker) {
+        setSaveError(`The default currency cannot change yet. ${blocker}`);
         toast({ title: "The default currency cannot change yet", description: blocker, variant: "destructive" });
         return;
       }
@@ -317,25 +377,24 @@ export default function Settings() {
     }
     setConfirmCurrencyOpen(false);
     setSaving(true);
+    // Only the fields changed on this page are sent, cleaned the same way as before.
+    const clean = {
+      workspace_name: (value) => String(value || "").trim() || "Agency OS",
+      agency_email: (value) => String(value || "").trim(),
+      agency_phone: (value) => String(value || "").trim(),
+      timezone: (value) => String(value || "").trim() || "Asia/Kolkata",
+      currency_display: (value) => (value === "code" ? "code" : "symbol"),
+      proposal_default_terms: (value) => String(value || "").slice(0, 5000),
+    };
+    const changes = Object.fromEntries(Object.entries(formChanges).map(([key, value]) => [key, clean[key] ? clean[key](value) : value]));
     try {
-      await saveSettings({
-        workspace_name: form.workspace_name.trim() || "Agency OS",
-        agency_email: form.agency_email.trim(),
-        agency_phone: form.agency_phone.trim(),
-        default_language: form.default_language,
-        date_format: form.date_format,
-        timezone: form.timezone.trim() || "Asia/Kolkata",
-        default_currency: form.default_currency,
-        currency_display: form.currency_display === "code" ? "code" : "symbol",
-        default_landing_page: form.default_landing_page,
-        portal_hide_assignee_names: form.portal_hide_assignee_names,
-        proposal_default_terms: String(form.proposal_default_terms || "").slice(0, 5000),
-        enabled_modules: form.enabled_modules,
-      });
+      await saveSettings(changes, { baseline, labels: FIELD_LABELS });
       toast({ title: "Settings saved", description: "Workspace configuration has been updated." });
-    } catch (saveError) {
-      console.error("Workspace settings save failed:", saveError);
-      toast({ title: "Could not save settings", description: saveError?.message || "Please try again.", variant: "destructive" });
+    } catch (error) {
+      console.error("Workspace settings save failed:", error);
+      setSaveError(error?.message || "Settings could not be saved. Please try again.");
+      // Show the newer values as the baseline; the edits typed here are kept.
+      if (error instanceof SaveConflictError) reloadSettings();
     } finally {
       setSaving(false);
     }
@@ -556,10 +615,6 @@ export default function Settings() {
                 ))}
               </div>}
             <div className="mt-5 flex flex-wrap gap-2">
-              <Button onClick={saveAuthSettings} disabled={authLoading || authSaving || !isSupabaseConfigured || JSON.stringify(authSettings) === JSON.stringify(savedAuthSettings)} className="gap-2">
-                <Save className="h-4 w-4" />{authSaving ? "Saving…" : "Save authentication settings"}
-              </Button>
-              <Button variant="outline" onClick={resetAuthSettings} disabled={authSaving || JSON.stringify(authSettings) === JSON.stringify(savedAuthSettings)}>Cancel changes</Button>
               <Button variant="outline" onClick={loadAuthSettings} disabled={authLoading || authSaving} className="gap-2">
                 <RefreshCw className={`h-4 w-4 ${authLoading ? "animate-spin" : ""}`} />Test configuration
               </Button>
@@ -645,7 +700,7 @@ export default function Settings() {
       <PageHeader
         title={isAdminUser ? "Settings & Controls" : "User Settings"}
         description={isAdminUser ? "Manage your account and organization-wide configuration." : "Manage your own profile, sign-in, and security settings."}
-        action={isAdminUser && WORKSPACE_FORM_SECTIONS.includes(section.id) ? <Button onClick={() => handleSave()} disabled={isPreview || saving || loading || Boolean(error)} className="gap-2"><Save className="h-4 w-4" />{saving ? "Saving…" : "Save settings"}</Button> : null}
+        action={null}
       />
 
       {isPreview && (
@@ -658,6 +713,12 @@ export default function Settings() {
         <SettingsNav groups={groups} current={section.id} onChoose={goTo} />
         <div className="min-w-0 space-y-4" role="region" aria-label={currentMeta?.label}>
           {SECTION_CONTENT[section.id]?.()}
+          {WORKSPACE_FORM_SECTIONS.includes(section.id) && (
+            <UnsavedChangesBar dirty={formDirty && !loading} saving={saving} error={saveError} onSave={() => handleSave()} onDiscard={discardForm} />
+          )}
+          {section.id === "sign-in" && (
+            <UnsavedChangesBar dirty={authDirty} saving={authSaving} error={authSaveError} onSave={saveAuthSettings} onDiscard={resetAuthSettings} />
+          )}
         </div>
       </div>
       <Dialog open={confirmCurrencyOpen} onOpenChange={(open) => { if (!saving) setConfirmCurrencyOpen(open); }}>

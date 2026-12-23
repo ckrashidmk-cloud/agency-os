@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, ExternalLink,
   Loader2, Mail, RefreshCw, RotateCw, Save, Search, Send, ShieldCheck, Trash2, XCircle,
@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
+import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar";
+import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConflictError } from "@/lib/unsavedChanges";
 import { emailSettingsService } from "@/lib/emailSettingsService";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 
@@ -32,6 +34,33 @@ const TEMPLATE_GROUPS = [
   { title: "Welcome email", subject: "welcome_subject", body: "welcome_body" },
   { title: "Email configuration test", subject: "test_subject", body: "test_body" },
 ];
+
+const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
+const SETTING_LABELS = {
+  organization_name: "Organization name",
+  sender_name: "Sender display name",
+  sender_email: "Sender email address",
+  application_url: "Application URL",
+  invitation_expiry_hours: "Invitation expiration",
+  invitation_subject: "Staff invitation subject",
+  invitation_body: "Staff invitation message",
+  welcome_subject: "Welcome email subject",
+  welcome_body: "Welcome email message",
+  test_subject: "Test email subject",
+  test_body: "Test email message",
+};
+
+/** The form values for a load result: a placeholder sender shows the defaults. */
+function settingsFromResult(result) {
+  const loadedSettings = { ...DEFAULT_SETTINGS, ...result.settings };
+  const savedSenderEmail = String(result.settings?.sender_email || "").trim();
+  const hasPlaceholderSender = !savedSenderEmail || /@yourdomain\.com$/i.test(savedSenderEmail);
+  loadedSettings.sender_name = hasPlaceholderSender
+    ? DEFAULT_SETTINGS.sender_name
+    : result.settings?.sender_name || DEFAULT_SETTINGS.sender_name;
+  loadedSettings.sender_email = hasPlaceholderSender ? DEFAULT_SETTINGS.sender_email : savedSenderEmail;
+  return loadedSettings;
+}
 
 function StatusIcon({ status }) {
   if (["verified", "configured", "accepted"].includes(status)) return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-label={status} />;
@@ -99,6 +128,9 @@ export default function EmailSettingsPanel({ section } = {}) {
   const { toast } = useToast();
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  // The values as last loaded or saved; only differences from these are saved.
+  const [savedSettings, setSavedSettings] = useState(DEFAULT_SETTINGS);
+  const savedRef = useRef(DEFAULT_SETTINGS);
   const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
@@ -162,7 +194,7 @@ export default function EmailSettingsPanel({ section } = {}) {
     }
     try {
       const result = await emailSettingsService.load(action);
-      const loadedSettings = { ...DEFAULT_SETTINGS, ...result.settings };
+      const loadedSettings = settingsFromResult(result);
       const savedSenderEmail = String(result.settings?.sender_email || "").trim();
       const hasPlaceholderSender = !savedSenderEmail || /@yourdomain\.com$/i.test(savedSenderEmail);
       const loadedStatus = result.status ? { ...result.status } : null;
@@ -176,11 +208,10 @@ export default function EmailSettingsPanel({ section } = {}) {
         ];
       }
       setStatus(loadedStatus);
-      loadedSettings.sender_name = hasPlaceholderSender
-        ? DEFAULT_SETTINGS.sender_name
-        : result.settings?.sender_name || DEFAULT_SETTINGS.sender_name;
-      loadedSettings.sender_email = hasPlaceholderSender ? DEFAULT_SETTINGS.sender_email : savedSenderEmail;
-      setSettings(loadedSettings);
+      // Keep anything edited here; take the stored value for the rest.
+      setSettings((current) => rebaseForm(current, savedRef.current, loadedSettings, SETTING_KEYS));
+      setSavedSettings(loadedSettings);
+      savedRef.current = loadedSettings;
       setDomainInput(result.status?.senderDomain || "");
       setDomainDetails(result.status?.senderDomainRecords?.length
         ? { name: result.status.senderDomain, status: result.status.senderDomainStatus, records: result.status.senderDomainRecords }
@@ -200,26 +231,47 @@ export default function EmailSettingsPanel({ section } = {}) {
     if (!preview) loadActivity(0).catch((error) => console.error("Email activity load failed:", error));
   }, [loadActivity, preview]);
 
+  const dirty = !preview && hasChanges(settings, savedSettings, SETTING_KEYS);
+  const discard = () => {
+    setSettings(savedRef.current);
+    setSaveError("");
+  };
+  // Sender and Templates edit one form, so moving between them keeps the edits.
+  useLeaveGuard(dirty, {
+    allow: (path) => ["/settings/email-sender", "/settings/email-templates"].includes(path),
+    onLeave: discard,
+  });
+
   const saveSettings = async () => {
     setSaveError("");
     if (!settings.organization_name.trim()) {
-      toast({ title: "Organization name required", description: "Enter the organization name used in email templates.", variant: "destructive" });
+      setSaveError("Enter the organization name used in email templates.");
       return;
     }
     if (settings.sender_email && !EMAIL_PATTERN.test(settings.sender_email.trim())) {
-      toast({ title: "Invalid sender email", description: "Enter a valid sender email address.", variant: "destructive" });
+      setSaveError("Enter a valid sender email address.");
       return;
     }
     setSaving(true);
     try {
-      const result = await emailSettingsService.save(settings);
-      setSettings({ ...DEFAULT_SETTINGS, ...result.settings });
+      const result = await saveWithoutOverwriting({
+        changes: changedFields(settings, savedSettings, SETTING_KEYS),
+        baseline: savedSettings,
+        labels: SETTING_LABELS,
+        loadStored: async () => settingsFromResult(await emailSettingsService.load()),
+        // The server takes the whole settings object, so send the stored values with only these changes.
+        save: (changes, stored) => emailSettingsService.save({ ...stored, ...changes }),
+      });
+      const saved = settingsFromResult(result);
+      setSettings(saved);
+      setSavedSettings(saved);
+      savedRef.current = saved;
       toast({ title: "Email settings saved", description: "Non-secret settings were saved on the server." });
       await refresh("verify");
     } catch (error) {
       console.error("Email settings save failed:", error);
-      setSaveError(error.message || "Email settings could not be saved.");
-      toast({ title: "Could not save email settings", description: error.message || "Retry the save.", variant: "destructive" });
+      setSaveError(error.message || "Email settings could not be saved. Please try again.");
+      if (error instanceof SaveConflictError) refresh();
     } finally {
       setSaving(false);
     }
@@ -351,8 +403,6 @@ export default function EmailSettingsPanel({ section } = {}) {
               <div className="grid gap-1.5"><Label htmlFor="email-expiry">Invitation expiration (hours)</Label><Input id="email-expiry" type="number" min="1" max="168" value={settings.invitation_expiry_hours} onChange={(event) => setField("invitation_expiry_hours", Number(event.target.value))} /></div>
               <div className="grid gap-1.5"><Label>Email sending status</Label><div className="flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm" role="status"><StatusIcon status={status?.configurationVerified ? "verified" : "failed"} />{status?.configurationVerified ? "Verified" : status?.configurationIssues?.join("; ") || "Configuration has not been verified."}</div></div>
             </div>
-            {saveError && <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{saveError}</p>}
-            <div className="flex flex-wrap gap-2"><Button onClick={saveSettings} disabled={saving || loading} className="gap-2">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{saving ? "Saving…" : "Save email settings"}</Button></div>
           </>}
         </div>
       </section>
@@ -394,10 +444,6 @@ export default function EmailSettingsPanel({ section } = {}) {
       <section className="rounded-xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4"><div><h2 className="font-semibold">Email templates</h2><p className="mt-1 text-sm text-muted-foreground">Plain-text templates only. Variables are substituted server-side and escaped before HTML rendering.</p></div><Button variant="outline" onClick={saveSettings} disabled={saving || loading} className="gap-2"><Save className="h-4 w-4" />Save templates</Button></div>
         <div className="space-y-5 p-5">{TEMPLATE_GROUPS.map((group) => <div key={group.title} className="space-y-3 rounded-lg border p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{group.title}</h3><div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => setPreviewGroup(group)}>Preview</Button><Button variant="outline" size="sm" onClick={() => setSettings((current) => ({ ...current, [group.subject]: DEFAULT_SETTINGS[group.subject], [group.body]: DEFAULT_SETTINGS[group.body] }))}>Restore default</Button></div></div><div className="grid gap-3"><div className="grid gap-1.5"><Label htmlFor={group.subject}>{group.title} subject</Label><Input id={group.subject} value={settings[group.subject]} maxLength={180} onChange={(event) => setField(group.subject, event.target.value)} /></div><div className="grid gap-1.5"><Label htmlFor={group.body}>{group.title} message</Label><Textarea id={group.body} value={settings[group.body]} rows={4} maxLength={10000} onChange={(event) => setField(group.body, event.target.value)} /></div></div><p className="text-xs text-muted-foreground">Supported variables: {"{{staff_name}}"}, {"{{organization_name}}"}, {"{{invitation_url}}"}, {"{{application_url}}"}.</p></div>)}</div>
-        {section === "templates" && <div className="flex flex-wrap items-center gap-2 border-t px-5 py-4">
-          {saveError && <p className="w-full rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{saveError}</p>}
-          <Button onClick={saveSettings} disabled={saving || loading} className="gap-2">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{saving ? "Saving…" : "Save templates"}</Button>
-        </div>}
       </section>
       </>}
 
@@ -423,6 +469,10 @@ export default function EmailSettingsPanel({ section } = {}) {
       {show("sender") && <>
       <section className="rounded-xl border bg-muted/30 p-4"><div className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" /><div><p className="text-sm font-medium">Secure server-side secrets</p><p className="mt-1 text-sm text-muted-foreground">Keep <code>RESEND_API_KEY</code> and <code>APP_SITE_URL</code> in Supabase Edge Function secrets. The sender address and display name are saved in Email sending settings. The API key is never sent to or stored by the browser.</p><a className="mt-2 inline-flex items-center gap-1 text-sm text-primary underline" href="https://supabase.com/dashboard/project/kpxqjpzilsfsyeusubyb/functions/secrets" target="_blank" rel="noreferrer">Open project Edge Function secrets <ExternalLink className="h-3 w-3" /></a></div></div></section>
       </>}
+
+      {(!section || section === "sender" || section === "templates") && (
+        <UnsavedChangesBar dirty={dirty} saving={saving} error={saveError} onSave={saveSettings} onDiscard={discard} />
+      )}
 
       <Dialog open={Boolean(keyDialog)} onOpenChange={(open) => !open && setKeyDialog("")}><DialogContent><DialogHeader><DialogTitle>{secretDialogTitle}</DialogTitle><DialogDescription>Edge Function secrets cannot be securely changed by a normal Supabase Edge Function at runtime. No key has been sent or saved by this page.</DialogDescription></DialogHeader><div className="space-y-3 text-sm"><p>{keyDialog === "remove" ? "To remove the current Resend key, confirm below to reveal the Supabase CLI command. This page cannot remove it directly." : "Use the Supabase Dashboard secret manager, or run the command below in a trusted terminal. Replacing a key overwrites the existing secret; rotation should also revoke the old key in Resend."}</p>{keyDialog === "remove" && !keyRemovalConfirmed ? <Button variant="destructive" onClick={() => setKeyRemovalConfirmed(true)} className="gap-2"><Trash2 className="h-4 w-4" />Confirm removal instructions</Button> : <div className="flex items-start gap-2 rounded-md border bg-muted p-3"><code className="min-w-0 flex-1 break-all">{keyDialog === "remove" ? secretUnsetCommand : secretSetCommand}</code><Button variant="ghost" size="icon" onClick={() => copyText(keyDialog === "remove" ? secretUnsetCommand : secretSetCommand)} aria-label="Copy secret command"><Copy className="h-4 w-4" /></Button></div>}<p className="text-xs text-muted-foreground">Replace the placeholder only in your trusted terminal. Do not paste keys into this UI, source code, logs, chat, or frontend environment variables. Then return here and select Verify configuration.</p></div><DialogFooter><Button variant="outline" onClick={() => setKeyDialog("")}>Close</Button></DialogFooter></DialogContent></Dialog>
 
