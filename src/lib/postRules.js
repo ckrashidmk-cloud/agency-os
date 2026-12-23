@@ -1,7 +1,8 @@
 // Rules for social posts shared by the calendar, board, My Day and Dashboard.
 // The approval rules mirror the database triggers in
 // supabase/migrations/20261225000000_content_post_rules.sql and
-// supabase/migrations/20261226000000_lock_approved_posts.sql; keep them in step.
+// supabase/migrations/20261226000000_lock_approved_posts.sql and
+// supabase/migrations/20261227000000_approval_log_task_media_rules.sql; keep them in step.
 
 export const POST_STAGES = [
   "planned", "writing", "design", "internal_review", "client_approval",
@@ -23,6 +24,7 @@ export const LOCKED_STAGES = ["approved", "scheduled"];
 export const LOCKED_FIELDS = [
   "title", "caption", "hashtags", "hashtag_groups", "platform",
   "also_publish_on", "content_format", "cover_image_url",
+  "publish_date", "publish_time", "creative_brief", "design_instructions", "client_feedback",
 ];
 /** From revisions, staff may only go back to these stages. */
 export const REVISION_EXITS = ["writing", "design"];
@@ -64,6 +66,26 @@ export function isContentLocked(post) {
 /** Approved, scheduled or published: only admins may change its media. */
 export function isMediaLocked(post) {
   return isContentLocked(post) || isPublished(post);
+}
+
+/**
+ * Can this user delete media from this post? Admins always; staff only from a post
+ * they are assigned to that is not approved, scheduled or published.
+ */
+export function canDeleteMedia(post, { isAdmin, userId }) {
+  if (isAdmin) return true;
+  if (!post?.id || isMediaLocked(post)) return false;
+  return [post.assigned_copywriter, post.assigned_designer, post.account_manager, post.assigned_to]
+    .some((id) => id && id === userId);
+}
+
+/** Approval-history entries staff may add: pending only, with no decision fields. */
+export function approvalLogError(entry, { isAdmin }) {
+  if (isAdmin) return "";
+  if ((entry?.status || "pending") !== "pending" || entry?.approved_by || entry?.action) {
+    return "Only an administrator can record an approval decision.";
+  }
+  return "";
 }
 
 /** The message staff see on an approved or scheduled post. */

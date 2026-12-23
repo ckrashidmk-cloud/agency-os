@@ -108,12 +108,18 @@ function entityApi(entity) {
     },
     delete: async (id) => {
       const client = requireSupabase();
-      const { error } = await client
+      // Ask for the deleted rows: a delete that row-level security refuses removes
+      // nothing without returning an error, and must not look like a success.
+      const { data, error } = await client
         .from("agency_records")
         .delete()
         .eq("entity", entity)
-        .eq("record_id", id);
+        .eq("record_id", id)
+        .select("record_id");
       if (error) throw error;
+      if (!data?.length) {
+        throw new Error("Nothing was deleted. You may not have permission, or it was already removed.");
+      }
       return {};
     },
     /** @param {{ query?: Record<string, unknown>, groupBy?: string, count?: boolean, sum?: string }} options */

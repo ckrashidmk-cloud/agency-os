@@ -9,6 +9,7 @@ import { CONTENT_FORMATS, PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { Copy, Trash2, Upload } from "lucide-react";
 import {
+  canDeleteMedia,
   canReopen,
   isContentLocked,
   isMediaLocked,
@@ -40,6 +41,7 @@ export default function PostDialog({
   workflowStages = DEFAULT_POST_STAGES,
   presetDate,
   isAdmin = false,
+  currentUserId,
   defaultTimezone,
   initialValues,
   onSave,
@@ -413,8 +415,8 @@ export default function PostDialog({
                     {asset.asset_type === "video"
                       ? <video src={asset.file_url} controls className="h-28 w-full object-cover" />
                       : <img src={asset.file_url} alt={asset.file_name || "Post media"} className="h-28 w-full object-cover" />}
-                    {/* Deleting records is admin-only in the database. */}
-                    {isAdmin && <Button type="button" size="icon" variant="destructive" className="absolute right-1 top-1 h-7 w-7" aria-label={`Remove ${asset.file_name || "media"}`} onClick={() => setRemovedAssetIds((current) => [...current, asset.id])}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                    {/* Same rule as the database: admins, or staff on their own unlocked post. */}
+                    {canDeleteMedia(post, { isAdmin, userId: currentUserId }) && <Button type="button" size="icon" variant="destructive" className="absolute right-1 top-1 h-7 w-7" aria-label={`Remove ${asset.file_name || "media"}`} onClick={() => setRemovedAssetIds((current) => [...current, asset.id])}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 ))}
                 {files.map((file, index) => (

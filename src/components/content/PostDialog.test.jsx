@@ -11,8 +11,8 @@ const base = {
 };
 const assets = [{ id: "m1", post_id: "p1", file_url: "https://x/a.jpg", asset_type: "image", file_name: "a.jpg" }];
 
-function renderDialog(post, { isAdmin = false, onSave = vi.fn().mockResolvedValue() } = {}) {
-  render(<PostDialog open onOpenChange={() => {}} post={post} clients={clients} assets={assets} isAdmin={isAdmin} onSave={onSave} />);
+function renderDialog(post, { isAdmin = false, userId = "me", onSave = vi.fn().mockResolvedValue() } = {}) {
+  render(<PostDialog open onOpenChange={() => {}} post={post} clients={clients} assets={assets} isAdmin={isAdmin} currentUserId={userId} onSave={onSave} />);
   return onSave;
 }
 
@@ -82,5 +82,17 @@ describe("PostDialog for staff in revisions and writing", () => {
     expect(screen.getByDisplayValue("Festive reel")).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Submit for Internal Review" })).toBeEnabled();
     expect(screen.getByRole("combobox", { name: /client/i })).toBeDisabled();
+  });
+});
+
+describe("PostDialog media removal for staff", () => {
+  it("offers Remove on media of their own post in production", () => {
+    renderDialog({ ...base, workflow_stage: "design", status: "draft", assigned_designer: "me" });
+    expect(screen.getByRole("button", { name: "Remove a.jpg" })).toBeInTheDocument();
+  });
+
+  it("hides Remove on someone else's post", () => {
+    renderDialog({ ...base, workflow_stage: "design", status: "draft", assigned_designer: "someone-else" });
+    expect(screen.queryByRole("button", { name: "Remove a.jpg" })).toBeNull();
   });
 });

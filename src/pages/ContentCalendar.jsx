@@ -32,6 +32,7 @@ import { useSearchParams } from "react-router-dom";
 import BoardView from "@/components/content/BoardView";
 import LateBadge from "@/components/content/LateBadge";
 import {
+  approvalLogError,
   filterByAssignment,
   isContentLocked,
   isMediaLocked,
@@ -447,6 +448,13 @@ export default function ContentCalendar() {
     openEditPost(post);
   };
 
+  // Approval history is permanent; staff may add only "pending" entries (same as the database).
+  const recordApproval = async (entry) => {
+    const ruleError = approvalLogError(entry, { isAdmin });
+    if (ruleError) throw new Error(ruleError);
+    await db.entities.ApprovalLog.create(entry);
+  };
+
   const handlePostSave = async (postData, filesToUpload = [], removedAssetIds = [], { action = "save" } = {}) => {
     if (["approved", "rejected", "published"].includes(action) && !isAdmin) {
       throw new Error("Only an administrator can approve, reject, or publish a post.");
@@ -493,7 +501,7 @@ export default function ContentCalendar() {
       uploadedMediaRef.current.add(uploadKey);
     }
     if (["client_approval", "approved", "revisions", "rejected", "reopen"].includes(action)) {
-      await db.entities.ApprovalLog.create({
+      await recordApproval({
         post_id: postId,
         client_id: postData.client_id,
         status: action === "approved" ? "approved" : action === "rejected" ? "rejected" : ["revisions", "reopen"].includes(action) ? "needs_edit" : "pending",
@@ -525,7 +533,7 @@ export default function ContentCalendar() {
       if (APPROVAL_LOG_STATUS[stage]) {
         // An admin moving an approved or scheduled post to revisions is a reopen.
         const reopened = stage === "revisions" && isContentLocked(post);
-        await db.entities.ApprovalLog.create({
+        await recordApproval({
           post_id: post.id,
           client_id: post.client_id,
           status: APPROVAL_LOG_STATUS[stage],
@@ -577,6 +585,12 @@ export default function ContentCalendar() {
     }
     if (post.status === "published" || post.workflow_stage === "published") {
       toast({ title: "Published post cannot be rescheduled", description: "Published content cannot be moved to another date.", variant: "destructive" });
+      return;
+    }
+    // Same rules as saving: staff cannot move an approved or scheduled post.
+    const moveError = postChangeError({ current: post, next: { ...post, publish_date: newDate }, isAdmin });
+    if (moveError) {
+      toast({ title: "Cannot move this post", description: moveError, variant: "destructive" });
       return;
     }
     if (!window.confirm(`Reschedule “${post.title || "Untitled post"}” to ${formatDate(newDate)}?`)) return;
@@ -872,6 +886,7 @@ export default function ContentCalendar() {
             }
           }}
           post={editingPost}
+          currentUserId={user?.id}
           initialValues={duplicateSource}
           defaultTimezone={workspaceTimezone}
           onDuplicate={openDuplicatePost}

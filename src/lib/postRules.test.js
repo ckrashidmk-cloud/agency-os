@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  approvalLogError,
+  canDeleteMedia,
   canReopen,
   contentDashboardCounts,
   isMediaLocked,
@@ -168,6 +170,8 @@ describe("approved and scheduled posts are locked for staff", () => {
   const changed = {
     title: "New", caption: "new", hashtags: "#b", hashtag_groups: "#b", platform: "facebook",
     also_publish_on: ["linkedin"], content_format: "carousel", cover_image_url: "https://x/b.jpg",
+    publish_date: "2027-02-01", publish_time: "11:00", creative_brief: "New brief",
+    design_instructions: "New design", client_feedback: "New feedback",
   };
 
   it("covers exactly the fields in the request", () => {
@@ -260,5 +264,61 @@ describe("media lock", () => {
     expect(isMediaLocked({ status: "published" })).toBe(true);
     expect(isMediaLocked({ workflow_stage: "client_approval" })).toBe(false);
     expect(isMediaLocked({ workflow_stage: "revisions" })).toBe(false);
+  });
+});
+
+describe("moving a post to another date", () => {
+  const move = (post, isAdmin) => postChangeError({ current: post, next: { ...post, publish_date: "2027-03-01" }, isAdmin });
+
+  it("blocks staff dragging an approved or scheduled post, with the reopen message", () => {
+    expect(move({ workflow_stage: "approved", publish_date: "2027-02-01" }, false)).toBe("This post is approved. Ask an admin to reopen it.");
+    expect(move({ workflow_stage: "scheduled", publish_date: "2027-02-01" }, false)).toBe("This post is scheduled. Ask an admin to reopen it.");
+  });
+
+  it("lets staff move a post in production, and admins move anything", () => {
+    expect(move({ workflow_stage: "writing", publish_date: "2027-02-01" }, false)).toBe("");
+    expect(move({ workflow_stage: "approved", publish_date: "2027-02-01" }, true)).toBe("");
+  });
+});
+
+describe("deleting media", () => {
+  const mine = { id: "p1", workflow_stage: "design", assigned_designer: "me" };
+
+  it("lets staff delete media from their own post in production", () => {
+    expect(canDeleteMedia(mine, { isAdmin: false, userId: "me" })).toBe(true);
+    expect(canDeleteMedia({ ...mine, assigned_designer: "", account_manager: "me" }, { isAdmin: false, userId: "me" })).toBe(true);
+  });
+
+  it("stops staff on someone else's post", () => {
+    expect(canDeleteMedia(mine, { isAdmin: false, userId: "you" })).toBe(false);
+  });
+
+  it("stops staff on approved, scheduled and published posts", () => {
+    for (const workflow_stage of ["approved", "scheduled", "published"]) {
+      expect(canDeleteMedia({ ...mine, workflow_stage }, { isAdmin: false, userId: "me" })).toBe(false);
+    }
+  });
+
+  it("does not apply before the post is saved, and always allows admins", () => {
+    expect(canDeleteMedia(null, { isAdmin: false, userId: "me" })).toBe(false);
+    expect(canDeleteMedia({ ...mine, workflow_stage: "published" }, { isAdmin: true })).toBe(true);
+  });
+});
+
+describe("approval history entries", () => {
+  it("lets staff add a pending entry", () => {
+    expect(approvalLogError({ post_id: "p1", status: "pending", client_feedback: "" }, { isAdmin: false })).toBe("");
+  });
+
+  it("stops staff recording decisions or writing in someone's name", () => {
+    for (const status of ["approved", "rejected", "needs_edit"]) {
+      expect(approvalLogError({ status }, { isAdmin: false })).toMatch(/administrator/);
+    }
+    expect(approvalLogError({ status: "pending", approved_by: "admin" }, { isAdmin: false })).toMatch(/administrator/);
+    expect(approvalLogError({ status: "needs_edit", action: "reopened" }, { isAdmin: false })).toMatch(/administrator/);
+  });
+
+  it("lets admins record decisions", () => {
+    expect(approvalLogError({ status: "approved", approved_by: "admin" }, { isAdmin: true })).toBe("");
   });
 });
