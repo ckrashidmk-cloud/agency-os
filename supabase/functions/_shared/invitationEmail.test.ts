@@ -4,7 +4,7 @@ import { escapeHtml, invitationEmailHtml, textToHtml, withoutLink } from "./invi
 const LINK = "https://kpx.supabase.co/auth/v1/verify?token=abc&type=invite&redirect_to=https://app.pumpk.media/portal/invite/accept";
 
 describe("invitationEmailHtml", () => {
-  it("has a real Accept invitation button and the full link below it", () => {
+  it("has a real Accept invitation button and a short fallback link to the same address", () => {
     const html = invitationEmailHtml({ intro: "Hello Priya,", url: LINK, outro: "This invitation expires in 72 hours." });
     const escaped = LINK.replace(/&/g, "&amp;");
     const links = [...html.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
@@ -12,10 +12,19 @@ describe("invitationEmailHtml", () => {
     expect(links[0][1]).toBe(escaped);
     expect(links[0][2]).toBe("Accept invitation");
     expect(links[1][1]).toBe(escaped);
-    expect(links[1][2]).toBe(escaped);
-    expect(html.indexOf("Accept invitation")).toBeLessThan(html.indexOf("If the button does not work"));
+    expect(links[1][2]).toBe("Open your invitation here");
+    expect(html).toContain("Button not working? <a ");
+    expect(html.indexOf("Accept invitation")).toBeLessThan(html.indexOf("Button not working?"));
     expect(html).toContain("Hello Priya,");
     expect(html).toContain("This invitation expires in 72 hours.");
+  });
+
+  it("never prints the full URL as visible text", () => {
+    const html = invitationEmailHtml({ intro: "Hello", url: LINK });
+    const withoutHrefs = html.replace(/href="[^"]*"/g, "");
+    expect(withoutHrefs).not.toContain("kpx.supabase.co");
+    expect(withoutHrefs).not.toContain("token=");
+    expect(withoutHrefs).not.toContain("https://");
   });
 
   it("escapes every value, including names and the link", () => {

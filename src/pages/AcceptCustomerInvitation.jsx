@@ -38,7 +38,12 @@ export default function AcceptCustomerInvitation() {
     }
     setLoading(true);
     try {
-      await authService.updatePassword(password);
+      try {
+        await authService.updatePassword(password);
+      } catch (passwordError) {
+        // Already set to this password (for example, a second attempt): carry on and accept.
+        if (passwordError?.code !== "same_password") throw passwordError;
+      }
       await customerPortalService.acceptInvitation();
       window.location.assign("/portal/jobs");
     } catch (acceptError) {

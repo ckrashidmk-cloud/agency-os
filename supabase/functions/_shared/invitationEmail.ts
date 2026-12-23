@@ -1,6 +1,7 @@
-// HTML for invitation emails: the message, an "Accept invitation" button, and the full
-// link below it as a clickable fallback. Every value is escaped. The plain-text version
-// of each email is built separately by the caller and is not changed here.
+// HTML for invitation emails: the message, an "Accept invitation" button, and a short
+// "Open your invitation here" fallback link to the same address. The full URL is never
+// printed in the HTML; the plain-text version (built by the caller) keeps it.
+// Every value is escaped.
 
 export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -70,8 +71,8 @@ export function invitationEmailHtml({
     `<td style="border-radius:6px;background:#111827">`,
     `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px">${escapeHtml(buttonLabel)}</a>`,
     `</td></tr></table>`,
-    `<p style="margin:0 0 16px;font-size:13px;color:#4b5563">If the button does not work, copy this link into your browser:<br>`,
-    `<a href="${href}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;word-break:break-all">${href}</a></p>`,
+    `<p style="margin:0 0 16px;font-size:13px;color:#4b5563">Button not working? `,
+    `<a href="${href}" target="_blank" rel="noopener noreferrer" style="color:#2563eb">Open your invitation here</a></p>`,
     textToHtml(outro),
     `</div>`,
   ].join("");

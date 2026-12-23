@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordEmailActivity } from "../_shared/emailActivity.ts";
 import { isAllowedApplicationOrigin, isLocalhostUrl, isValidApplicationUrl } from "../_shared/emailUrl.ts";
 import { invitationEmailHtml } from "../_shared/invitationEmail.ts";
+import { ACTIVE_ACCOUNT_REQUIRED, customerInvitationAccessError } from "../_shared/customerInvitationAccess.ts";
 
 type RequestBody = {
   action?: "send" | "resend" | "list" | "accept" | "revoke";
@@ -93,8 +94,8 @@ Deno.serve(async (request) => {
     .eq("id", callerData.user.id)
     .maybeSingle();
   if (profileError) return response({ error: "Could not verify customer-invitation permissions." }, 500, origin);
-  if (!profile || profile.status !== "active") return response({ error: "An active workspace account is required." }, 403, origin);
 
+  // Read the action first: a newly invited customer accepting is still a pending "user".
   let body: RequestBody;
   try {
     body = await request.json();
@@ -102,6 +103,8 @@ Deno.serve(async (request) => {
     return response({ error: "Invalid request body." }, 400, origin);
   }
   const action = body.action || "send";
+  const accessError = customerInvitationAccessError(action, profile);
+  if (accessError || !profile) return response({ error: accessError || ACTIVE_ACCOUNT_REQUIRED }, 403, origin);
   const actorId = callerData.user.id;
 
   async function canManageClient(clientId: string) {
