@@ -45,7 +45,7 @@ export default function ColorPicker({ label, value, onChange }) {
           <button
             id={`color-picker-${(label ?? "").replace(/\s+/g, "-").toLowerCase()}`}
             type="button"
-            className="flex h-10 w-full items-center gap-3 rounded-lg border border-input bg-background px-3 text-sm
+            className="flex h-10 max-md:h-11 w-full items-center gap-3 rounded-lg border border-input bg-background px-3 text-sm
               shadow-sm transition-colors hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Pick color for ${label ?? "colour"}`}
           >
@@ -67,7 +67,7 @@ export default function ColorPicker({ label, value, onChange }) {
               type="color"
               value={isValid(localHex) ? localHex : "#000000"}
               onChange={(e) => commit(e.target.value)}
-              className="h-10 w-10 cursor-pointer rounded-md border-0 bg-transparent p-0"
+              className="h-10 w-10 shrink-0 max-md:h-11 max-md:w-11 cursor-pointer rounded-md border-0 bg-transparent p-0"
               aria-label="Colour wheel"
             />
             <Input
@@ -83,14 +83,14 @@ export default function ColorPicker({ label, value, onChange }) {
           {/* Preset swatches */}
           <div>
             <p className="mb-2 text-xs text-muted-foreground">Presets</p>
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-7 gap-1.5 max-md:grid-cols-4 max-md:gap-2">
               {presets.map((p) => (
                 <button
                   key={p}
                   type="button"
                   title={p}
                   onClick={() => commit(p)}
-                  className={`h-7 w-7 rounded-md border transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
+                  className={`h-7 w-7 max-md:h-11 max-md:w-11 rounded-md border transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
                     ${localHex.toLowerCase() === p.toLowerCase() ? "ring-2 ring-primary ring-offset-1" : "border-border/60"}`}
                   style={{ backgroundColor: p }}
                   aria-label={`Select colour ${p}`}

@@ -176,3 +176,27 @@ describe("Branding theme", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Saved only in this browser");
   });
 });
+
+describe("Branding on phones", () => {
+  beforeEach(() => {
+    mocks.load.mockReset();
+    mocks.load.mockResolvedValue({ ...STORED });
+    localStorage.setItem("__agency_os_custom_presets__", JSON.stringify([{ id: "custom_1", label: "My brand", primary: "#e8590c", secondary: "#111111", accent: "#2a2a2a", text: "#f5f5f5", sidebar_text: "#e5e5e5", mode: "dark" }]));
+  });
+
+  it("custom preset delete buttons are reachable by touch and keyboard, with a 44px tap area", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+    const remove = screen.getByRole("button", { name: "Delete preset My brand" });
+    expect(remove).toHaveClass("max-md:flex", "focus-visible:flex", "max-md:after:-inset-3");
+  });
+
+  it("theme mode buttons are 44px tall on phones", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+    expect(screen.getByRole("button", { name: /Dark Mode/ })).toHaveClass("max-md:min-h-11");
+    expect(screen.getByRole("button", { name: /Light Mode/ })).toHaveClass("max-md:min-h-11");
+  });
+});

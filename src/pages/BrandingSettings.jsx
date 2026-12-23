@@ -440,7 +440,7 @@ export default function BrandingSettings() {
               <button
                 type="button"
                 onClick={() => set("theme_mode", "dark")}
-                className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-all ${
+                className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 max-md:min-h-11 text-sm font-medium transition-all ${
                   form.theme_mode === "dark"
                     ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                     : "border-border bg-background hover:bg-accent"
@@ -451,7 +451,7 @@ export default function BrandingSettings() {
               <button
                 type="button"
                 onClick={() => set("theme_mode", "light")}
-                className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-all ${
+                className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 max-md:min-h-11 text-sm font-medium transition-all ${
                   form.theme_mode === "light"
                     ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                     : "border-border bg-background hover:bg-accent"
@@ -490,9 +490,12 @@ export default function BrandingSettings() {
                     </button>
                     {isCustom && (
                       <button
+                        type="button"
                         onClick={() => deleteCustomPreset(preset.id)}
-                        className="absolute -top-1.5 -right-1.5 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow"
+                        // Shown on hover or keyboard focus, and always on phones, with a 44px tap area there.
+                        className="absolute -top-1.5 -right-1.5 hidden group-hover:flex focus-visible:flex max-md:flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow max-md:after:absolute max-md:after:-inset-3 max-md:after:content-['']"
                         title="Delete preset"
+                        aria-label={`Delete preset ${preset.label}`}
                       >
                         <Trash2 className="h-2.5 w-2.5" />
                       </button>
@@ -532,9 +535,12 @@ export default function BrandingSettings() {
                     </button>
                     {isCustom && (
                       <button
+                        type="button"
                         onClick={() => deleteCustomPreset(preset.id)}
-                        className="absolute -top-1.5 -right-1.5 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow"
+                        // Shown on hover or keyboard focus, and always on phones, with a 44px tap area there.
+                        className="absolute -top-1.5 -right-1.5 hidden group-hover:flex focus-visible:flex max-md:flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow max-md:after:absolute max-md:after:-inset-3 max-md:after:content-['']"
                         title="Delete preset"
+                        aria-label={`Delete preset ${preset.label}`}
                       >
                         <Trash2 className="h-2.5 w-2.5" />
                       </button>

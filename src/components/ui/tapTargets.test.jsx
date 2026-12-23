@@ -4,6 +4,9 @@ import { render, screen } from "@testing-library/react";
 import { Button } from "./button";
 import { Input } from "./input";
 import { Checkbox } from "./checkbox";
+import { Switch } from "./switch";
+import userEvent from "@testing-library/user-event";
+import ColorPicker from "@/components/branding/ColorPicker";
 import { Select, SelectTrigger, SelectValue } from "./select";
 import SummaryRow from "@/components/SummaryRow";
 
@@ -34,5 +37,22 @@ describe("SummaryRow", () => {
     const row = screen.getByRole("region", { name: "Totals" });
     expect(row).toHaveClass("flex", "overflow-x-auto", "sm:grid", "sm:grid-cols-4");
     expect(row).toHaveAttribute("tabindex", "0");
+  });
+});
+
+describe("settings and branding tap targets (44px on phones)", () => {
+  it("switches keep their look but get a 44px tap area", () => {
+    render(<Switch aria-label="Toggle" />);
+    expect(screen.getByRole("switch", { name: "Toggle" })).toHaveClass("h-6", "relative", "max-md:after:-inset-[10px]");
+  });
+
+  it("the colour picker's button, wheel and swatches are 44px on phones", async () => {
+    const user = userEvent.setup();
+    render(<ColorPicker label="Primary Color" value="#2fd16b" onChange={() => {}} />);
+    const trigger = screen.getByRole("button", { name: "Pick color for Primary Color" });
+    expect(trigger).toHaveClass("max-md:h-11");
+    await user.click(trigger);
+    expect(await screen.findByLabelText("Colour wheel")).toHaveClass("max-md:h-11", "max-md:w-11", "shrink-0");
+    expect(screen.getByRole("button", { name: "Select colour #ef4444" })).toHaveClass("max-md:h-11", "max-md:w-11");
   });
 });
