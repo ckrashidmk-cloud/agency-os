@@ -145,6 +145,16 @@ export const staffInvitationService = {
     return data;
   },
 
+  /** Admin-only: activate a verified account whose membership is still pending. */
+  async activate(userId) {
+    const client = requireSupabase();
+    const { data, error } = await client.functions.invoke("manage-staff-invitation", {
+      body: { action: "activate", user_id: userId },
+    });
+    if (error) throw new Error(await functionErrorMessage(error, "Could not activate the staff account."));
+    return data;
+  },
+
   async setStatus(userId, status) {
     const client = requireSupabase();
     const { data, error } = await client.functions.invoke("manage-staff-invitation", {

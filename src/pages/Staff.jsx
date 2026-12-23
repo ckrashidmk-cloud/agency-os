@@ -17,6 +17,10 @@ import StaffProfileDialog from "@/components/staff/StaffProfileDialog";
 import StaffProfileForm from "@/components/staff/StaffProfileForm";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 import { authService } from "@/lib/authService";
+import { describeInvitation, getStaffStatus as getStatus, normalizeEmail, profileOf, staffStatusLabel } from "@/lib/staffStatus";
+
+// "Pending" filters and counts include verified people still awaiting activation.
+const matchesStatus = (status, wanted) => status === wanted || (wanted === "pending" && status === "needs_activation");
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
 
@@ -46,17 +50,6 @@ const DEFAULT_REMOTE_SETTINGS = {
   default_working_hours_end: "17:00",
 };
 
-function profileOf(user) {
-  return { ...user, ...(user?.data || {}) };
-}
-
-function getStatus(user) {
-  const profile = profileOf(user);
-  if (profile.invitation_status === "pending" || profile.status === "pending" || profile.status === "invited") return "pending";
-  if (profile.status === "inactive") return "inactive";
-  return profile.employment_status || profile.status || "active";
-}
-
 function parseJson(value, fallback) {
   try {
     const parsed = JSON.parse(value || "");
@@ -71,18 +64,6 @@ function escapeCsv(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-function invitationStatusLabel(status) {
-  return ({
-    pending: "Pending invitation",
-    sent: "Invitation sent",
-    accepted: "Active",
-    expired: "Expired",
-    failed: "Invitation failed",
-    revoked: "Revoked",
-  })[status] || status;
-}
-
-const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
 
 function StatButton({ label, value, icon: Icon, tone, active, onClick }) {
   return (
@@ -212,27 +193,24 @@ export default function Staff() {
   const departmentNames = staffSettings.department_names || DEFAULT_DEPARTMENTS;
   const remoteById = useMemo(() => Object.fromEntries(remoteProfiles.map((profile) => [profile.staff_id, profile])), [remoteProfiles]);
   const availabilityById = useMemo(() => Object.fromEntries(availability.map((record) => [record.staff_id, record])), [availability]);
-  // Invitations whose email already belongs to a verified account are shown as "Account active".
-  const verifiedAccountByEmail = useMemo(() => {
+  // Staff account behind each invitation email (verified accounts win over unverified duplicates).
+  const memberByEmail = useMemo(() => {
     const map = {};
     users.forEach((member) => {
       const email = normalizeEmail(profileOf(member).email || member.email);
-      if (email && member.email_confirmed_at) map[email] = member;
+      if (email && (!map[email] || member.email_confirmed_at)) map[email] = member;
     });
     return map;
   }, [users]);
-  const hasActiveAccount = useCallback(
-    (invitation) => invitation.status !== "revoked" && Boolean(verifiedAccountByEmail[normalizeEmail(invitation.email)]),
-    [verifiedAccountByEmail],
-  );
   const summary = useMemo(() => ({
     total: users.length,
     active: users.filter((member) => getStatus(member) === "active").length,
     inactive: users.filter((member) => getStatus(member) === "inactive").length,
     leave: users.filter((member) => getStatus(member) === "on_leave").length,
-    pending: invitations.filter((invite) => ["pending", "sent"].includes(invite.status) && !hasActiveAccount(invite)).length
-      + users.filter((member) => getStatus(member) === "pending" && !invitations.some((invite) => invite.email?.toLowerCase() === member.email?.toLowerCase())).length,
-  }), [users, invitations, hasActiveAccount]);
+    // People, not rows: open invitations with no account yet, plus accounts still pending or awaiting activation.
+    pending: invitations.filter((invite) => ["pending", "sent"].includes(invite.status) && !memberByEmail[normalizeEmail(invite.email)]).length
+      + users.filter((member) => matchesStatus(getStatus(member), "pending")).length,
+  }), [users, invitations, memberByEmail]);
 
   const visibleStaff = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -246,7 +224,7 @@ export default function Staff() {
       if (query && !searchable.includes(query)) return false;
       if (filters.department !== ALL && profile.department !== filters.department) return false;
       if (filters.role !== ALL && (profile.designation || profile.job_role || profile.role) !== filters.role) return false;
-      if (filters.status !== ALL && status !== filters.status) return false;
+      if (filters.status !== ALL && !matchesStatus(status, filters.status)) return false;
       if (filters.employment !== ALL && (profile.employment_type || "staff") !== filters.employment) return false;
       if (staffCategory === "office" && remote.work_arrangement !== "office") return false;
       if (staffCategory === "remote" && !["remote", "hybrid"].includes(remote.work_arrangement)) return false;
@@ -254,7 +232,7 @@ export default function Staff() {
       if (filters.availability !== ALL && staffAvailability.availability !== filters.availability) return false;
       if (filters.timezone !== ALL && remote.timezone !== filters.timezone) return false;
       if (filters.manager !== ALL && (filters.manager === "__none__" ? Boolean(profile.reporting_manager_id) : profile.reporting_manager_id !== filters.manager)) return false;
-      if (dashboardStatus !== ALL && status !== dashboardStatus) return false;
+      if (dashboardStatus !== ALL && !matchesStatus(status, dashboardStatus)) return false;
       return true;
     });
     const getValue = (user) => {
@@ -344,6 +322,24 @@ export default function Staff() {
     } catch (error) {
       console.error("Password reset request failed:", error);
       toast({ title: "Could not send password reset", description: error.message || "Check Supabase email delivery configuration.", variant: "destructive" });
+    } finally {
+      setInvitationActionId("");
+    }
+  };
+
+  const activateAccount = async (member, actionId = member.id) => {
+    const profile = profileOf(member);
+    const email = profile.email || member.email;
+    if (!member?.id || invitationActionId) return;
+    if (!window.confirm(`Activate the account for ${email}?\n\nThey will be able to sign in straight away with the role and department from their invitation.`)) return;
+    setInvitationActionId(actionId);
+    try {
+      await staffInvitationService.activate(member.id);
+      await loadData();
+      toast({ title: "Account activated", description: `${email} can now sign in.` });
+    } catch (error) {
+      console.error("Staff activation failed:", error);
+      toast({ title: "Could not activate account", description: error.message || "Please try again.", variant: "destructive" });
     } finally {
       setInvitationActionId("");
     }
@@ -633,20 +629,19 @@ export default function Staff() {
               : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
                 <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><tr><th className="px-4 py-3 text-left">Email</th><th className="px-4 py-3 text-left">Role / Department</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Expires</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                 <tbody className="divide-y divide-border">{invitations.map((invitation) => {
-                  const isOpen = !["accepted", "revoked"].includes(invitation.status);
-                  const accountActive = hasActiveAccount(invitation);
-                  const badgeStatus = accountActive || invitation.status === "accepted" ? "active" : invitation.status;
+                  const member = memberByEmail[normalizeEmail(invitation.email)];
+                  const view = describeInvitation(invitation, member);
                   const isWorking = invitationActionId === invitation.id;
                   return <tr key={invitation.id}>
                     <td className="px-4 py-3 font-medium">{invitation.email}{invitation.failure_reason && <p className="mt-1 max-w-sm text-xs text-rose-700 dark:text-rose-300">{invitation.failure_reason}</p>}</td>
                     <td className="px-4 py-3 capitalize">{invitation.role === "admin" ? "Admin" : "Staff"}{invitation.department ? ` · ${invitation.department}` : ""}</td>
-                    <td className="px-4 py-3"><StatusBadge status={badgeStatus} label={accountActive ? "Account active" : invitationStatusLabel(invitation.status)} /></td>
+                    <td className="px-4 py-3"><StatusBadge status={view.badge} label={view.label} /></td>
                     <td className="px-4 py-3 text-muted-foreground">{invitation.expires_at ? formatDate(invitation.expires_at) : "—"}</td>
                     <td className="px-4 py-3 text-right"><span className="inline-flex flex-wrap justify-end gap-1">
-                      {accountActive
-                        ? <Button size="sm" variant="outline" onClick={() => sendPasswordReset(invitation)} disabled={isWorking} title={`Email a password reset link to ${invitation.email}`}>{isWorking ? "Sending…" : "Send password reset"}</Button>
-                        : isOpen && <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={isWorking}>{isWorking ? "Working…" : "Resend"}</Button>}
-                      {isOpen && !accountActive && <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={isWorking}>Revoke</Button>}
+                      {view.actions.includes("password_reset") && <Button size="sm" variant="outline" onClick={() => sendPasswordReset(invitation)} disabled={isWorking} title={`Email a password reset link to ${invitation.email}`}>{isWorking ? "Sending…" : "Send password reset"}</Button>}
+                      {view.actions.includes("activate") && <Button size="sm" onClick={() => activateAccount(member, invitation.id)} disabled={isWorking}>{isWorking ? "Activating…" : "Activate account"}</Button>}
+                      {view.actions.includes("resend") && <Button size="sm" variant="outline" onClick={() => resendInvitation(invitation)} disabled={isWorking}>{isWorking ? "Working…" : "Resend"}</Button>}
+                      {view.actions.includes("revoke") && <Button size="sm" variant="ghost" onClick={() => revokeInvitation(invitation)} disabled={isWorking}>Revoke</Button>}
                     </span></td>
                   </tr>;
                 })}</tbody>
@@ -670,7 +665,7 @@ export default function Staff() {
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Select value={filters.department} onValueChange={(value) => setFilter("department", value)}><SelectTrigger aria-label="Filter by department"><SelectValue placeholder="Department" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All departments</SelectItem>{departmentNames.map((department) => <SelectItem key={department} value={department}>{department}</SelectItem>)}</SelectContent></Select>
               <Select value={filters.role} onValueChange={(value) => setFilter("role", value)}><SelectTrigger aria-label="Filter by role"><SelectValue placeholder="Role" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All roles</SelectItem>{[...new Set(users.map((member) => { const profile = profileOf(member); return profile.designation || profile.job_role || profile.role; }).filter(Boolean))].map((role) => <SelectItem key={role} value={role}>{String(role).replaceAll("_", " ")}</SelectItem>)}</SelectContent></Select>
-              <Select value={filters.status} onValueChange={(value) => setFilter("status", value)}><SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="on_leave">On Leave</SelectItem><SelectItem value="pending">Pending Invitation</SelectItem></SelectContent></Select>
+              <Select value={filters.status} onValueChange={(value) => setFilter("status", value)}><SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="on_leave">On Leave</SelectItem><SelectItem value="pending">Pending (incl. needs activation)</SelectItem><SelectItem value="needs_activation">Needs activation</SelectItem></SelectContent></Select>
               <Select value={filters.employment} onValueChange={(value) => setFilter("employment", value)}><SelectTrigger aria-label="Filter by employment type"><SelectValue placeholder="Employment type" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All employment types</SelectItem><SelectItem value="staff">Staff</SelectItem><SelectItem value="freelancer">Freelancer</SelectItem></SelectContent></Select>
               <Select value={filters.arrangement} onValueChange={(value) => setFilter("arrangement", value)}><SelectTrigger aria-label="Filter by work arrangement"><SelectValue placeholder="Work arrangement" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All arrangements</SelectItem><SelectItem value="office">Office</SelectItem><SelectItem value="remote">Remote</SelectItem><SelectItem value="hybrid">Hybrid</SelectItem></SelectContent></Select>
               <Select value={filters.availability} onValueChange={(value) => setFilter("availability", value)}><SelectTrigger aria-label="Filter by availability"><SelectValue placeholder="Availability" /></SelectTrigger><SelectContent><SelectItem value={ALL}>All availability</SelectItem><SelectItem value="available">Available</SelectItem><SelectItem value="busy">Busy</SelectItem><SelectItem value="on_leave">On Leave</SelectItem><SelectItem value="unavailable">Unavailable</SelectItem></SelectContent></Select>
@@ -695,7 +690,7 @@ export default function Staff() {
                       <div className="flex items-start gap-3">
                         {profile.profile_photo_url ? <img src={profile.profile_photo_url} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">{(profile.full_name || profile.email || "U").slice(0, 1).toUpperCase()}</div>}
                         <div className="min-w-0 flex-1"><button className="truncate text-left font-semibold hover:text-emerald-800 focus-visible:underline" onClick={() => setSelectedUser(member)}>{profile.full_name || "Unnamed staff"}</button><p className="truncate text-xs text-muted-foreground">{profile.email || "No login email"}</p></div>
-                        <StatusBadge status={status} />
+                        <StatusBadge status={status} label={staffStatusLabel(status)} />
                       </div>
                       <div className="mt-4 space-y-1.5 text-sm">
                         <p className="truncate text-emerald-950 dark:text-emerald-100">{profile.designation || profile.job_role || (profile.role === "admin" ? "Administrator" : "General Staff")}</p>
@@ -709,6 +704,7 @@ export default function Staff() {
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => setSelectedUser(member)}>View profile</Button>
                         {!member.email_confirmed_at && <Button size="sm" variant="outline" onClick={() => resendVerification(member)} disabled={invitationActionId === member.id}>{invitationActionId === member.id ? "Sending…" : "Resend verification"}</Button>}
+                        {status === "needs_activation" && <Button size="sm" onClick={() => activateAccount(member)} disabled={invitationActionId === member.id}>{invitationActionId === member.id ? "Activating…" : "Activate account"}</Button>}
                         <Button size="sm" variant="ghost" aria-label={`Edit ${profile.full_name || profile.email}`} onClick={() => { setEditingUser(member); setProfileOpen(true); }}><Pencil className="h-4 w-4" /></Button>
                         <Button size="sm" variant="ghost" onClick={() => changeStatus(member, status === "inactive" ? "active" : "inactive")}>{status === "inactive" ? "Mark active" : "Mark inactive"}</Button>
                       </div>
@@ -749,7 +745,7 @@ export default function Staff() {
                               : <span className="inline-flex items-center gap-2 text-amber-700 dark:text-amber-300">Pending <Button size="sm" variant="outline" onClick={() => resendVerification(member)} disabled={invitationActionId === member.id}>{invitationActionId === member.id ? "Sending…" : "Resend"}</Button></span>}
                             <p className="mt-1 text-xs text-muted-foreground">Created: {member.auth_created_at ? formatDate(member.auth_created_at) : "—"} · Last sign-in: {member.last_sign_in_at ? formatDate(member.last_sign_in_at) : "—"}</p>
                           </td>
-                          <td className="px-3 py-3"><StatusBadge status={getStatus(member)} /></td>
+                          <td className="px-3 py-3"><StatusBadge status={getStatus(member)} label={staffStatusLabel(getStatus(member))} />{getStatus(member) === "needs_activation" && <Button size="sm" className="mt-1 block" onClick={() => activateAccount(member)} disabled={invitationActionId === member.id}>{invitationActionId === member.id ? "Activating…" : "Activate account"}</Button>}</td>
                           <td className="px-3 py-3"><div className="flex justify-end gap-1"><Button size="icon" variant="ghost" aria-label={`View ${profile.full_name || profile.email}`} onClick={() => setSelectedUser(member)}><Users className="h-4 w-4" /></Button><Button size="icon" variant="ghost" aria-label={`Edit ${profile.full_name || profile.email}`} onClick={() => { setEditingUser(member); setProfileOpen(true); }}><Pencil className="h-4 w-4" /></Button><Button size="sm" variant="ghost" onClick={() => changeStatus(member, getStatus(member) === "inactive" ? "active" : "inactive")}>{getStatus(member) === "inactive" ? "Mark active" : "Mark inactive"}</Button></div></td>
                         </tr>;
                       })}</tbody>

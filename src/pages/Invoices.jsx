@@ -42,7 +42,12 @@ export default function Invoices() {
   const openNew = () => { setEditing(null); setDialogOpen(true); };
   const openEdit = (inv) => { setEditing(inv); setDialogOpen(true); };
 
-  const saveInvoice = async (invoiceData) => {
+  const saveInvoice = async (formData) => {
+    // Record when an invoice became paid, so monthly revenue (Targets) can count it.
+    const becamePaid = formData.status === "paid" && editing?.status !== "paid";
+    const invoiceData = becamePaid && !formData.paid_date
+      ? { ...formData, paid_date: new Date().toISOString().slice(0, 10) }
+      : formData;
     if (editing?.id) {
       await db.entities.Invoice.update(editing.id, invoiceData);
     } else {

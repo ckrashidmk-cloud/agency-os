@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordEmailActivity } from "../_shared/emailActivity.ts";
 import { isAllowedApplicationOrigin, isLocalhostUrl, isValidApplicationUrl } from "../_shared/emailUrl.ts";
+import { activateStaffAccount } from "../_shared/staffActivation.ts";
 
 type InvitationEmailConfiguration = {
   error: string | null;
@@ -322,7 +323,13 @@ Deno.serve(async (request) => {
     if (error) throw new Error(`Could not record the security audit event: ${error.message}`);
   };
 
+  // Declared before resend-verification, which reads it (it used to be declared later, so that action always failed).
+  let verifiedEmailConfiguration: InvitationEmailConfiguration | null = null;
+
   if (action === "list-members") {
+    const { data: profiles, error: profilesError } = await adminClient.from("agency_profiles").select("id,status");
+    if (profilesError) return response({ error: "Could not load staff membership status." }, 500, origin);
+    const membershipById = new Map((profiles || []).map((row: { id: string; status: string }) => [row.id, row.status]));
     const members = [];
     for (let page = 1; page <= 10; page += 1) {
       const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 100 });
@@ -332,10 +339,20 @@ Deno.serve(async (request) => {
         email_confirmed_at: user.email_confirmed_at || null,
         last_sign_in_at: user.last_sign_in_at || null,
         auth_created_at: user.created_at,
+        membership_status: membershipById.get(user.id) || null,
       })));
       if (data.users.length < 100) break;
     }
     return response({ members }, 200, origin);
+  }
+
+  if (action === "activate") {
+    try {
+      const result = await activateStaffAccount(adminClient, { targetUserId: body.user_id, actorId: callerData.user.id });
+      return response(result.body, result.status, origin);
+    } catch (error) {
+      return response({ error: error instanceof Error ? error.message : "Could not activate the account." }, 500, origin);
+    }
   }
 
   if (action === "resend-verification") {
@@ -395,7 +412,6 @@ Deno.serve(async (request) => {
     return response({ user_id: target.id, status: "verification_sent" }, 200, origin);
   }
 
-  let verifiedEmailConfiguration: InvitationEmailConfiguration | null = null;
   if (["send", "resend"].includes(action)) {
     const { data: featureSettings, error: featureError } = await adminClient
       .from("auth_security_settings")
@@ -432,6 +448,9 @@ Deno.serve(async (request) => {
     if (!target) return response({ error: "Staff account not found." }, 404, origin);
     if (action === "set-status") {
       if (!["active", "inactive"].includes(body.status || "")) return response({ error: "Choose active or inactive status." }, 400, origin);
+      if (body.status === "active" && target.status === "pending") {
+        return response({ error: "This account has never been activated. Use Activate account instead." }, 409, origin);
+      }
       const { error: statusError } = await adminClient
         .from("agency_profiles")
         .update({ status: body.status, updated_at: new Date().toISOString() })
