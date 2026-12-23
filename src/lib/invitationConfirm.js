@@ -11,17 +11,14 @@ export const NO_AUTOFILL = {
   "data-form-type": "other",
 };
 
-/** "Send an invitation to [email] for [client]?" followed by the name and any details. */
-export function invitationConfirmMessage({ email, name, client, details = [] }) {
-  return [
-    `Send an invitation to ${String(email || "").trim()} for ${client || "this client"}?`,
-    "",
-    `Name: ${String(name || "").trim() || "Not given"}`,
-    ...details.filter(Boolean),
-  ].join("\n");
-}
+import { confirmAction } from "@/components/ConfirmDialog";
 
-/** Ask before sending. Returns true only when the person confirms. */
-export function confirmInvitation(options) {
-  return window.confirm(invitationConfirmMessage(options));
+/** Ask before sending, in the shared confirmation dialog. Resolves true only when the person confirms. */
+export function confirmInvitation({ email, name, client, details = [] }) {
+  return confirmAction({
+    title: `Send an invitation to ${String(email || "").trim()}?`,
+    description: `For ${client || "this client"}.`,
+    details: [`Name: ${String(name || "").trim() || "Not given"}`, ...details.filter(Boolean)],
+    confirmLabel: "Send invitation",
+  });
 }

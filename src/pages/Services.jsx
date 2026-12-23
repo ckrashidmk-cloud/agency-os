@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useState, useEffect } from "react";
 
 
@@ -43,7 +44,13 @@ export default function Services() {
   const openEdit = (s) => { setEditing(s); setDialogOpen(true); };
 
   const handleDelete = async (id) => {
-    if (!confirm("Delete this service?")) return;
+    const service = services.find((item) => item.id === id);
+    if (!(await confirmAction({
+      title: `Delete the service “${service?.name || "this service"}”?`,
+      description: "It is removed from the service list. Proposals and invoices that already use it keep their text. This cannot be undone.",
+      confirmLabel: "Delete service",
+      destructive: true,
+    }))) return;
     try {
       await db.entities.Service.delete(id);
       load();

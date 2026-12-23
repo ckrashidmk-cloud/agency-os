@@ -55,7 +55,6 @@ describe("Staff page activation", () => {
 
   it("shows Needs activation (not Account active) and activates after confirming the email", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<Staff />, { wrapper: MemoryRouter });
 
     const invitesTable = await screen.findByRole("table");
@@ -65,17 +64,19 @@ describe("Staff page activation", () => {
     expect(within(row).queryByRole("button", { name: "Resend" })).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole("button", { name: "Activate account" }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("asha@example.com"));
+    const confirm = await screen.findByRole("alertdialog", { name: "Activate the account for asha@example.com?" });
+    expect(mocks.activate).not.toHaveBeenCalled();
+    await user.click(within(confirm).getByRole("button", { name: "Activate account" }));
     await waitFor(() => expect(mocks.activate).toHaveBeenCalledWith("u1"));
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Account activated" }));
   });
 
   it("does nothing when the confirmation is cancelled", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<Staff />, { wrapper: MemoryRouter });
     const row = (await screen.findByRole("table")).querySelector("tbody tr");
     await user.click(within(row).getByRole("button", { name: "Activate account" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(mocks.activate).not.toHaveBeenCalled();
   });
 

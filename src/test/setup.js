@@ -1,6 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
-import { cleanup } from "@testing-library/react";
+import React from "react";
+import { afterEach, beforeEach } from "vitest";
+import { cleanup, render } from "@testing-library/react";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
+
+// The app mounts one shared confirmation dialog; every test gets one too.
+beforeEach(() => {
+  render(React.createElement(ConfirmDialogHost));
+});
 
 afterEach(() => {
   cleanup();

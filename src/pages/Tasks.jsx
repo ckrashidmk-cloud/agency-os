@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAfter, isBefore, parseISO, startOfDay, addDays } from "date-fns";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -581,7 +582,12 @@ export default function Tasks() {
 
   const handleDelete = async (task) => {
     if (!isAdmin) return;
-    if (!window.confirm(`Delete “${task.title}”? This cannot be undone.`)) return;
+    if (!(await confirmAction({
+      title: `Delete the task “${task.title}”?`,
+      description: "The task, its checklist and comments are removed. This cannot be undone.",
+      confirmLabel: "Delete task",
+      destructive: true,
+    }))) return;
     try {
       await db.entities.Task.delete(task.id);
       setTasks((current) => current.filter((item) => item.id !== task.id));
@@ -865,7 +871,7 @@ export default function Tasks() {
                     <td className="px-3 py-3"><PriorityBadge priority={task.priority || "medium"} /></td>
                     <td className={cn("px-3 py-3", isOverdue && "font-medium text-rose-700 dark:text-rose-300")}>{task.deadline ? <span className="inline-flex items-center gap-1.5">{isOverdue && <AlertTriangle className="h-3.5 w-3.5" />}{formatDate(task.deadline)}{isOverdue && <span className="text-xs">Overdue</span>}</span> : "—"}</td>
                     <td className="px-3 py-3">{task.estimated_hours == null ? "—" : `${task.estimated_hours}h`}</td>
-                    {isAdmin && <td className="px-3 py-3"><div className="flex justify-end gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${task.title}`} onClick={() => openEdit(task)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete ${task.title}`} onClick={() => handleDelete(task)}><Trash2 className="h-4 w-4" /></Button></div></td>}
+                    {isAdmin && <td className="px-3 py-3"><div className="flex justify-end gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${task.title}`} onClick={() => openEdit(task)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete ${task.title}`} onClick={() => handleDelete(task)} className="text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/40"><Trash2 className="h-4 w-4" aria-hidden="true" /></Button></div></td>}
                   </tr>
                 );
               })}

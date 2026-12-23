@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { confirmAction } from "@/components/ConfirmDialog";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { userSettingsService } from "@/lib/userSettingsService";
@@ -201,7 +202,11 @@ export default function UserSettingsPanel() {
       toast({ title: "No change requested", description: "Enter a different email address.", variant: "destructive" });
       return;
     }
-    if (!window.confirm(`Send Supabase's email-change verification to ${next}? Your sign-in email will remain unchanged until verification completes.`)) return;
+    if (!(await confirmAction({
+      title: `Change your sign-in email to ${next}?`,
+      description: "A verification email is sent to the new address. Your sign-in email stays the same until you verify it.",
+      confirmLabel: "Send verification",
+    }))) return;
     setEmailSaving(true);
     try {
       const updated = await userSettingsService.updateEmail(next, emailPassword);
@@ -230,7 +235,11 @@ export default function UserSettingsPanel() {
       toast({ title: "Passwords do not match", description: "Confirm the new password exactly.", variant: "destructive" });
       return;
     }
-    if (!window.confirm("Update the password for this account?")) return;
+    if (!(await confirmAction({
+      title: "Update your password?",
+      description: "You will use the new password the next time you sign in.",
+      confirmLabel: "Update password",
+    }))) return;
     setPasswordSaving(true);
     try {
       await userSettingsService.updatePassword(passwords.next, passwords.current);
@@ -259,7 +268,11 @@ export default function UserSettingsPanel() {
 
   const signOutOthers = async () => {
     if (preview || otherSessionsLoading) return;
-    if (!window.confirm("Sign out all other sessions for this account? This device will stay signed in.")) return;
+    if (!(await confirmAction({
+      title: "Sign out your other sessions?",
+      description: "Every other device signed in to this account is signed out. This device stays signed in.",
+      confirmLabel: "Sign out others",
+    }))) return;
     setOtherSessionsLoading(true);
     try {
       await userSettingsService.signOutOtherSessions();
@@ -272,7 +285,11 @@ export default function UserSettingsPanel() {
   };
 
   const signOutCurrent = async () => {
-    if (preview || !window.confirm("Sign out of this account now?")) return;
+    if (preview || !(await confirmAction({
+      title: "Sign out now?",
+      description: "You will need to sign in again to use Agency OS on this device.",
+      confirmLabel: "Sign out",
+    }))) return;
     try {
       await logout();
       navigate("/login", { replace: true });

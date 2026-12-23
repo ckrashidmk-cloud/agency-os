@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { confirmAction } from "@/components/ConfirmDialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -274,7 +275,12 @@ export default function PostDialog({
   };
 
   const handleMarkPublished = async () => {
-    if (!post?.id || !isAdmin || !window.confirm("Confirm this post has actually been published?")) return;
+    if (!post?.id || !isAdmin) return;
+    if (!(await confirmAction({
+      title: `Mark “${post.title || "this post"}” as published?`,
+      description: "Only do this once it is live. Published posts are locked.",
+      confirmLabel: "Mark published",
+    }))) return;
     await submit("published");
   };
 

@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
@@ -242,7 +243,12 @@ export default function Settings() {
   };
 
   const handleLegacyMigration = async () => {
-    if (migratingLegacyData || !window.confirm("Import records from this browser into the configured database? Existing records will not be overwritten. Staff profiles and browser-only file contents are skipped; keep a separate backup.")) return;
+    if (migratingLegacyData) return;
+    if (!(await confirmAction({
+      title: "Import records from this browser into the database?",
+      description: "Existing records are not overwritten. Staff profiles and browser-only file contents are skipped. Keep a separate backup.",
+      confirmLabel: "Import records",
+    }))) return;
     setMigratingLegacyData(true);
     setMigrationResult("");
     try {

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   lists: {},
   toast: vi.fn(),
   update: vi.fn(),
+  remove: vi.fn(),
   dialogProps: null,
   sheetProps: null,
   user: { id: "admin-1", role: "admin" },
@@ -24,6 +25,7 @@ vi.mock("@/lib/dataClient", () => {
   const entity = (name) => ({
     list: () => mocks.lists[name](),
     update: (...args) => mocks.update(...args),
+    delete: (...args) => mocks.remove(...args),
     create: async (data) => ({ id: "new", ...data }),
   });
   return { db: { entities: new Proxy({}, { get: (_t, name) => entity(String(name)) }) } };
@@ -176,6 +178,35 @@ describe("New task from a link (?new=1&client=)", () => {
     mocks.users = [];
     renderAt("/tasks?new=1&client=c1");
     await waitFor(() => expect(screen.getByRole("status", { name: "location" })).toHaveTextContent("/my-day?quickadd=1&client=c1"));
+  });
+});
+
+describe("deleting a task", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.clients = [];
+    mocks.projects = [];
+    mocks.users = [];
+    mocks.remove.mockReset();
+    mocks.remove.mockResolvedValue({});
+  });
+
+  it("asks in the app, naming the task, and only deletes after Delete task", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Write launch post");
+    await user.click(screen.getByRole("tab", { name: "List" }));
+    await user.click(screen.getByRole("button", { name: "Delete Write launch post" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete the task “Write launch post”?" });
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(mocks.remove).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Delete Write launch post" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete task" }));
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("t1"));
   });
 });
 

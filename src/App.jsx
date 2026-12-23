@@ -1,4 +1,5 @@
 import { Toaster } from "@/components/ui/toaster"
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import { Suspense } from 'react';
@@ -105,6 +106,7 @@ function App() {
             <AuthenticatedApp />
           </Router>
           <Toaster />
+          <ConfirmDialogHost />
         </QueryClientProvider>
       </WorkspaceSettingsProvider>
     </AuthProvider>

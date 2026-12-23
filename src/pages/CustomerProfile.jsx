@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { confirmAction } from "@/components/ConfirmDialog";
 import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { useAuth } from "@/lib/AuthContext";
 import { customerPortalService } from "@/lib/customerPortalService";
@@ -127,7 +128,7 @@ export default function CustomerProfile() {
   const inviteColleague = async (event) => {
     event.preventDefault();
     if (savingInvitation || !user?.customer_owner) return;
-    if (!confirmInvitation({ email: invitationEmail, name: invitationName, client: profile.company_name || "your company" })) return;
+    if (!(await confirmInvitation({ email: invitationEmail, name: invitationName, client: profile.company_name || "your company" }))) return;
     setSavingInvitation(true);
     try {
       const payload = {
@@ -139,7 +140,11 @@ export default function CustomerProfile() {
       try {
         result = await customerPortalService.sendInvitation(payload);
       } catch (error) {
-        if (!error.confirmationRequired || !window.confirm(`${error.message}\n\nSend this invitation anyway?`)) throw error;
+        if (!error.confirmationRequired || !(await confirmAction({
+          title: "Send this invitation anyway?",
+          description: error.message,
+          confirmLabel: "Send anyway",
+        }))) throw error;
         result = await customerPortalService.sendInvitation({ ...payload, allow_localhost_invitation: true });
       }
       if (result?.invitation) setInvitations((current) => [result.invitation, ...current]);
@@ -160,13 +165,17 @@ export default function CustomerProfile() {
 
   const resendColleagueInvitation = async (invitation) => {
     if (savingInvitation) return;
-    if (!confirmInvitation({ email: invitation.email, name: invitation.full_name, client: profile.company_name || "your company" })) return;
+    if (!(await confirmInvitation({ email: invitation.email, name: invitation.full_name, client: profile.company_name || "your company" }))) return;
     setSavingInvitation(true);
     try {
       try {
         await customerPortalService.resendInvitation({ invitation_id: invitation.id });
       } catch (error) {
-        if (!error.confirmationRequired || !window.confirm(`${error.message}\n\nSend this invitation anyway?`)) throw error;
+        if (!error.confirmationRequired || !(await confirmAction({
+          title: "Send this invitation anyway?",
+          description: error.message,
+          confirmLabel: "Send anyway",
+        }))) throw error;
         await customerPortalService.resendInvitation({ invitation_id: invitation.id, allow_localhost_invitation: true });
       }
       setInvitations(await customerPortalService.listInvitations(user.client_record_id));

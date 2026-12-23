@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addMonths, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import {
@@ -357,7 +358,12 @@ export default function ContentCalendar() {
         toast({ title: "Nothing to undo", description: "Every post in this batch has been edited or moved on, so all of them were kept." });
         return;
       }
-      if (!window.confirm(`Remove ${removable.length} untouched generated post${removable.length === 1 ? "" : "s"}?${kept ? ` ${kept} edited post${kept === 1 ? "" : "s"} will be kept.` : ""}`)) return;
+      if (!(await confirmAction({
+        title: `Remove ${removable.length} untouched generated post${removable.length === 1 ? "" : "s"}?`,
+        description: `They are deleted.${kept ? ` ${kept} edited post${kept === 1 ? " is" : "s are"} kept.` : ""} This cannot be undone.`,
+        confirmLabel: "Remove posts",
+        destructive: true,
+      }))) return;
       let removed = 0;
       for (const post of removable) {
         await db.entities.SocialPost.delete(post.id);
@@ -531,7 +537,11 @@ export default function ContentCalendar() {
       toast({ title: "Not allowed", description: ruleError, variant: "destructive" });
       return;
     }
-    if (stage === "published" && !window.confirm(`Confirm “${post.title || "this post"}” has actually been published?`)) return;
+    if (stage === "published" && !(await confirmAction({
+      title: `Mark “${post.title || "this post"}” as published?`,
+      description: "Only do this once it is live. Published posts are locked.",
+      confirmLabel: "Mark published",
+    }))) return;
     const previous = posts;
     setPosts((current) => current.map((item) => (item.id === post.id ? { ...item, ...patch } : item)));
     try {
@@ -615,10 +625,17 @@ export default function ContentCalendar() {
     }
     // The client approved the old date: moving it sends the post back to them.
     const sendBack = isAdmin && isClientApproved(post);
-    const question = sendBack
-      ? `The client approved “${post.title || "this post"}” for ${formatDate(post.publish_date)}. Move it to ${formatDate(newDate)} and send it back to the client for approval?`
-      : `Reschedule “${post.title || "Untitled post"}” to ${formatDate(newDate)}?`;
-    if (!window.confirm(question)) return;
+    if (!(await confirmAction(sendBack
+      ? {
+        title: `Move “${post.title || "this post"}” to ${formatDate(newDate)}?`,
+        description: `The client approved it for ${formatDate(post.publish_date)}. Moving it sends it back to the client for approval.`,
+        confirmLabel: "Move and send back",
+      }
+      : {
+        title: `Reschedule “${post.title || "Untitled post"}”?`,
+        description: `It moves from ${formatDate(post.publish_date)} to ${formatDate(newDate)}.`,
+        confirmLabel: "Reschedule",
+      }))) return;
     const patch = sendBack
       ? { publish_date: newDate, ...stagePatch(post, "client_approval") }
       : { publish_date: newDate };
@@ -649,7 +666,12 @@ export default function ContentCalendar() {
       toast({ title: "Permission required", description: "Only an administrator can delete a post.", variant: "destructive" });
       return;
     }
-    if (!window.confirm(`Delete “${post.title}”? This cannot be undone.`)) return;
+    if (!(await confirmAction({
+      title: `Delete the post “${post.title || "Untitled post"}”?`,
+      description: "The post and its media are removed from the calendar. This cannot be undone.",
+      confirmLabel: "Delete post",
+      destructive: true,
+    }))) return;
     try {
       // Post first: media on a client-approved post cannot be removed while the post exists.
       await db.entities.SocialPost.delete(post.id);

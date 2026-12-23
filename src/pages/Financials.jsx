@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useState } from "react";
 
 
@@ -154,7 +155,13 @@ export default function Financials() {
   };
 
   const deleteIncome = async (entry) => {
-    if (deletingIncomeId || !window.confirm(`Delete the income entry of ${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)}? This cannot be undone.`)) return;
+    if (deletingIncomeId) return;
+    if (!(await confirmAction({
+      title: `Delete the income entry of ${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)}?`,
+      description: "It is removed from Financials and the totals. This cannot be undone.",
+      confirmLabel: "Delete income",
+      destructive: true,
+    }))) return;
     setDeletingIncomeId(entry.id);
     try {
       await db.entities.Income.delete(entry.id);

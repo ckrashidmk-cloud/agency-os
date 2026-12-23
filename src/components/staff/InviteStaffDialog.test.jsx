@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -23,20 +23,26 @@ describe("InviteStaffDialog", () => {
   });
 
   it("asks before sending, with the full email, name and access", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const onSave = renderDialog();
     await userEvent.type(screen.getByLabelText("Staff member name"), "Jo Mathew");
     await userEvent.type(screen.getByLabelText("Email *"), "jo@agency.com");
     await userEvent.click(screen.getByRole("button", { name: "Send Invitation" }));
-    expect(confirm).toHaveBeenCalledWith("Send an invitation to jo@agency.com for the agency team?\n\nName: Jo Mathew\nAccess: Staff · Design");
+    const confirm = await screen.findByRole("alertdialog", { name: "Send an invitation to jo@agency.com?" });
+    expect(confirm).toHaveTextContent("For the agency team.");
+    expect(confirm).toHaveTextContent("Name: Jo Mathew");
+    expect(confirm).toHaveTextContent("Access: Staff · Design");
+    expect(onSave).not.toHaveBeenCalled();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ email: "jo@agency.com", full_name: "Jo Mathew" }));
   });
 
   it("sends nothing when the confirmation is cancelled", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     const onSave = renderDialog();
     await userEvent.type(screen.getByLabelText("Email *"), "jo@agency.com");
     await userEvent.click(screen.getByRole("button", { name: "Send Invitation" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 });

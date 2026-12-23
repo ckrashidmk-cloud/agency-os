@@ -258,7 +258,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
   const inviteCustomer = async () => {
     if (!portalClient?.id || sendingInvitation) return;
     const clientName = portalClient.company_name || portalClient.name || "this client";
-    if (!confirmInvitation({ email: invitationEmail, name: invitationName, client: clientName })) return;
+    if (!(await confirmInvitation({ email: invitationEmail, name: invitationName, client: clientName }))) return;
     setSendingInvitation(true);
     try {
       const result = await customerPortalService.sendInvitation({

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { confirmAction } from "@/components/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +33,7 @@ export default function InviteStaffDialog({
       return;
     }
     const access = [form.role === "admin" ? "Admin" : "Staff", form.department].filter(Boolean).join(" · ");
-    if (!confirmInvitation({ email, name: form.full_name, client: "the agency team", details: [`Access: ${access}`] })) return;
+    if (!(await confirmInvitation({ email, name: form.full_name, client: "the agency team", details: [`Access: ${access}`] }))) return;
     setSaving(true);
     try {
       const payload = { full_name: form.full_name.trim(), email, role: form.role, department: form.department };
@@ -40,7 +41,11 @@ export default function InviteStaffDialog({
       try {
         invitation = await onSave(payload);
       } catch (error) {
-        if (!error.confirmationRequired || !window.confirm(`${error.message}\n\nSend this invitation anyway?`)) throw error;
+        if (!error.confirmationRequired || !(await confirmAction({
+          title: "Send this invitation anyway?",
+          description: error.message,
+          confirmLabel: "Send anyway",
+        }))) throw error;
         invitation = await onSave({ ...payload, allow_localhost_invitation: true });
       }
       toast({ title: "Invitation sent", description: `An invitation was sent to ${invitation?.email || email}.` });

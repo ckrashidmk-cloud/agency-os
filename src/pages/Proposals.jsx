@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useState } from "react";
 
 
@@ -35,7 +36,11 @@ export default function Proposals() {
   const openEdit = (p) => { setEditing(p); setDialogOpen(true); };
 
   const convertToProject = async (p) => {
-    if (!confirm(`Convert "${p.title}" into an active project?`)) return;
+    if (!(await confirmAction({
+      title: `Convert “${p.title}” into a project?`,
+      description: "An active project is created from this proposal, and the proposal is marked converted.",
+      confirmLabel: "Convert to project",
+    }))) return;
     try {
       await db.entities.Project.create({
         name: p.title,

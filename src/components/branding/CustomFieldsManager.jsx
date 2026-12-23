@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 
 import React, { useState, useEffect } from "react";
 import { Label } from "@/components/ui/label";
@@ -255,7 +256,12 @@ export default function CustomFieldsManager() {
   };
 
   const handleDelete = async (field) => {
-    if (!confirm(`Delete "${field.field_name}"? This cannot be undone.`)) return;
+    if (!(await confirmAction({
+      title: `Delete the field “${field.field_name}”?`,
+      description: "The field is removed from forms. This cannot be undone.",
+      confirmLabel: "Delete field",
+      destructive: true,
+    }))) return;
     try {
       await db.entities.CustomField.delete(field.id);
       setFields((prev) => prev.filter((f) => f.id !== field.id));

@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const service = vi.hoisted(() => ({
@@ -48,21 +48,25 @@ describe("CustomerProfile portal access", () => {
   });
 
   it("asks before inviting, naming the email, person and company", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<CustomerProfile />);
     await userEvent.type(await screen.findByLabelText("Colleague name"), "Raj");
     await userEvent.type(screen.getByLabelText("Colleague email"), "raj@acme.com");
     await userEvent.click(screen.getByRole("button", { name: "Invite colleague" }));
-    expect(confirm).toHaveBeenCalledWith("Send an invitation to raj@acme.com for Acme Foods?\n\nName: Raj");
+    const confirm = await screen.findByRole("alertdialog", { name: "Send an invitation to raj@acme.com?" });
+    expect(confirm).toHaveTextContent("For Acme Foods.");
+    expect(confirm).toHaveTextContent("Name: Raj");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(service.sendInvitation).toHaveBeenCalled());
     expect(service.sendInvitation).toHaveBeenCalledWith(expect.objectContaining({ email: "raj@acme.com", full_name: "Raj" }));
   });
 
   it("sends nothing when the invitation or a resend is cancelled", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<CustomerProfile />);
     await userEvent.type(await screen.findByLabelText("Colleague email"), "raj@acme.com");
     await userEvent.click(screen.getByRole("button", { name: "Invite colleague" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     await userEvent.click(screen.getByRole("button", { name: /Resend/ }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(service.sendInvitation).not.toHaveBeenCalled();
     expect(service.resendInvitation).not.toHaveBeenCalled();
   });

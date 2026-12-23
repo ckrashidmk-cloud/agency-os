@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import { StatusBadge } from "@/components/Badges";
@@ -282,7 +283,7 @@ export default function Staff() {
   const resendInvitation = async (invitation) => {
     if (invitationActionId) return;
     const access = [invitation.role === "admin" ? "Admin" : "Staff", invitation.department].filter(Boolean).join(" · ");
-    if (!confirmInvitation({ email: invitation.email, name: invitation.full_name, client: "the agency team", details: [`Access: ${access}`] })) return;
+    if (!(await confirmInvitation({ email: invitation.email, name: invitation.full_name, client: "the agency team", details: [`Access: ${access}`] }))) return;
     setInvitationActionId(invitation.id);
     try {
       const payload = {
@@ -296,7 +297,11 @@ export default function Staff() {
       try {
         await staffInvitationService.send(payload);
       } catch (error) {
-        if (!error.confirmationRequired || !window.confirm(`${error.message}\n\nSend this invitation anyway?`)) throw error;
+        if (!error.confirmationRequired || !(await confirmAction({
+          title: "Send this invitation anyway?",
+          description: error.message,
+          confirmLabel: "Send anyway",
+        }))) throw error;
         await staffInvitationService.send({ ...payload, allow_localhost_invitation: true });
       }
       await loadData();
@@ -327,7 +332,11 @@ export default function Staff() {
   const sendPasswordReset = async (invitation) => {
     const email = invitation.email?.trim();
     if (!email || invitationActionId) return;
-    if (!window.confirm(`Send a password reset email to ${email}?\n\nThey will get a link to choose a new password. Their current password keeps working until they use it.`)) return;
+    if (!(await confirmAction({
+      title: `Send a password reset email to ${email}?`,
+      description: "They will get a link to choose a new password. Their current password keeps working until they use it.",
+      confirmLabel: "Send reset email",
+    }))) return;
     setInvitationActionId(invitation.id);
     try {
       await authService.requestPasswordReset(email);
@@ -344,7 +353,11 @@ export default function Staff() {
     const profile = profileOf(member);
     const email = profile.email || member.email;
     if (!member?.id || invitationActionId) return;
-    if (!window.confirm(`Activate the account for ${email}?\n\nThey will be able to sign in straight away with the role and department from their invitation.`)) return;
+    if (!(await confirmAction({
+      title: `Activate the account for ${email}?`,
+      description: "They will be able to sign in straight away with the role and department from their invitation.",
+      confirmLabel: "Activate account",
+    }))) return;
     setInvitationActionId(actionId);
     try {
       await staffInvitationService.activate(member.id);
@@ -359,7 +372,13 @@ export default function Staff() {
   };
 
   const revokeInvitation = async (invitation) => {
-    if (!window.confirm(`Revoke the invitation for ${invitation.email}?`) || invitationActionId) return;
+    if (invitationActionId) return;
+    if (!(await confirmAction({
+      title: `Revoke the invitation for ${invitation.email}?`,
+      description: "The invitation link stops working. You can send a new invitation later.",
+      confirmLabel: "Revoke invitation",
+      destructive: true,
+    }))) return;
     setInvitationActionId(invitation.id);
     try {
       await staffInvitationService.send({ invitationId: invitation.id, action: "revoke" });
@@ -424,11 +443,19 @@ export default function Staff() {
   const changeStatus = async (staffUser, status) => {
     if (status === "inactive") {
       const outstanding = tasks.filter((task) => task.assigned_to === staffUser.id && task.status !== "done");
-      const confirmation = outstanding.length
-        ? `This person has ${outstanding.length} open task(s). Mark the staff record inactive without deleting work? You can reassign tasks from their profile.`
-        : "Mark this staff record inactive? Their profile and historical work will be preserved.";
-      if (!window.confirm(confirmation)) return;
-    } else if (status === "active" && !window.confirm("Restore this staff account to active status?")) {
+      const name = profileOf(staffUser).full_name || staffUser.email || "this person";
+      if (!(await confirmAction({
+        title: `Mark ${name} inactive?`,
+        description: outstanding.length
+          ? `They have ${outstanding.length} open task${outstanding.length === 1 ? "" : "s"}. Nothing is deleted; you can reassign tasks from their profile.`
+          : "Their profile and past work are kept.",
+        confirmLabel: "Mark inactive",
+      }))) return;
+    } else if (status === "active" && !(await confirmAction({
+      title: `Restore ${profileOf(staffUser).full_name || staffUser.email || "this account"} to active?`,
+      description: "They will be able to sign in and be assigned work again.",
+      confirmLabel: "Restore account",
+    }))) {
       return;
     }
     try {
