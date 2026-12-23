@@ -227,7 +227,7 @@ export default function BrandingSettings() {
       />
 
       <Tabs defaultValue="brand" className="w-full">
-        <TabsList className="mb-6">
+        <TabsList className="mb-6 max-sm:h-auto max-sm:max-w-full max-sm:flex-wrap max-sm:justify-start">
           <TabsTrigger value="brand">Brand Identity</TabsTrigger>
           <TabsTrigger value="theme">Theme & Colors</TabsTrigger>
           <TabsTrigger value="terminology">Terminology</TabsTrigger>

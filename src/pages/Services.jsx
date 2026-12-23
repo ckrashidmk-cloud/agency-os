@@ -75,8 +75,8 @@ export default function Services() {
           <p className="text-muted-foreground">No services yet. Create your first service to standardize pricing across invoices and proposals.</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/50">
               <tr>
                 <th className="px-4 py-3 text-left font-medium">Service Name</th>

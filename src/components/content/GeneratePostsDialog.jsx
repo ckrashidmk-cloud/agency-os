@@ -275,7 +275,7 @@ export default function GeneratePostsDialog({
 
           {rows && rows.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="w-full min-w-[780px] text-sm">
                 <thead className="bg-muted/50 text-left text-xs">
                   <tr><th className="px-2 py-2">Date</th><th className="px-2 py-2">Platform</th><th className="px-2 py-2">Format</th><th className="px-2 py-2">Title</th><th className="px-2 py-2"><span className="sr-only">Remove</span></th></tr>
                 </thead>
@@ -298,7 +298,7 @@ export default function GeneratePostsDialog({
                           <SelectContent>{CONTENT_FORMATS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
                         </Select>
                       </td>
-                      <td className="px-2 py-1.5"><Input aria-label="Title" value={row.title} onChange={(event) => setRow(row.key, "title", event.target.value)} className="h-8" /></td>
+                      <td className="px-2 py-1.5"><Input aria-label="Title" value={row.title} onChange={(event) => setRow(row.key, "title", event.target.value)} className="h-8 min-w-[240px]" /></td>
                       <td className="px-2 py-1.5">
                         <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`Remove ${row.title}`} onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}><Trash2 className="h-4 w-4" /></Button>
                       </td>

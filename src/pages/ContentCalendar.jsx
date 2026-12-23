@@ -615,7 +615,7 @@ export default function ContentCalendar() {
       </div>
 
       <section className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2" aria-label="Monthly content summary">
-        <div className="flex items-center gap-x-4 gap-y-1 overflow-x-auto">
+        <div className="flex items-center gap-x-4 gap-y-1 overflow-x-auto max-sm:flex-wrap">
           {stats.map((stat) => <SummaryStat key={stat.label} {...stat} />)}
           {selectedClient !== ALL_CLIENTS && selectedClientRecord && (
             <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
@@ -657,7 +657,43 @@ export default function ContentCalendar() {
           <Button variant="outline" size="sm" onClick={fetchPlannerData}>Try again</Button>
         </div>
       ) : view === "list" ? (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <>
+        {/* Phones: one card per post instead of a wide table. */}
+        <ul className="grid gap-2 md:hidden" aria-label="Posts">
+          {filteredPosts.map((post) => {
+            const stage = post.workflow_stage || post.status || "planned";
+            const important = importantDatesByDay[post.publish_date?.slice(0, 10)] || [];
+            return (
+              <li key={post.id}>
+                <button
+                  type="button"
+                  onClick={() => openEditPost(post)}
+                  className="w-full rounded-xl border border-border bg-card p-3 text-left hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 font-medium break-words">{post.title || "Untitled post"}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs capitalize ${workflowBadgeClass(stage)}`}>{stage.replaceAll("_", " ")}</span>
+                  </span>
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {formatDate(post.publish_date)}{post.publish_time ? ` · ${post.publish_time}` : ""}
+                    {important.length > 0 && <span className="text-amber-700 dark:text-amber-300"> · ★ {important.join(", ")}</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-muted-foreground break-words">
+                    {postPlatforms(post).map((value) => PLATFORM_MAP[value]?.label || value).join(", ")}
+                    {lookups.clientMap[post.client_id]?.company_name ? ` · ${lookups.clientMap[post.client_id].company_name}` : ""}
+                  </span>
+                  {(campaignMap[post.campaign_id]?.name || post.assigned_to_name) && (
+                    <span className="mt-1 block text-xs text-muted-foreground break-words">
+                      {[campaignMap[post.campaign_id]?.name, post.assigned_to_name].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+          {filteredPosts.length === 0 && <li className="rounded-xl border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">No planned posts in this period. Tap New Post to start.</li>}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-xl border border-border bg-card md:block">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-emerald-50/70 text-left text-xs text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
               <tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Post</th><th className="px-4 py-3">Client</th><th className="px-4 py-3">Platform</th><th className="px-4 py-3">Campaign</th><th className="px-4 py-3">Assignee</th><th className="px-4 py-3">Status</th></tr>
@@ -681,6 +717,7 @@ export default function ContentCalendar() {
             </tbody>
           </table>
         </div>
+        </>
       ) : (
         <CalendarGrid
           monthDate={monthDate}

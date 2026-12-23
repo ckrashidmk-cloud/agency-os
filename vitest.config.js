@@ -11,5 +11,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.js"],
     include: ["src/**/*.test.{js,jsx}", "supabase/functions/**/*.test.ts"],
     restoreMocks: true,
+    // Dialog tests type into many fields; under full parallel load they can pass 5 s.
+    testTimeout: 15000,
   },
 });

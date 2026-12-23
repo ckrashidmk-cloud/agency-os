@@ -306,7 +306,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-0 p-0">
+      <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-0 p-0 max-sm:p-0">
         <DialogHeader className="border-b px-6 py-4">
           <DialogTitle>{client ? "Edit Client" : "New Client"}</DialogTitle>
         </DialogHeader>
@@ -597,7 +597,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           )}
         </form>
 
-        <DialogFooter className="border-t px-6 py-4">
+        <DialogFooter className="border-t px-6 py-4 max-sm:static max-sm:mb-0">
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
           <Button type="submit" form="client-dialog-form" disabled={!form.company_name.trim() || saving}>
             {saving ? "Saving…" : null}

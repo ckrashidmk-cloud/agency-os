@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import ClientDialog from "@/components/clients/ClientDialog";
+import DeleteClientDialog from "@/components/clients/DeleteClientDialog";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ export default function Clients() {
   const [editing, setEditing] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [deleting, setDeleting] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -69,14 +71,30 @@ export default function Clients() {
     }
   };
 
-  const handleDelete = async (e, clientId) => {
+  const askDelete = (e, client) => {
     e.stopPropagation();
-    if (!confirm("Delete this client?")) return;
+    setDeleting(client);
+  };
+
+  const deleteClient = async (client) => {
     try {
-      await db.entities.Client.delete(clientId);
+      await db.entities.Client.delete(client.id);
+      toast({ title: "Client deleted" });
       await load();
     } catch (err) {
       toast({ title: "Could not delete client", description: err.message || "Please retry.", variant: "destructive" });
+      throw err;
+    }
+  };
+
+  const markClientInactive = async (client) => {
+    try {
+      await db.entities.Client.update(client.id, { status: "inactive" });
+      toast({ title: "Client marked inactive", description: "Its posts, plans, campaigns and other records are kept." });
+      await load();
+    } catch (err) {
+      toast({ title: "Could not update client", description: err.message || "Please retry.", variant: "destructive" });
+      throw err;
     }
   };
 
@@ -154,15 +172,17 @@ export default function Clients() {
               >
                 {/* Delete button on hover */}
                 <button
-                  onClick={(e) => handleDelete(e, c.id)}
-                  className="absolute top-3 right-3 hidden group-hover:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
+                  type="button"
+                  onClick={(e) => askDelete(e, c)}
+                  aria-label={`Delete ${c.company_name || c.name || "client"}`}
+                  className="absolute top-3 right-3 flex md:hidden md:group-hover:flex md:group-focus-within:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
                   title="Delete client"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
 
-                {/* Header */}
-                <div className="flex items-start justify-between">
+                {/* Header (phones leave room for the always-visible delete button) */}
+                <div className="flex items-start justify-between max-md:pr-8">
                   {c.logo_url
                     ? <img src={c.logo_url} alt={`${c.company_name || c.name} logo`} className="h-10 w-10 rounded-lg object-cover" />
                     : <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><Briefcase className="h-5 w-5 text-primary" /></div>}
@@ -225,6 +245,13 @@ export default function Clients() {
         users={lookups.users}
         onSave={handleSave}
         showCustomerInvitations
+      />
+
+      <DeleteClientDialog
+        client={deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onDelete={deleteClient}
+        onMarkInactive={markClientInactive}
       />
     </div>
   );
