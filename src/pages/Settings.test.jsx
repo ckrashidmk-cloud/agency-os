@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   reloadSettings: vi.fn(),
   auth: { getAdmin: vi.fn(), update: vi.fn() },
+  email: { load: vi.fn() },
   toast: vi.fn(),
   // Records the currency-change check reads.
   records: { Invoice: [], Income: [], Project: [] },
@@ -30,6 +31,7 @@ vi.mock("@/lib/dataClient", () => ({ db: { entities: {
   Project: { list: async () => mocks.records.Project },
 } } }));
 vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: mocks.auth }));
+vi.mock("@/lib/emailSettingsService", () => ({ emailSettingsService: mocks.email }));
 vi.mock("@/lib/legacyDataMigration", () => ({ migrateLegacyBrowserRecords: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
 vi.mock("@/components/settings/UserSettingsPanel", () => ({ default: ({ section }) => <p>Account panel: {section}</p> }));
@@ -65,6 +67,8 @@ beforeEach(() => {
   mocks.auth.getAdmin.mockResolvedValue({ settings: {}, providers: {} });
   mocks.auth.update.mockReset();
   mocks.reloadSettings.mockReset();
+  mocks.email.load.mockReset();
+  mocks.email.load.mockResolvedValue({ status: { configurationVerified: true } });
 });
 
 describe("Settings sections", () => {
@@ -326,5 +330,56 @@ describe("Settings unsaved changes", () => {
       google_login_enabled: true, email_password_enabled: true, email_verification_required: true, staff_invitations_enabled: false,
     });
     await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+});
+
+describe("Settings status checks", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.settings = { ...SETTINGS };
+  });
+
+  it("Integrations shows Checking… until the real email status arrives", async () => {
+    let answer;
+    mocks.email.load.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderSettings("/settings/integrations");
+    expect(await screen.findByText("Checking…")).toBeInTheDocument();
+    expect(screen.queryByText("Not configured")).not.toBeInTheDocument();
+    answer({ status: { configurationVerified: true } });
+    expect(await screen.findByText("Working")).toBeInTheDocument();
+    // The old line said outbound email was not configured, although it is.
+    expect(screen.queryByText(/outbound email/i)).not.toBeInTheDocument();
+  });
+
+  it("Integrations names what email still needs", async () => {
+    mocks.email.load.mockResolvedValue({ status: { configurationVerified: false, configurationIssues: ["Sender email not saved"] } });
+    renderSettings("/settings/integrations");
+    expect(await screen.findByText("Needs setup")).toBeInTheDocument();
+    expect(screen.getByText(/Sender email not saved/)).toBeInTheDocument();
+  });
+
+  it("Integrations says it could not check, with Retry, when the check fails", async () => {
+    mocks.email.load.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ status: { configurationVerified: true } });
+    const user = userEvent.setup();
+    renderSettings("/settings/integrations");
+    expect(await screen.findByText("Could not check")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Working")).toBeInTheDocument();
+  });
+
+  it("Sign-in shows Checking… while loading, never default switches or deployment advice", async () => {
+    mocks.auth.getAdmin.mockReturnValue(new Promise(() => {}));
+    renderSettings("/settings/sign-in");
+    expect((await screen.findAllByText("Checking…")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByText(/until the Supabase Edge Function is deployed/)).not.toBeInTheDocument();
+  });
+
+  it("Sign-in hides the switches when the settings could not be checked", async () => {
+    mocks.auth.getAdmin.mockRejectedValue(new Error("offline"));
+    renderSettings("/settings/sign-in");
+    expect(await screen.findByText("The sign-in settings could not be checked, so they are not shown.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Could not check the sign-in providers.")).toBeInTheDocument();
   });
 });

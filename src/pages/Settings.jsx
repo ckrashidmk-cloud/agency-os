@@ -17,6 +17,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { APP_MODULES, useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
+import { emailSettingsService } from "@/lib/emailSettingsService";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
 import UserSettingsPanel from "@/components/settings/UserSettingsPanel";
@@ -163,6 +164,24 @@ function SettingsNav({ groups, current, onChoose }) {
   );
 }
 
+function EmailStatusBadge({ status, onRetry }) {
+  if (status.state === "checking") {
+    return <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground" role="status">Checking…</span>;
+  }
+  if (status.state === "ok") {
+    return <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" role="status">Working</span>;
+  }
+  if (status.state === "issues") {
+    return <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">Needs setup</span>;
+  }
+  return (
+    <span className="flex items-center gap-2" role="status">
+      <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Could not check</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
+    </span>
+  );
+}
+
 // Sections edited through the shared workspace form and saved together.
 const WORKSPACE_FORM_SECTIONS = ["business", "region", "proposal-terms", "modules", "team-access"];
 
@@ -198,6 +217,9 @@ export default function Settings() {
   const [authError, setAuthError] = useState("");
   const [authCheckedAt, setAuthCheckedAt] = useState("");
   const savedAuthRef = useRef(DEFAULT_AUTH_SETTINGS);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  // Email sending status for Integrations: checking, ok, issues or unknown (could not check).
+  const [emailStatus, setEmailStatus] = useState({ state: "checking" });
 
   // The values as last loaded or saved. The form is compared with these, and only
   // the differences are saved.
@@ -264,6 +286,7 @@ export default function Settings() {
       setSavedAuthSettings(stored);
       savedAuthRef.current = stored;
       setAuthProviders(result.providers);
+      setAuthLoaded(true);
       setAuthCheckedAt(new Date().toLocaleString());
     } catch (loadError) {
       console.error("Authentication settings load failed:", loadError);
@@ -274,6 +297,25 @@ export default function Settings() {
   };
 
   useEffect(() => { loadAuthSettings(); }, [isAdminUser]);
+
+  const loadEmailStatus = async () => {
+    setEmailStatus({ state: "checking" });
+    try {
+      const result = await withTimeout(emailSettingsService.load(), "The email check took too long.", 20000);
+      const status = result?.status;
+      if (!status) setEmailStatus({ state: "unknown", error: "No status was returned." });
+      else if (status.configurationVerified) setEmailStatus({ state: "ok" });
+      else setEmailStatus({ state: "issues", issues: status.configurationIssues || [] });
+    } catch (loadError) {
+      console.error("Email status check failed:", loadError);
+      setEmailStatus({ state: "unknown", error: loadError?.message || "" });
+    }
+  };
+
+  // Checked when Integrations is opened, so other sections do not wait for it.
+  useEffect(() => {
+    if (isAdminUser && section.id === "integrations") loadEmailStatus();
+  }, [isAdminUser, section.id]);
 
   const saveAuthSettings = async () => {
     if (authSaving) return;
@@ -595,8 +637,10 @@ export default function Settings() {
             {!isSupabaseConfigured && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">Supabase is not configured. Authentication settings cannot be loaded or changed.</p>}
             {authError && <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert">{authError}</div>}
             {authLoading
-              ? <div className="py-8 text-center text-sm text-muted-foreground" role="status">Loading authentication configuration…</div>
-              : <div className="divide-y divide-border">
+              ? <div className="py-8 text-center text-sm text-muted-foreground" role="status">Checking…</div>
+              : !authLoaded
+                ? <div className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm text-muted-foreground" role="status"><span>The sign-in settings could not be checked, so they are not shown.</span><Button variant="outline" size="sm" onClick={loadAuthSettings}>Retry</Button></div>
+                : <div className="divide-y divide-border">
                 {[
                   ["google_login_enabled", "Google login", "Allow new Google sign-ins through this app. Supabase Google provider must also be enabled."],
                   ["email_password_enabled", "Email and password login", "Allow email/password sign-in and registration through this app."],
@@ -622,11 +666,11 @@ export default function Settings() {
           </SettingsCard>
 
           <SettingsCard title="Provider diagnostics" description="Provider status is read from Supabase Auth. Credentials and secrets are never returned to this page." icon={Plug}>
-            {authProviders ? <div className="grid gap-3 sm:grid-cols-3">
+            {authLoading ? <p className="text-sm text-muted-foreground" role="status">Checking…</p> : authProviders ? <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-lg border p-4"><p className="text-sm font-medium">Google provider</p><p className={`mt-1 text-sm ${authProviders.google ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.google ? "Configured in Supabase" : "Not enabled in Supabase"}</p></div>
               <div className="rounded-lg border p-4"><p className="text-sm font-medium">Email provider</p><p className={`mt-1 text-sm ${authProviders.email ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.email ? "Available in Supabase" : "Not enabled in Supabase"}</p></div>
               <div className="rounded-lg border p-4"><p className="text-sm font-medium">Supabase email verification</p><p className="mt-1 text-sm">{authProviders.emailVerificationRequired ? "Required" : "Auto-confirm enabled"}</p></div>
-            </div> : <p className="text-sm text-muted-foreground">Configuration diagnostics are unavailable until the Supabase Edge Function is deployed.</p>}
+            </div> : <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" role="status"><span>Could not check the sign-in providers.</span><Button variant="outline" size="sm" onClick={loadAuthSettings}>Retry</Button></div>}
             {authCheckedAt && <p className="mt-3 text-xs text-muted-foreground">Last checked: {authCheckedAt}</p>}
             <div className="mt-4 space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
               <p><span className="font-medium">Supabase OAuth callback:</span> <code className="break-all">{import.meta.env.VITE_SUPABASE_URL ? `${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, "")}/auth/v1/callback` : "Set VITE_SUPABASE_URL to show the callback URL."}</code></p>
@@ -657,21 +701,33 @@ export default function Settings() {
     "integrations": () => (
       <>
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Connected capabilities" description="Only integrations actually exposed by the current app runtime are listed as available." icon={Plug}>
+          <SettingsCard title="Connected services" description="What this app is connected to, and whether it is working." icon={Plug}>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
-                <div><p className="font-medium">Supabase Storage</p><p className="text-sm text-muted-foreground">Task, content, and branding uploads are stored in the configured agency-assets bucket.</p></div>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Runtime capability</span>
+                <div><p className="font-medium">Email sending</p><p className="text-sm text-muted-foreground">Staff and customer invitations, welcome emails and test emails.</p></div>
+                <EmailStatusBadge status={emailStatus} onRetry={loadEmailStatus} />
+              </div>
+              {emailStatus.state === "issues" && emailStatus.issues.length > 0 && (
+                <p className="-mt-1 px-1 text-sm text-amber-800 dark:text-amber-200">Needs attention: {emailStatus.issues.join("; ")}.</p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+                <div><p className="font-medium">File storage</p><p className="text-sm text-muted-foreground">Task, content and branding files you upload.</p></div>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Built in</span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
-                <div><p className="font-medium">Social publishing, outbound email, and webhooks</p><p className="text-sm text-muted-foreground">No connection APIs or credential management are configured in this project.</p></div>
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Not configured</span>
+                <div><p className="font-medium">Online invoice payments</p><p className="text-sm text-muted-foreground">Customers can pay invoices by card through Stripe, once it has been set up. This page cannot check it.</p></div>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Not checked here</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+                <div><p className="font-medium">Social publishing and outgoing webhooks</p><p className="text-sm text-muted-foreground">Posting to social networks and sending updates to other apps are not part of this app yet.</p></div>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Not available</span>
               </div>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">No credentials are collected or stored here. Add a server-side integration and secure credential store before enabling external connections.</p>
+            <div className="mt-4"><AdminShortcut to="/settings/email-sender">Open email sender settings</AdminShortcut></div>
+            <p className="mt-4 text-xs text-muted-foreground">No passwords or keys are entered on this page.</p>
           </SettingsCard>
-          <SettingsCard title="Notifications" description="No persistent notification delivery or user notification preference entity is configured." icon={AlertCircle}>
-            <p className="text-sm text-muted-foreground">Task assignment, due-date, approval, and client feedback notifications cannot be enabled until a notification service and delivery workflow are added.</p>
+          <SettingsCard title="Notifications" description="Which emails the app sends." icon={AlertCircle}>
+            <p className="text-sm text-muted-foreground">Emails are sent for staff and customer invitations, staff welcome messages and test emails. Emails about task assignments, due dates, approvals and client feedback are not sent yet.</p>
           </SettingsCard>
           </fieldset>
       </>
