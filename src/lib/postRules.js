@@ -1,6 +1,7 @@
 // Rules for social posts shared by the calendar, board, My Day and Dashboard.
-// The approval rules mirror the database trigger in
-// supabase/migrations/20261225000000_content_post_rules.sql; keep them in step.
+// The approval rules mirror the database triggers in
+// supabase/migrations/20261225000000_content_post_rules.sql and
+// supabase/migrations/20261226000000_lock_approved_posts.sql; keep them in step.
 
 export const POST_STAGES = [
   "planned", "writing", "design", "internal_review", "client_approval",
@@ -15,6 +16,16 @@ const STAFF_STATUSES = ["draft", "internal_review", "client_review"];
 export const CREATIVE_STAGES = ["planned", "writing", "design"];
 /** Stages after which nothing is late any more. */
 export const DONE_STAGES = ["approved", "scheduled", "published"];
+
+/** Stages where a post is locked for staff until an admin reopens it. */
+export const LOCKED_STAGES = ["approved", "scheduled"];
+/** Fields staff cannot change on an approved or scheduled post. Internal notes stay editable. */
+export const LOCKED_FIELDS = [
+  "title", "caption", "hashtags", "hashtag_groups", "platform",
+  "also_publish_on", "content_format", "cover_image_url",
+];
+/** From revisions, staff may only go back to these stages. */
+export const REVISION_EXITS = ["writing", "design"];
 
 /** The status saved alongside each stage (matches the post dialog's actions). */
 export const STATUS_FOR_STAGE = {
@@ -45,15 +56,45 @@ export function isPublished(post) {
   return postStage(post) === "published" || post?.status === "published";
 }
 
+/** Approved or scheduled: staff see it read-only until an admin reopens it. */
+export function isContentLocked(post) {
+  return Boolean(post) && LOCKED_STAGES.includes(postStage(post));
+}
+
+/** Approved, scheduled or published: only admins may change its media. */
+export function isMediaLocked(post) {
+  return isContentLocked(post) || isPublished(post);
+}
+
+/** The message staff see on an approved or scheduled post. */
+export function lockedMessage(post) {
+  return `This post is ${postStage(post)}. Ask an admin to reopen it.`;
+}
+
+// Missing, null, "" and [] count as the same empty value (as in the database).
+const fieldValue = (value) => (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0) ? null : JSON.stringify(value));
+
 /**
  * Can this user save `next` over `current` (null when creating)?
- * Returns "" when allowed, otherwise the reason. Same rules as the database trigger.
+ * Returns "" when allowed, otherwise the reason. Same rules as the database triggers.
+ * Client access (which clients a staff member may post for) is checked by the
+ * database only, because the app does not hold the full assignment list.
  */
 export function postChangeError({ current, next, isAdmin }) {
   if (isAdmin) return "";
   if (current && isPublished(current)) return "Only an administrator can change a published post.";
   const newStage = postStage(next);
   const oldStage = current ? postStage(current) : null;
+  if (current && isContentLocked(current)) {
+    if (newStage !== oldStage) return lockedMessage(current);
+    if (LOCKED_FIELDS.some((field) => fieldValue(next?.[field]) !== fieldValue(current[field]))) return lockedMessage(current);
+  }
+  if (oldStage === "revisions" && newStage !== oldStage && !REVISION_EXITS.includes(newStage)) {
+    return "A post in revisions can only go back to writing or design.";
+  }
+  if (current && (next?.client_id || "") !== (current.client_id || "")) {
+    return "Only an administrator can change a post's client.";
+  }
   if (newStage !== oldStage && !STAFF_STAGES.includes(newStage)) {
     return `Only an administrator can move a post to “${stageLabel(newStage)}”.`;
   }
@@ -68,8 +109,14 @@ export function postChangeError({ current, next, isAdmin }) {
 /** Stages the board's "Move to" menu offers this user for this post. */
 export function movableStages(post, isAdmin) {
   if (isAdmin) return POST_STAGES.filter((stage) => stage !== postStage(post));
-  if (isPublished(post)) return [];
+  if (isPublished(post) || isContentLocked(post)) return [];
+  if (postStage(post) === "revisions") return [...REVISION_EXITS];
   return STAFF_STAGES.filter((stage) => stage !== postStage(post));
+}
+
+/** Can an admin reopen this post for changes? */
+export function canReopen(post, isAdmin) {
+  return Boolean(isAdmin && post?.id && isContentLocked(post));
 }
 
 /** The record changes for moving a post to `stage`. */

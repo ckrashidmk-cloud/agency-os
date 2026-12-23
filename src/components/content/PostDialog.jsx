@@ -8,7 +8,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTENT_FORMATS, PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { Copy, Trash2, Upload } from "lucide-react";
-import { isPublished, postStage, STAFF_STAGES } from "@/lib/postRules";
+import {
+  canReopen,
+  isContentLocked,
+  isMediaLocked,
+  isPublished,
+  lockedMessage,
+  movableStages,
+  postStage,
+  STAFF_STAGES,
+} from "@/lib/postRules";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -117,11 +126,15 @@ export default function PostDialog({
       ? current.also_publish_on.filter((item) => item !== value)
       : [...current.also_publish_on, value],
   }));
-  // Staff may only use the five production stages, and cannot change a published post.
-  const lockedForStaff = !isAdmin && Boolean(post) && isPublished(post);
-  const stageOptions = isAdmin
-    ? workflowStages
-    : workflowStages.filter((stage) => STAFF_STAGES.includes(stage) || stage === postStage(post));
+  // Same rules as the database. Staff: production stages only; approved and scheduled
+  // posts are read-only except internal notes; published posts are fully read-only.
+  const publishedForStaff = !isAdmin && Boolean(post?.id) && isPublished(post);
+  const contentLockedForStaff = !isAdmin && Boolean(post?.id) && !publishedForStaff && isContentLocked(post);
+  const readOnlyForStaff = publishedForStaff || contentLockedForStaff;
+  const mediaLockedForStaff = !isAdmin && Boolean(post?.id) && isMediaLocked(post);
+  const staffTargets = post?.id ? movableStages(post, false) : STAFF_STAGES;
+  const staffMayUse = (stage) => isAdmin || stage === postStage(post) || staffTargets.includes(stage);
+  const stageOptions = workflowStages.filter(staffMayUse);
   const liveAssets = assets.filter((asset) => !removedAssetIds.includes(asset.id));
 
   const selectFiles = (fileList) => {
@@ -149,6 +162,7 @@ export default function PostDialog({
       revisions: "revisions",
       rejected: "rejected",
       published: "published",
+      reopen: "revisions",
     };
     const statusByAction = {
       draft: "draft",
@@ -158,12 +172,13 @@ export default function PostDialog({
       revisions: "needs_edit",
       rejected: "needs_edit",
       published: "published",
+      reopen: "needs_edit",
     };
     const targetStatus = statusByAction[action] || form.status;
     const targetStage = stageByAction[action] || form.workflow_stage;
     if (!form.title.trim() || !form.client_id || !form.publish_date) return;
     if (action === "published" && (!post?.id || !isAdmin)) return;
-    if (["approved", "rejected"].includes(action) && !isAdmin) return;
+    if (["approved", "rejected", "reopen"].includes(action) && !isAdmin) return;
     if (post && (post.status === "published" || post.workflow_stage === "published") && targetStage !== "published") {
       toast({ title: "Post already published", description: "Published posts cannot be moved back into production.", variant: "destructive" });
       return;
@@ -228,6 +243,21 @@ export default function PostDialog({
     }
   };
 
+  // Staff on an approved or scheduled post may still save internal notes, and nothing else.
+  const saveNotes = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onSave({ internal_notes: form.internal_notes || "" }, [], [], { action: "notes" });
+      onOpenChange(false);
+    } catch (error) {
+      console.error("Social post notes save error:", error);
+      toast({ title: "Could not save notes", description: error.message || "Please try again.", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleMarkPublished = async () => {
     if (!post?.id || !isAdmin || !window.confirm("Confirm this post has actually been published?")) return;
     await submit("published");
@@ -241,24 +271,37 @@ export default function PostDialog({
         <DialogHeader>
           <DialogTitle>{post ? "Edit Social Post" : "New Social Post"}</DialogTitle>
           {titleClient && <p className="text-sm text-muted-foreground">{titleClient}</p>}
-          {lockedForStaff && (
+          {readOnlyForStaff && (
             <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-              This post is published. Only an administrator can change it.
+              {publishedForStaff ? "This post is published. Only an administrator can change it." : `${lockedMessage(post)} You can still edit internal notes.`}
             </p>
           )}
         </DialogHeader>
-        <div className="grid gap-5 py-2">
+        {contentLockedForStaff && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="post-internal-notes">Internal notes</Label>
+            <Textarea id="post-internal-notes" rows={2} value={form.internal_notes || ""} onChange={(event) => set("internal_notes", event.target.value)} />
+          </div>
+        )}
+        {/* Read-only for staff: the fieldset disables native fields, `inert` blocks the custom dropdowns. */}
+        <fieldset
+          disabled={readOnlyForStaff}
+          inert={readOnlyForStaff ? "" : undefined}
+          aria-label={readOnlyForStaff ? "Post details (read-only)" : undefined}
+          className={`m-0 grid min-w-0 gap-5 border-0 p-0 py-2 ${readOnlyForStaff ? "opacity-70" : ""}`}
+        >
           <section className="grid gap-3">
             <h3 className="border-b pb-2 text-sm font-semibold text-emerald-950 dark:text-emerald-100">Post details</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5 sm:col-span-2"><Label>Post title *</Label><Input autoFocus value={form.title || ""} onChange={(event) => set("title", event.target.value)} placeholder="Post title" /></div>
               <div className="grid gap-1.5"><Label>Client *</Label>
-                <Select value={form.client_id || NO_SELECTION} onValueChange={(value) => setForm((current) => ({
+                {/* Only admins can move an existing post to another client. */}
+                <Select disabled={!isAdmin && Boolean(post?.id)} value={form.client_id || NO_SELECTION} onValueChange={(value) => setForm((current) => ({
                   ...current,
                   client_id: value === NO_SELECTION ? "" : value,
                   campaign_id: "",
                 }))}>
-                  <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
+                  <SelectTrigger aria-label="Client"><SelectValue placeholder="Select client" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NO_SELECTION}>Select a client</SelectItem>
                     {clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name}</SelectItem>)}
@@ -340,7 +383,7 @@ export default function PostDialog({
               <div className="grid gap-1.5"><Label>Creative deadline</Label><Input type="date" value={form.creative_deadline || ""} onChange={(event) => set("creative_deadline", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Approval deadline</Label><Input type="date" value={form.approval_deadline || ""} onChange={(event) => set("approval_deadline", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Reference links (one URL per line)</Label><Textarea rows={2} value={form.reference_links || ""} onChange={(event) => set("reference_links", event.target.value)} placeholder="https://example.com/reference" /></div>
-              <div className="grid gap-1.5"><Label>Internal notes</Label><Textarea rows={2} value={form.internal_notes || ""} onChange={(event) => set("internal_notes", event.target.value)} /></div>
+              {!contentLockedForStaff && <div className="grid gap-1.5"><Label>Internal notes</Label><Textarea rows={2} value={form.internal_notes || ""} onChange={(event) => set("internal_notes", event.target.value)} /></div>}
               <div className="grid gap-1.5 sm:col-span-2"><Label>Client feedback / revision notes</Label><Textarea rows={2} value={form.client_feedback || ""} onChange={(event) => set("client_feedback", event.target.value)} placeholder="Feedback from the client or requested revisions" /></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -352,7 +395,7 @@ export default function PostDialog({
           <section className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
               <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">Media</h3>
-              <Button type="button" size="sm" variant="outline" onClick={() => inputRef.current?.click()}><Upload className="mr-2 h-4 w-4" />Add image/video</Button>
+              {!mediaLockedForStaff && <Button type="button" size="sm" variant="outline" onClick={() => inputRef.current?.click()}><Upload className="mr-2 h-4 w-4" />Add image/video</Button>}
               <input
                 ref={inputRef}
                 type="file"
@@ -370,7 +413,8 @@ export default function PostDialog({
                     {asset.asset_type === "video"
                       ? <video src={asset.file_url} controls className="h-28 w-full object-cover" />
                       : <img src={asset.file_url} alt={asset.file_name || "Post media"} className="h-28 w-full object-cover" />}
-                    <Button type="button" size="icon" variant="destructive" className="absolute right-1 top-1 h-7 w-7" aria-label={`Remove ${asset.file_name || "media"}`} onClick={() => setRemovedAssetIds((current) => [...current, asset.id])}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    {/* Deleting records is admin-only in the database. */}
+                    {isAdmin && <Button type="button" size="icon" variant="destructive" className="absolute right-1 top-1 h-7 w-7" aria-label={`Remove ${asset.file_name || "media"}`} onClick={() => setRemovedAssetIds((current) => [...current, asset.id])}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 ))}
                 {files.map((file, index) => (
@@ -406,13 +450,16 @@ export default function PostDialog({
             </div>
             <div className="flex flex-wrap gap-2">
               {[
-                ["draft", "Save Draft"],
-                ["internal_review", "Submit for Internal Review"],
-                ["client_approval", "Submit for Client Approval"],
+                ["draft", "Save Draft", "planned"],
+                ["internal_review", "Submit for Internal Review", "internal_review"],
+                ["client_approval", "Submit for Client Approval", "client_approval"],
                 ...(isAdmin ? [["schedule", "Schedule"]] : []),
-              ].map(([action, label]) => (
-                <Button key={action} type="button" variant="outline" size="sm" onClick={() => submit(action)} disabled={saving || lockedForStaff || !form.title?.trim() || !form.client_id}>{label}</Button>
+              ].filter(([, , stage]) => !stage || staffMayUse(stage)).map(([action, label]) => (
+                <Button key={action} type="button" variant="outline" size="sm" onClick={() => submit(action)} disabled={saving || readOnlyForStaff || !form.title?.trim() || !form.client_id}>{label}</Button>
               ))}
+              {canReopen(post, isAdmin) && (
+                <Button type="button" variant="outline" size="sm" onClick={() => submit("reopen")} disabled={saving}>Reopen for changes</Button>
+              )}
               {post?.id && isAdmin && (
                 <>
                   <Button type="button" variant="outline" size="sm" onClick={() => submit("approved")} disabled={saving}>Approve</Button>
@@ -424,7 +471,7 @@ export default function PostDialog({
             </div>
             <p className="text-xs text-muted-foreground">Production stage is tracked separately from publishing status. A post is only marked published after explicit confirmation.</p>
           </section>
-        </div>
+        </fieldset>
         <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <div className="flex gap-2">
             {post?.id && onDelete && <Button type="button" variant="destructive" onClick={() => onDelete(post)} disabled={saving}>Delete Post</Button>}
@@ -432,8 +479,8 @@ export default function PostDialog({
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-            <Button type="button" onClick={() => submit("save")} disabled={saving || lockedForStaff || !form.title?.trim() || !form.client_id || !form.publish_date}>
-              {saving ? "Saving…" : post ? "Save Changes" : "Save Post"}
+            <Button type="button" onClick={() => (contentLockedForStaff ? saveNotes() : submit("save"))} disabled={saving || publishedForStaff || (!contentLockedForStaff && (!form.title?.trim() || !form.client_id || !form.publish_date))}>
+              {saving ? "Saving…" : contentLockedForStaff ? "Save notes" : post ? "Save Changes" : "Save Post"}
             </Button>
           </div>
         </DialogFooter>

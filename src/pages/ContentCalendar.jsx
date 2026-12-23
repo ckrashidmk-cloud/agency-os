@@ -33,6 +33,8 @@ import BoardView from "@/components/content/BoardView";
 import LateBadge from "@/components/content/LateBadge";
 import {
   filterByAssignment,
+  isContentLocked,
+  isMediaLocked,
   isPostLate,
   lateReason,
   postChangeError,
@@ -452,6 +454,9 @@ export default function ContentCalendar() {
     // Same rules the database enforces; checked here for a clear message.
     const ruleError = postChangeError({ current: editingPost, next: { ...(editingPost || {}), ...postData }, isAdmin });
     if (ruleError) throw new Error(ruleError);
+    if (!isAdmin && editingPost && isMediaLocked(editingPost) && (filesToUpload.length || removedAssetIds.length)) {
+      throw new Error("Only an administrator can change the media of an approved, scheduled or published post.");
+    }
     let savedPost;
     const existingPostId = editingPost?.id || partiallySavedPostRef.current;
     if (existingPostId) {
@@ -487,13 +492,14 @@ export default function ContentCalendar() {
       });
       uploadedMediaRef.current.add(uploadKey);
     }
-    if (["client_approval", "approved", "revisions", "rejected"].includes(action)) {
+    if (["client_approval", "approved", "revisions", "rejected", "reopen"].includes(action)) {
       await db.entities.ApprovalLog.create({
         post_id: postId,
         client_id: postData.client_id,
-        status: action === "approved" ? "approved" : action === "rejected" ? "rejected" : action === "revisions" ? "needs_edit" : "pending",
-        approved_by: ["approved", "rejected"].includes(action) ? user?.id : undefined,
+        status: action === "approved" ? "approved" : action === "rejected" ? "rejected" : ["revisions", "reopen"].includes(action) ? "needs_edit" : "pending",
+        approved_by: ["approved", "rejected", "reopen"].includes(action) ? user?.id : undefined,
         client_feedback: postData.client_feedback || "",
+        ...(action === "reopen" ? { action: "reopened", note: "Reopened for changes" } : {}),
       });
     }
     partiallySavedPostRef.current = null;
@@ -517,12 +523,15 @@ export default function ContentCalendar() {
     try {
       await db.entities.SocialPost.update(post.id, patch);
       if (APPROVAL_LOG_STATUS[stage]) {
+        // An admin moving an approved or scheduled post to revisions is a reopen.
+        const reopened = stage === "revisions" && isContentLocked(post);
         await db.entities.ApprovalLog.create({
           post_id: post.id,
           client_id: post.client_id,
           status: APPROVAL_LOG_STATUS[stage],
-          approved_by: ["approved", "rejected"].includes(stage) ? user?.id : undefined,
+          approved_by: ["approved", "rejected"].includes(stage) || reopened ? user?.id : undefined,
           client_feedback: post.client_feedback || "",
+          ...(reopened ? { action: "reopened", note: "Reopened for changes" } : {}),
         });
       }
       toast({ title: `Moved to ${stageLabel(stage)}`, description: post.title || undefined });

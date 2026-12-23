@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  canReopen,
   contentDashboardCounts,
+  isMediaLocked,
+  LOCKED_FIELDS,
   filterByAssignment,
   groupMyContent,
   isPostLate,
@@ -123,10 +126,6 @@ describe("approval rules (mirror of the database trigger)", () => {
     }
   });
 
-  it("lets staff edit content of an approved post without changing its stage", () => {
-    const current = { workflow_stage: "approved", status: "client_review", caption: "old" };
-    expect(postChangeError({ current, next: { ...current, caption: "new" }, isAdmin: false })).toBe("");
-  });
 
   it("stops staff changing a published post at all", () => {
     const current = { workflow_stage: "published", status: "published", caption: "old" };
@@ -157,5 +156,109 @@ describe("dashboard counts", () => {
     expect(counts.late).toHaveLength(1);
     expect(counts.dueThisWeek).toHaveLength(2);
     expect(counts.awaitingApproval).toHaveLength(2);
+  });
+});
+
+describe("approved and scheduled posts are locked for staff", () => {
+  const approved = {
+    id: "p1", client_id: "c1", workflow_stage: "approved", status: "client_review",
+    title: "Reel", caption: "old", hashtags: "#a", hashtag_groups: "#a", platform: "instagram_reel",
+    also_publish_on: ["facebook"], content_format: "reel", cover_image_url: "https://x/a.jpg", internal_notes: "",
+  };
+  const changed = {
+    title: "New", caption: "new", hashtags: "#b", hashtag_groups: "#b", platform: "facebook",
+    also_publish_on: ["linkedin"], content_format: "carousel", cover_image_url: "https://x/b.jpg",
+  };
+
+  it("covers exactly the fields in the request", () => {
+    expect([...LOCKED_FIELDS].sort()).toEqual(Object.keys(changed).sort());
+  });
+
+  for (const field of Object.keys(changed)) {
+    it(`rejects a staff change to ${field} with the reopen message`, () => {
+      expect(postChangeError({ current: approved, next: { ...approved, [field]: changed[field] }, isAdmin: false }))
+        .toBe("This post is approved. Ask an admin to reopen it.");
+    });
+  }
+
+  it("uses the scheduled wording on a scheduled post", () => {
+    const scheduled = { ...approved, workflow_stage: "scheduled", status: "scheduled" };
+    expect(postChangeError({ current: scheduled, next: { ...scheduled, caption: "new" }, isAdmin: false }))
+      .toBe("This post is scheduled. Ask an admin to reopen it.");
+  });
+
+  it("still lets staff edit internal notes", () => {
+    expect(postChangeError({ current: approved, next: { ...approved, internal_notes: "Check spelling" }, isAdmin: false })).toBe("");
+  });
+
+  it("treats missing, empty text and empty lists as no change", () => {
+    const sparse = { ...approved, caption: "", also_publish_on: [] };
+    expect(postChangeError({ current: sparse, next: { ...sparse, caption: undefined, also_publish_on: null }, isAdmin: false })).toBe("");
+  });
+
+  it("stops staff moving an approved or scheduled post to any stage", () => {
+    for (const stage of ["writing", "design", "revisions", "planned", "client_approval"]) {
+      expect(postChangeError({ current: approved, next: { ...approved, workflow_stage: stage }, isAdmin: false })).toMatch(/reopen/);
+    }
+    expect(movableStages(approved, false)).toEqual([]);
+    expect(movableStages({ ...approved, workflow_stage: "scheduled" }, false)).toEqual([]);
+  });
+
+  it("lets an admin change or reopen it", () => {
+    expect(postChangeError({ current: approved, next: { ...approved, caption: "new" }, isAdmin: true })).toBe("");
+    expect(postChangeError({ current: approved, next: { ...approved, ...stagePatch(approved, "revisions") }, isAdmin: true })).toBe("");
+    expect(canReopen(approved, true)).toBe(true);
+    expect(canReopen({ ...approved, workflow_stage: "scheduled" }, true)).toBe(true);
+  });
+
+  it("offers Reopen only to admins, and only on approved or scheduled posts", () => {
+    expect(canReopen(approved, false)).toBe(false);
+    expect(canReopen({ ...approved, workflow_stage: "writing" }, true)).toBe(false);
+    expect(canReopen({ ...approved, workflow_stage: "published", status: "published" }, true)).toBe(false);
+  });
+});
+
+describe("revisions", () => {
+  const inRevisions = { id: "p2", client_id: "c1", workflow_stage: "revisions", status: "needs_edit" };
+
+  it("lets staff move a post from revisions back to writing or design", () => {
+    for (const stage of ["writing", "design"]) {
+      expect(postChangeError({ current: inRevisions, next: { ...inRevisions, ...stagePatch(inRevisions, stage) }, isAdmin: false })).toBe("");
+    }
+    expect(movableStages(inRevisions, false)).toEqual(["writing", "design"]);
+  });
+
+  it("stops staff moving a post from revisions anywhere else", () => {
+    for (const stage of ["planned", "internal_review", "client_approval"]) {
+      expect(postChangeError({ current: inRevisions, next: { ...inRevisions, ...stagePatch(inRevisions, stage) }, isAdmin: false }))
+        .toMatch(/writing or design/);
+    }
+  });
+
+  it("does not limit admins", () => {
+    expect(postChangeError({ current: inRevisions, next: { ...inRevisions, ...stagePatch(inRevisions, "client_approval") }, isAdmin: true })).toBe("");
+  });
+});
+
+describe("post client", () => {
+  const post = { id: "p3", client_id: "c1", workflow_stage: "writing", status: "draft" };
+
+  it("stops staff changing a post's client", () => {
+    expect(postChangeError({ current: post, next: { ...post, client_id: "c2" }, isAdmin: false })).toMatch(/client/);
+  });
+
+  it("lets an admin change it", () => {
+    expect(postChangeError({ current: post, next: { ...post, client_id: "c2" }, isAdmin: true })).toBe("");
+  });
+});
+
+describe("media lock", () => {
+  it("locks media on approved, scheduled and published posts only", () => {
+    expect(isMediaLocked({ workflow_stage: "approved" })).toBe(true);
+    expect(isMediaLocked({ workflow_stage: "scheduled" })).toBe(true);
+    expect(isMediaLocked({ workflow_stage: "published" })).toBe(true);
+    expect(isMediaLocked({ status: "published" })).toBe(true);
+    expect(isMediaLocked({ workflow_stage: "client_approval" })).toBe(false);
+    expect(isMediaLocked({ workflow_stage: "revisions" })).toBe(false);
   });
 });

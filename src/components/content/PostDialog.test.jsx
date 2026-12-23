@@ -1,0 +1,86 @@
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PostDialog from "./PostDialog";
+
+const clients = [{ id: "c1", company_name: "Acme" }];
+const base = {
+  id: "p1", client_id: "c1", title: "Festive reel", caption: "Old caption", platform: "instagram_reel",
+  publish_date: "2027-01-20", internal_notes: "", reference_links: "",
+};
+const assets = [{ id: "m1", post_id: "p1", file_url: "https://x/a.jpg", asset_type: "image", file_name: "a.jpg" }];
+
+function renderDialog(post, { isAdmin = false, onSave = vi.fn().mockResolvedValue() } = {}) {
+  render(<PostDialog open onOpenChange={() => {}} post={post} clients={clients} assets={assets} isAdmin={isAdmin} onSave={onSave} />);
+  return onSave;
+}
+
+describe("PostDialog for staff on an approved post", () => {
+  const approved = { ...base, workflow_stage: "approved", status: "client_review" };
+
+  it("shows it read-only with the reopen message", () => {
+    renderDialog(approved);
+    expect(screen.getByRole("status")).toHaveTextContent("This post is approved. Ask an admin to reopen it.");
+    expect(screen.getByDisplayValue("Festive reel")).toBeDisabled();
+    expect(screen.getByDisplayValue("Old caption")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Submit for/ })).toBeNull();
+  });
+
+  it("hides adding and removing media", () => {
+    renderDialog(approved);
+    expect(screen.queryByRole("button", { name: /Add image\/video/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove a.jpg" })).toBeNull();
+  });
+
+  it("saves internal notes only", async () => {
+    const onSave = renderDialog(approved);
+    await userEvent.type(screen.getByLabelText("Internal notes"), "Fix typo");
+    await userEvent.click(screen.getByRole("button", { name: "Save notes" }));
+    expect(onSave).toHaveBeenCalledWith({ internal_notes: "Fix typo" }, [], [], { action: "notes" });
+  });
+
+  it("uses the scheduled wording on a scheduled post", () => {
+    renderDialog({ ...approved, workflow_stage: "scheduled", status: "scheduled" });
+    expect(screen.getByRole("status")).toHaveTextContent("This post is scheduled. Ask an admin to reopen it.");
+  });
+
+  it("does not offer Reopen to staff", () => {
+    renderDialog(approved);
+    expect(screen.queryByRole("button", { name: "Reopen for changes" })).toBeNull();
+  });
+});
+
+describe("PostDialog for admins", () => {
+  it("reopens an approved post to revisions", async () => {
+    const onSave = renderDialog({ ...base, workflow_stage: "approved", status: "client_review" }, { isAdmin: true });
+    expect(screen.queryByRole("status")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reopen for changes" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [data, , , options] = onSave.mock.calls[0];
+    expect(data).toMatchObject({ workflow_stage: "revisions", status: "needs_edit" });
+    expect(options).toEqual({ action: "reopen" });
+  });
+
+  it("does not show Reopen on a post in production", () => {
+    renderDialog({ ...base, workflow_stage: "writing", status: "draft" }, { isAdmin: true });
+    expect(screen.queryByRole("button", { name: "Reopen for changes" })).toBeNull();
+  });
+});
+
+describe("PostDialog for staff in revisions and writing", () => {
+  it("hides the submit buttons for a post in revisions (only writing or design are allowed)", () => {
+    renderDialog({ ...base, workflow_stage: "revisions", status: "needs_edit" });
+    expect(screen.queryByRole("button", { name: "Save Draft" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Submit for/ })).toBeNull();
+    expect(screen.getByDisplayValue("Festive reel")).not.toBeDisabled();
+  });
+
+  it("keeps editing open on a post in writing, with the client fixed", () => {
+    renderDialog({ ...base, workflow_stage: "writing", status: "draft" });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByDisplayValue("Festive reel")).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Submit for Internal Review" })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: /client/i })).toBeDisabled();
+  });
+});
