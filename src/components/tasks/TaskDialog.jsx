@@ -179,13 +179,16 @@ export default function TaskDialog({
     [field]: current[field].filter((item) => item.id !== id),
   }));
 
+  // New tasks need a client. Older tasks saved without one can still be edited and saved.
+  const clientMissing = !form.client_id && !task?.id && !persistedTaskId;
+
   const handleSave = async () => {
     if (saving) return;
     if (!form.title?.trim()) {
       toast({ title: "Task title is required", description: "Enter a short, descriptive task title.", variant: "destructive" });
       return;
     }
-    if (!form.client_id) {
+    if (clientMissing) {
       toast({ title: "Select a client", description: "Choose the client this task belongs to.", variant: "destructive" });
       return;
     }
@@ -271,6 +274,7 @@ export default function TaskDialog({
                   {clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {!form.client_id && task?.client_note && <p className="text-xs text-amber-700 dark:text-amber-300">Added as “{task.client_note}”</p>}
             </div>
             <div className="grid gap-1.5"><Label>Project</Label>
               <Select value={form.project_id || NO_SELECTION} onValueChange={(value) => set("project_id", value === NO_SELECTION ? "" : value)}>
@@ -391,7 +395,7 @@ export default function TaskDialog({
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-          <Button onClick={handleSave} disabled={!form.title?.trim() || !form.client_id || saving}>
+          <Button onClick={handleSave} disabled={!form.title?.trim() || clientMissing || saving}>
             {saving ? "Saving…" : task ? "Save Changes" : persistedTaskId ? "Finish Saving Task" : "Create Task"}
           </Button>
         </DialogFooter>

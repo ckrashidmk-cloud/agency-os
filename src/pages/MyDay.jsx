@@ -10,6 +10,8 @@ import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { readLastClient, rememberLastClient } from "@/lib/taskClient";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
@@ -33,6 +35,9 @@ const CONTENT_GROUPS = [
 
 
 
+const NOT_LISTED = "__not_listed__";
+const NO_PROJECT = "__no_project__";
+
 const TABS = [
   { key: "today", label: "Today" },
   { key: "overdue", label: "Overdue" },
@@ -53,6 +58,12 @@ export default function MyDay() {
   const [elapsed, setElapsed] = useState(0);
   const [tab, setTab] = useState("today");
   const [quickTitle, setQuickTitle] = useState("");
+  // "" = not chosen yet; NOT_LISTED = "Client not listed" with a typed name.
+  const [quickClient, setQuickClient] = useState("");
+  const [quickProject, setQuickProject] = useState("");
+  const [quickClientName, setQuickClientName] = useState("");
+  const [quickError, setQuickError] = useState("");
+  const [quickSaving, setQuickSaving] = useState(false);
   const timerRef = useRef(null);
 
   const load = async () => {
@@ -151,8 +162,38 @@ export default function MyDay() {
     }
   };
 
+  // Staff only receive the clients and projects they can access, so these lists are already limited.
+  useEffect(() => {
+    if (!lookups.loaded || !user?.id) return;
+    const last = readLastClient(user.id);
+    if (last === NOT_LISTED || lookups.clientMap[last]) setQuickClient((current) => current || last);
+  }, [lookups.loaded, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const quickProjects = quickClient && quickClient !== NOT_LISTED
+    ? lookups.projects.filter((project) => project.client_id === quickClient)
+    : lookups.projects;
+  const quickProjectClient = lookups.projectMap[quickProject]?.client_id || "";
+  const quickClientId = quickClient === NOT_LISTED ? "" : (quickClient || quickProjectClient);
+
+  const chooseQuickClient = (value) => {
+    setQuickClient(value);
+    setQuickError("");
+    // Keep the project only if it belongs to the new client.
+    if (value === NOT_LISTED || (quickProject && lookups.projectMap[quickProject]?.client_id !== value)) setQuickProject("");
+  };
+
   const quickCreate = async () => {
-    if (!quickTitle.trim()) return;
+    if (!quickTitle.trim() || quickSaving) return;
+    if (quickClient === NOT_LISTED && !quickClientName.trim()) {
+      setQuickError("Enter the client's name.");
+      return;
+    }
+    if (quickClient !== NOT_LISTED && !quickClientId) {
+      setQuickError("Choose a client, or choose “Client not listed”.");
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError("");
     try {
       await db.entities.Task.create({
         title: quickTitle.trim(),
@@ -160,11 +201,22 @@ export default function MyDay() {
         status: "todo",
         priority: "medium",
         deadline: todayISO(),
+        client_id: quickClientId,
+        ...(quickProject ? { project_id: quickProject } : {}),
+        ...(quickClient === NOT_LISTED ? { client_note: quickClientName.trim() } : {}),
       });
+      rememberLastClient(user.id, quickClient === NOT_LISTED ? NOT_LISTED : quickClientId);
+      if (!quickClient) setQuickClient(quickClientId);
       setQuickTitle("");
+      setQuickClientName("");
+      setQuickProject("");
       load();
     } catch (e) {
       console.error(e);
+      // Keep everything that was typed so the user can retry.
+      setQuickError(e?.message || "Could not add the task. Please try again.");
+    } finally {
+      setQuickSaving(false);
     }
   };
 
@@ -235,18 +287,51 @@ export default function MyDay() {
         </div>
       )}
 
-      <div className="mb-6 flex gap-2">
-        <Input
-          value={quickTitle}
-          onChange={(e) => setQuickTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && quickCreate()}
-          placeholder="Quick add a task for today…"
-          className="flex-1"
-        />
-        <Button onClick={quickCreate} disabled={!quickTitle.trim()}>
-          <Plus className="mr-2 h-4 w-4" /> Add
-        </Button>
-      </div>
+      <form
+        className="mb-6 space-y-2"
+        aria-label="Quick add a task"
+        onSubmit={(e) => { e.preventDefault(); quickCreate(); }}
+      >
+        <div className="flex gap-2">
+          <Input
+            value={quickTitle}
+            onChange={(e) => setQuickTitle(e.target.value)}
+            placeholder="Quick add a task for today…"
+            aria-label="Task title"
+            className="flex-1"
+          />
+          <Button type="submit" disabled={!quickTitle.trim() || quickSaving}>
+            <Plus className="mr-2 h-4 w-4" /> {quickSaving ? "Adding…" : "Add"}
+          </Button>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Select value={quickClient || undefined} onValueChange={chooseQuickClient}>
+            <SelectTrigger aria-label="Client"><SelectValue placeholder="Client (required)" /></SelectTrigger>
+            <SelectContent>
+              {lookups.clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}
+              <SelectItem value={NOT_LISTED}>Client not listed</SelectItem>
+            </SelectContent>
+          </Select>
+          {quickClient === NOT_LISTED ? (
+            <Input
+              value={quickClientName}
+              onChange={(e) => { setQuickClientName(e.target.value); setQuickError(""); }}
+              placeholder="Client name"
+              aria-label="Client name"
+              maxLength={200}
+            />
+          ) : (
+            <Select value={quickProject || NO_PROJECT} onValueChange={(value) => { setQuickProject(value === NO_PROJECT ? "" : value); setQuickError(""); }}>
+              <SelectTrigger aria-label="Project"><SelectValue placeholder="Project (optional)" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_PROJECT}>No project</SelectItem>
+                {quickProjects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        {quickError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{quickError}</p>}
+      </form>
 
       {myContentCount > 0 && (
         <section className="mb-6 rounded-xl border p-4" aria-labelledby="my-content-heading">

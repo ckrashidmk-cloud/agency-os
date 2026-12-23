@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Timer, Play, Square, Plus, Clock, DollarSign, ListChecks } from "lucide-react";
 import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
+import { taskClientId } from "@/lib/taskClient";
 
 
 
@@ -152,7 +153,8 @@ export default function TimeTracking() {
   const taskMap = Object.fromEntries(tasks.map((task) => [task.id, task]));
   const activeTask = activeLog ? taskMap[activeLog.task_id] : null;
   const activeProject = activeTask ? lookups.projectMap[activeTask.project_id] : null;
-  const activeClient = activeProject ? lookups.clientMap[activeProject.client_id] : null;
+  // Time entries take their client from the task: its own client first, then its project's.
+  const activeClient = lookups.clientMap[taskClientId(activeTask, lookups.projectMap)] || null;
 
   return (
     <div>
@@ -194,7 +196,7 @@ export default function TimeTracking() {
                 <SelectContent>
                   {tasks.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
-                      {[lookups.clientMap[lookups.projectMap[t.project_id]?.client_id]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ")}
+                      {[lookups.clientMap[taskClientId(t, lookups.projectMap)]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ")}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -233,7 +235,7 @@ export default function TimeTracking() {
                   {taskMap[l.task_id]?.title || "—"}
                   {(() => {
                     const project = lookups.projectMap[taskMap[l.task_id]?.project_id];
-                    const client = lookups.clientMap[project?.client_id];
+                    const client = lookups.clientMap[taskClientId(taskMap[l.task_id], lookups.projectMap)];
                     return (client || project) ? (
                       <p className="text-xs text-muted-foreground">
                         {[client?.company_name, project?.name].filter(Boolean).join(" · ")}
@@ -274,7 +276,7 @@ export default function TimeTracking() {
                 <SelectContent>
                   {tasks.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
-                      {[lookups.clientMap[lookups.projectMap[t.project_id]?.client_id]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ")}
+                      {[lookups.clientMap[taskClientId(t, lookups.projectMap)]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ")}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const TASK = { id: "t1", title: "Write launch post", status: "todo", priority: "high", project_id: "p1", workflow_id: "wf1", workflow_stage_id: "st1" };
@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   dialogProps: null,
   sheetProps: null,
+  user: { id: "admin-1", role: "admin" },
+  clients: [],
+  projects: [],
+  users: [],
 }));
 
 // Each list is a function so a test can make it fail, then succeed on retry.
@@ -25,9 +29,17 @@ vi.mock("@/lib/dataClient", () => {
 });
 vi.mock("@/lib/remoteWorkService", () => ({ remoteWorkService: { listAvailability: () => mocks.lists.Availability() } }));
 vi.mock("@/lib/customerPortalService", () => ({ customerPortalService: { uploadPrivateFile: vi.fn() } }));
-vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
+// Staff only receive the clients they can access from the server; tests pass that list in.
 vi.mock("@/hooks/useLookups", () => ({
-  useLookups: () => ({ users: [], clients: [], projects: [], userMap: {}, clientMap: {}, projectMap: {} }),
+  useLookups: () => ({
+    users: mocks.users,
+    clients: mocks.clients,
+    projects: mocks.projects,
+    userMap: Object.fromEntries(mocks.users.map((u) => [u.id, u])),
+    clientMap: Object.fromEntries(mocks.clients.map((c) => [c.id, c])),
+    projectMap: Object.fromEntries(mocks.projects.map((p) => [p.id, p])),
+  }),
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/components/tasks/TaskKanban", () => ({
@@ -65,6 +77,10 @@ describe("Tasks loading", () => {
     mocks.update.mockImplementation(async (id, patch) => ({ ...TASK, ...patch, id }));
     mocks.dialogProps = null;
     mocks.sheetProps = null;
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.clients = [];
+    mocks.projects = [];
+    mocks.users = [];
   });
 
   it("shows the full error with Try again when Tasks fails, never the empty state", async () => {
@@ -155,5 +171,151 @@ describe("Tasks loading", () => {
     await screen.findByText("Write launch post");
     await act(() => mocks.sheetProps.onPublishCustomerDelivery(TASK, { title: "Final", description: "", files: [] }));
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "No customer job is linked" }));
+  });
+});
+
+const ACME = { id: "c1", company_name: "Acme" };
+const BETA = { id: "c2", company_name: "Beta" };
+const LOGO = { id: "n1", title: "Logo tweak", status: "todo", priority: "medium", client_id: "", client_note: "Bright Bakery", assigned_to: "staff-1" };
+const FLYER = { id: "n2", title: "Flyer", status: "todo", priority: "medium", project_id: "p-none", assigned_to: "staff-2" };
+const BROCHURE = { id: "t2", title: "Brochure", status: "todo", priority: "medium", client_id: "c1", assigned_to: "staff-2" };
+const BANNER = { id: "t3", title: "Banner", status: "todo", priority: "medium", project_id: "p-beta", assigned_to: "staff-2" };
+
+function clientSetup({ user = { id: "admin-1", role: "admin" }, clients = [ACME, BETA] } = {}) {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  allLoad();
+  mocks.lists.Task = ok([LOGO, FLYER, BROCHURE, BANNER]);
+  mocks.user = user;
+  mocks.clients = clients;
+  mocks.projects = [{ id: "p-none", name: "Loose ends", client_id: "" }, { id: "p-beta", name: "Beta site", client_id: "c2" }];
+  mocks.users = [];
+  mocks.toast.mockReset();
+  mocks.update.mockReset();
+  mocks.update.mockImplementation(async (id, patch) => ({ id, ...patch }));
+}
+
+async function openList(user) {
+  await screen.findByText("Logo tweak");
+  await user.click(screen.getByRole("tab", { name: "List" }));
+  return screen.findByRole("table");
+}
+
+async function choose(user, combobox, optionName) {
+  await user.click(combobox);
+  await user.click(await screen.findByRole("option", { name: optionName }));
+}
+
+describe("Needs client (admin)", () => {
+  beforeEach(() => clientSetup());
+
+  it("counts tasks with no client on the task or its project, and filters to them", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    await screen.findByText("Logo tweak");
+    const pill = screen.getByRole("button", { name: /Needs client/ });
+    expect(pill).toHaveTextContent("2");
+    await user.click(pill);
+    const board = screen.getByRole("list", { name: "Board" });
+    expect(within(board).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Logo tweak", "Flyer"]);
+  });
+
+  it("labels those tasks, with the typed client name, and sets a client from the row", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    expect(within(table).getByText("Needs client: Bright Bakery")).toBeInTheDocument();
+    expect(within(table).getByText("Needs client")).toBeInTheDocument();
+    await choose(user, within(table).getByRole("combobox", { name: "Set client for Logo tweak" }), "Acme");
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("n1", { client_id: "c1", client_note: "" }));
+    await waitFor(() => expect(within(table).queryByText("Needs client: Bright Bakery")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Needs client/ })).toHaveTextContent("1");
+  });
+
+  it("sets a client on several tasks after confirming, skipping other clients' projects and reporting failures", async () => {
+    mocks.update.mockImplementation(async (id, patch) => {
+      if (id === "n2") throw new Error("Network down");
+      return { id, ...patch };
+    });
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    for (const title of ["Logo tweak", "Flyer", "Banner"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
+    const bar = screen.getByLabelText("Selected tasks");
+    expect(bar).toHaveTextContent("3 selected");
+    await choose(user, within(bar).getByRole("combobox", { name: "Client for selected tasks" }), "Acme");
+    await user.click(within(bar).getByRole("button", { name: "Set client" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading")).toHaveTextContent("Set client on 2 tasks?");
+    expect(dialog).toHaveTextContent("1 will be skipped because their project belongs to a different client");
+    expect(within(dialog).getByText("Banner")).toBeInTheDocument();
+    expect(mocks.update).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Change 2 tasks" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.update).toHaveBeenCalledTimes(2);
+    expect(mocks.update).toHaveBeenCalledWith("n1", { client_id: "c1", client_note: "" });
+    expect(mocks.update).not.toHaveBeenCalledWith("t3", expect.anything());
+    const report = screen.getByText(/set to Acme/).closest("[role=status]");
+    expect(report).toHaveTextContent("1 task set to Acme.");
+    expect(report).toHaveTextContent("Failed (1)");
+    expect(report).toHaveTextContent("Flyer: Network down");
+    expect(report).toHaveTextContent("Skipped (1)");
+    expect(report).toHaveTextContent("Banner");
+    // The failed task stays selected for a retry.
+    expect(within(table).getByRole("checkbox", { name: "Select Flyer" })).toHaveAttribute("data-state", "checked");
+    expect(within(table).getByRole("checkbox", { name: "Select Logo tweak" })).toHaveAttribute("data-state", "unchecked");
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Some tasks were not changed" }));
+  });
+
+  it("will not set a client that conflicts with the task's project", async () => {
+    render(<Tasks />);
+    await screen.findByText("Logo tweak");
+    let result;
+    await act(async () => { result = await mocks.sheetProps.onSetClient(BANNER, "c1"); });
+    expect(result).toBe(false);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Client not set", description: "Its project belongs to a different client." }));
+  });
+});
+
+describe("Needs client (staff)", () => {
+  beforeEach(() => clientSetup({ user: { id: "staff-1", role: "user" }, clients: [ACME] }));
+
+  it("shows the label and a picker of only their clients on tasks they can edit, without the admin tools", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />);
+    const table = await openList(user);
+    expect(screen.queryByRole("button", { name: /Needs client/ })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Flyer")).not.toBeInTheDocument();
+    await user.click(within(table).getByRole("combobox", { name: "Set client for Logo tweak" }));
+    const options = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Acme"]);
+    await user.click(screen.getByRole("option", { name: "Acme" }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("n1", { client_id: "c1", client_note: "" }));
+  });
+
+  it("cannot set a client they cannot access", async () => {
+    render(<Tasks />);
+    await screen.findByText("Logo tweak");
+    await act(() => mocks.sheetProps.onSetClient(LOGO, "c2"));
+    expect(mocks.update).not.toHaveBeenCalled();
+    await expect(mocks.dialogProps.onSave({ title: "Logo tweak", client_id: "c2", assigned_to: "staff-1" }, [], "n1"))
+      .rejects.toThrow("You can only choose clients you can access.");
+  });
+
+  it("can still save other changes to an old task that has no client", async () => {
+    render(<Tasks />);
+    await screen.findByText("Logo tweak");
+    await act(() => mocks.dialogProps.onSave({ title: "Logo tweak v2", client_id: "", assigned_to: "staff-1" }, [], "n1"));
+    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Logo tweak v2", client_id: "" }));
+  });
+
+  it("clears the client note when the full form sets a client", async () => {
+    render(<Tasks />);
+    await screen.findByText("Logo tweak");
+    await act(() => mocks.dialogProps.onSave({ title: "Logo tweak", client_id: "c1", assigned_to: "staff-1" }, [], "n1"));
+    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ client_id: "c1", client_note: "" }));
   });
 });

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { NeedsClientBadge, TaskClientPicker } from "@/components/tasks/NeedsClient";
+import { taskNeedsClient } from "@/lib/taskClient";
 import { CalendarDays, Clock3, ExternalLink, FileText, MessageCircle, Pencil, Send, UploadCloud, UserRound } from "lucide-react";
 import {
   Sheet,
@@ -52,6 +54,8 @@ export default function TaskDetailsSheet({
   onAddComment,
   customerJob,
   customerJobsUnavailable = false,
+  clients = [],
+  onSetClient,
   customerDeliveries = [],
   onPublishCustomerDelivery,
 }) {
@@ -140,7 +144,17 @@ export default function TaskDetailsSheet({
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           {task.description && <section><h3 className="mb-2 text-sm font-semibold">Description</h3><p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{task.description}</p></section>}
           <section className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-card p-3">
-            <div><Label className="text-xs text-muted-foreground">Client</Label><p className="mt-1 text-sm font-medium">{client?.company_name || "—"}</p></div>
+            <div>
+              <Label className="text-xs text-muted-foreground">Client</Label>
+              {client || !taskNeedsClient(task, lookups.projectMap) ? (
+                <p className="mt-1 text-sm font-medium">{client?.company_name || "—"}</p>
+              ) : (
+                <div className="mt-1 space-y-1.5">
+                  <NeedsClientBadge note={task.client_note} />
+                  {canEdit && onSetClient && <TaskClientPicker task={task} clients={clients} onSetClient={onSetClient} />}
+                </div>
+              )}
+            </div>
             <div><Label className="text-xs text-muted-foreground">Project</Label><p className="mt-1 text-sm font-medium">{project?.name || "—"}</p></div>
             <div>
               <Label className="text-xs text-muted-foreground">Assignee</Label>

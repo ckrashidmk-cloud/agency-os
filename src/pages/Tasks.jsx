@@ -11,6 +11,10 @@ import TaskDialog from "@/components/tasks/TaskDialog";
 import TaskDetailsSheet from "@/components/tasks/TaskDetailsSheet";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NeedsClientBadge, TaskClientPicker } from "@/components/tasks/NeedsClient";
+import { projectConflict, taskClientId, taskNeedsClient } from "@/lib/taskClient";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,6 +34,7 @@ import {
   Kanban,
   Trash2,
   SlidersHorizontal,
+  UserRoundX,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -125,6 +130,11 @@ export default function Tasks() {
   const [dashboardFilter, setDashboardFilter] = useState("all");
   const [sort, setSort] = useState({ field: "deadline", direction: "asc" });
   const [savingTaskIds, setSavingTaskIds] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkClient, setBulkClient] = useState("");
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkReport, setBulkReport] = useState(null);
   const uploadedFileUrls = useRef(new Map());
   const isAdmin = user?.role === "admin";
 
@@ -182,7 +192,8 @@ export default function Tasks() {
     inProgress: accessibleTasks.filter((task) => task.status === "in_progress").length,
     completed: accessibleTasks.filter((task) => task.status === "done").length,
     overdue: accessibleTasks.filter((task) => task.deadline && isBefore(parseISO(task.deadline), today) && task.status !== "done").length,
-  }), [accessibleTasks, today]);
+    needsClient: accessibleTasks.filter((task) => taskNeedsClient(task, lookups.projectMap)).length,
+  }), [accessibleTasks, today, lookups.projectMap]);
 
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => {
@@ -196,7 +207,7 @@ export default function Tasks() {
     const query = filters.search.trim().toLowerCase();
     const filtered = accessibleTasks.filter((task) => {
       const project = lookups.projectMap[task.project_id];
-      const clientId = task.client_id || project?.client_id || "";
+      const clientId = taskClientId(task, lookups.projectMap);
       const client = lookups.clientMap[clientId];
       const text = [task.title, task.description, project?.name, client?.company_name]
         .filter(Boolean)
@@ -219,6 +230,7 @@ export default function Tasks() {
       if (dashboardFilter === "in_progress" && task.status !== "in_progress") return false;
       if (dashboardFilter === "done" && task.status !== "done") return false;
       if (dashboardFilter === "overdue" && !over) return false;
+      if (dashboardFilter === "needs_client" && !taskNeedsClient(task, lookups.projectMap)) return false;
       return true;
     });
     return filtered.sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9));
@@ -297,6 +309,74 @@ export default function Tasks() {
     setDialogOpen(true);
   };
 
+  // Staff only receive the clients they can access, so lookups.clients is already limited for them.
+  const clientCheck = (task, clientId) => {
+    if (!canManageTask(task)) return "You can only change tasks assigned to you or your direct reports.";
+    if (!lookups.clientMap[clientId]) return "You can only choose clients you can access.";
+    if (projectConflict(task, clientId, lookups.projectMap)) return "Its project belongs to a different client.";
+    return "";
+  };
+
+  /** Sets only client_id (and clears the quick-add client note). */
+  const saveTaskClient = async (task, clientId) => {
+    const changes = { client_id: clientId, client_note: "" };
+    const result = await db.entities.Task.update(task.id, changes);
+    setTasks((current) => current.map((item) => item.id === task.id ? { ...item, ...(result && typeof result === "object" ? result : {}), ...changes } : item));
+  };
+
+  const setTaskClient = async (task, clientId) => {
+    const problem = clientCheck(task, clientId);
+    if (problem) {
+      toast({ title: "Client not set", description: problem, variant: "destructive" });
+      return false;
+    }
+    try {
+      await saveTaskClient(task, clientId);
+      toast({ title: "Client set", description: `${task.title} → ${lookups.clientMap[clientId]?.company_name || "client"}` });
+      return true;
+    } catch (error) {
+      console.error("Setting task client failed:", error);
+      toast({ title: "Could not set the client", description: error.message || "Please try again.", variant: "destructive" });
+      return false;
+    }
+  };
+
+  const selectedTasks = tasks.filter((task) => selectedIds.includes(task.id));
+  const bulkPlan = { change: [], skipped: [] };
+  for (const task of selectedTasks) {
+    if (bulkClient && clientCheck(task, bulkClient)) bulkPlan.skipped.push(task);
+    else bulkPlan.change.push(task);
+  }
+  const toggleSelected = (taskId, checked) => setSelectedIds((current) => (
+    checked ? [...new Set([...current, taskId])] : current.filter((id) => id !== taskId)
+  ));
+
+  const runBulkSetClient = async () => {
+    if (!bulkClient || bulkSaving) return;
+    setBulkSaving(true);
+    const { change, skipped } = bulkPlan;
+    const results = await Promise.allSettled(change.map((task) => saveTaskClient(task, bulkClient)));
+    const failed = [];
+    let changed = 0;
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") changed += 1;
+      else {
+        console.error("Setting task client failed:", result.reason);
+        failed.push({ task: change[index], message: result.reason?.message || "Could not save." });
+      }
+    });
+    // Keep the failed ones selected so they can be retried.
+    setSelectedIds(failed.map(({ task }) => task.id));
+    setBulkReport({ changed, failed, skipped, clientName: lookups.clientMap[bulkClient]?.company_name || "the client" });
+    setBulkConfirmOpen(false);
+    setBulkSaving(false);
+    toast({
+      title: failed.length ? "Some tasks were not changed" : "Client set",
+      description: `${changed} changed${failed.length ? `, ${failed.length} failed` : ""}${skipped.length ? `, ${skipped.length} skipped` : ""}.`,
+      variant: failed.length ? "destructive" : undefined,
+    });
+  };
+
   const handleSave = async (formData, files = [], taskId = "") => {
     if (!isAdmin && !managedMemberIds.length && !taskId) throw new Error("Only administrators and staff managers can create team tasks.");
     const existing = tasks.find((task) => task.id === taskId) || editing;
@@ -312,6 +392,11 @@ export default function Tasks() {
     if (!isAdmin && formData.reviewer_id && ![user?.id, ...managedMemberIds].includes(formData.reviewer_id)) {
       throw new Error("You can only assign reviewers to yourself or your direct reports.");
     }
+    if (!isAdmin && formData.client_id && formData.client_id !== existing?.client_id
+      && !lookups.clientMap[formData.client_id]) {
+      throw new Error("You can only choose clients you can access.");
+    }
+    if (formData.client_id && existing?.client_note) formData = { ...formData, client_note: "" };
     if (workflowsUnavailable) {
       // Without the workflow lists the dialog cannot show the real choice; keep what is stored.
       formData = { ...formData };
@@ -485,11 +570,12 @@ export default function Tasks() {
 
       {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Task summary">
+      <section className={cn("grid grid-cols-2 gap-3", isAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4")} aria-label="Task summary">
         <StatPill label="Total Tasks" value={counts.total} icon={ListTodo} color="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardFilter === "all"} onClick={() => handleStatClick("all")} />
         <StatPill label="In Progress" value={counts.inProgress} icon={Clock3} color="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardFilter === "in_progress"} onClick={() => handleStatClick("in_progress")} />
         <StatPill label="Completed" value={counts.completed} icon={CheckCircle2} color="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={dashboardFilter === "done"} onClick={() => handleStatClick("done")} />
         <StatPill label="Overdue" value={counts.overdue} icon={AlertTriangle} color={counts.overdue ? "border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "overdue"} onClick={() => handleStatClick("overdue")} />
+        {isAdmin && <StatPill label="Needs client" value={counts.needsClient} icon={UserRoundX} color={counts.needsClient ? "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "needs_client"} onClick={() => handleStatClick("needs_client")} />}
       </section>
 
       <section className="space-y-3 rounded-xl border border-emerald-950/10 bg-white/85 p-3 shadow-sm dark:bg-card sm:p-4" aria-label="Task filters">
@@ -605,10 +691,51 @@ export default function Tasks() {
       ) : view === "kanban" ? (
         <TaskKanban tasks={filteredTasks} lookups={lookups} onOpen={(task) => setSelectedTaskId(task.id)} onMove={handleMove} />
       ) : (
+        <div className="space-y-3">
+        {isAdmin && bulkReport && (
+          <div role="status" className="rounded-lg border border-border bg-card p-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <p><strong>{bulkReport.changed}</strong> task{bulkReport.changed === 1 ? "" : "s"} set to {bulkReport.clientName}.</p>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setBulkReport(null)}>Dismiss</Button>
+            </div>
+            {bulkReport.failed.length > 0 && (
+              <div className="mt-2 text-rose-700 dark:text-rose-300">
+                <p className="font-medium">Failed ({bulkReport.failed.length}) — still selected, so you can try again:</p>
+                <ul className="ml-5 list-disc">{bulkReport.failed.map(({ task, message }) => <li key={task.id}>{task.title}: {message}</li>)}</ul>
+              </div>
+            )}
+            {bulkReport.skipped.length > 0 && (
+              <div className="mt-2 text-amber-800 dark:text-amber-300">
+                <p className="font-medium">Skipped ({bulkReport.skipped.length}) — their project belongs to a different client:</p>
+                <ul className="ml-5 list-disc">{bulkReport.skipped.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        )}
+        {isAdmin && selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/30" aria-label="Selected tasks">
+            <span className="font-medium">{selectedIds.length} selected</span>
+            <Select value={bulkClient || undefined} onValueChange={setBulkClient}>
+              <SelectTrigger aria-label="Client for selected tasks" className="h-8 w-52"><SelectValue placeholder="Choose client" /></SelectTrigger>
+              <SelectContent>{lookups.clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}</SelectContent>
+            </Select>
+            <Button type="button" size="sm" disabled={!bulkClient} onClick={() => setBulkConfirmOpen(true)}>Set client</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds([])}>Clear selection</Button>
+          </div>
+        )}
         <div className="overflow-x-auto rounded-xl border border-emerald-950/10 bg-white shadow-sm dark:bg-card">
           <table className="w-full min-w-[1080px] text-sm">
             <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100">
               <tr>
+                {isAdmin && (
+                  <th scope="col" className="w-10 px-3 py-3">
+                    <Checkbox
+                      aria-label="Select all shown tasks"
+                      checked={sortedTasks.length > 0 && sortedTasks.every((task) => selectedIds.includes(task.id))}
+                      onCheckedChange={(checked) => setSelectedIds(checked ? sortedTasks.map((task) => task.id) : [])}
+                    />
+                  </th>
+                )}
                 <SortableHeading label="Task" field="title" sort={sort} onSort={changeSort} />
                 <SortableHeading label="Client" field="client" sort={sort} onSort={changeSort} />
                 <SortableHeading label="Project" field="project" sort={sort} onSort={changeSort} />
@@ -629,12 +756,24 @@ export default function Tasks() {
                 const checklist = readArray(task.checklist_json);
                 return (
                   <tr key={task.id} className="transition-colors hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20">
+                    {isAdmin && (
+                      <td className="px-3 py-3">
+                        <Checkbox aria-label={`Select ${task.title}`} checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => toggleSelected(task.id, checked === true)} />
+                      </td>
+                    )}
                     <td className="max-w-[280px] px-3 py-3">
                       <button type="button" onClick={() => setSelectedTaskId(task.id)} className="text-left font-medium hover:text-emerald-800 focus-visible:outline-none focus-visible:underline dark:hover:text-emerald-300">{task.title}</button>
                       {checklist.length > 0 && <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground">{checklist.filter((item) => item.done).length}/{checklist.length}</span>}
                       {task.description && <p className="mt-0.5 truncate text-xs text-muted-foreground">{task.description}</p>}
                     </td>
-                    <td className="px-3 py-3">{client?.company_name || client?.name || "—"}</td>
+                    <td className="px-3 py-3">
+                      {client ? (client.company_name || client.name) : taskNeedsClient(task, lookups.projectMap) ? (
+                        <div className="flex flex-col items-start gap-1.5">
+                          <NeedsClientBadge note={task.client_note} />
+                          {canManageTask(task) && <TaskClientPicker task={task} clients={lookups.clients} onSetClient={setTaskClient} />}
+                        </div>
+                      ) : "—"}
+                    </td>
                     <td className="px-3 py-3">{project?.name || "—"}</td>
                     <td className="px-3 py-3">
                       {assignee ? <span className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-semibold text-emerald-950">{initials(assignee)}</span>{assignee.full_name || assignee.email}</span> : "—"}
@@ -650,7 +789,31 @@ export default function Tasks() {
             </tbody>
           </table>
         </div>
+        </div>
       )}
+
+      <Dialog open={bulkConfirmOpen} onOpenChange={(open) => { if (!bulkSaving) setBulkConfirmOpen(open); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Set client on {bulkPlan.change.length} task{bulkPlan.change.length === 1 ? "" : "s"}?</DialogTitle>
+            <DialogDescription>
+              {bulkPlan.change.length} task{bulkPlan.change.length === 1 ? "" : "s"} will be set to {lookups.clientMap[bulkClient]?.company_name || "this client"}. Only the client changes; any “client not listed” note is cleared.
+            </DialogDescription>
+          </DialogHeader>
+          {bulkPlan.skipped.length > 0 && (
+            <div className="text-sm text-amber-800 dark:text-amber-300">
+              <p className="font-medium">{bulkPlan.skipped.length} will be skipped because their project belongs to a different client:</p>
+              <ul className="ml-5 list-disc">{bulkPlan.skipped.map((task) => <li key={task.id}>{task.title}</li>)}</ul>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setBulkConfirmOpen(false)} disabled={bulkSaving}>Cancel</Button>
+            <Button type="button" onClick={runBulkSetClient} disabled={bulkSaving || bulkPlan.change.length === 0}>
+              {bulkSaving ? "Saving…" : `Change ${bulkPlan.change.length} task${bulkPlan.change.length === 1 ? "" : "s"}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <TaskDialog
         open={dialogOpen}
@@ -681,6 +844,8 @@ export default function Tasks() {
         onAddComment={handleAddComment}
         customerJob={selectedCustomerJob}
         customerJobsUnavailable={customerJobsUnavailable}
+        clients={lookups.clients || []}
+        onSetClient={setTaskClient}
         customerDeliveries={selectedJobDeliveries}
         onPublishCustomerDelivery={publishCustomerDelivery}
       />

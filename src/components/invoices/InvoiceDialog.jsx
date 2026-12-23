@@ -93,7 +93,7 @@ export default function InvoiceDialog({
     if (form.project_id) return task.project_id === form.project_id;
     if (!form.client_id) return true;
     const project = projects.find((item) => item.id === task.project_id);
-    return project?.client_id === form.client_id;
+    return (task.client_id || project?.client_id) === form.client_id;
   }), [tasks, projects, form.project_id, form.client_id]);
   const totalAmount = form.items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0);
 

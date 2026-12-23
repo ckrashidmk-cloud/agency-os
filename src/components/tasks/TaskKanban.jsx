@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { NeedsClientBadge } from "@/components/tasks/NeedsClient";
+import { taskNeedsClient } from "@/lib/taskClient";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { AlertTriangle, Calendar, CheckSquare, Clock, GripVertical, MoreVertical } from "lucide-react";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
@@ -78,7 +80,11 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
         {task.description && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{task.description}</p>}
 
         <div className="mt-2 flex min-w-0 flex-col gap-1">
-          <span className="truncate text-xs font-medium text-emerald-950 dark:text-emerald-100">{client?.company_name || client?.name || "No client"}</span>
+          {client
+            ? <span className="truncate text-xs font-medium text-emerald-950 dark:text-emerald-100">{client.company_name || client.name}</span>
+            : taskNeedsClient(task, projectMap)
+              ? <NeedsClientBadge note={task.client_note} className="self-start" />
+              : <span className="truncate text-xs font-medium text-emerald-950 dark:text-emerald-100">No client</span>}
           <span className="truncate text-[11px] text-muted-foreground">{project?.name || "No project"}</span>
         </div>
 
