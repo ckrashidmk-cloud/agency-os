@@ -1,10 +1,18 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { technicalError } from "@/lib/technicalError";
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,30}$/;
 
 function throwSupabaseError(error, fallback) {
   if (error?.code === "23505") throw new Error("That username is already in use. Choose another username.");
-  throw new Error(error?.message || fallback);
+  // Messages that name tables, rules or codes go to Technical details; plain ones
+  // (for example from the database's own checks) are shown as they are.
+  const message = error?.message || "";
+  if (!message) throw new Error(fallback);
+  if (/relation|polic|row-level|violates|constraint|permission denied|schema|column|function|table|PGRST|JWT|supabase/i.test(message)) {
+    throw technicalError(fallback, message);
+  }
+  throw new Error(message);
 }
 
 export const userSettingsService = {
@@ -34,7 +42,7 @@ export const userSettingsService = {
         .order("created_at", { ascending: false })
         .limit(10),
     ]);
-    if (accountError) throwSupabaseError(accountError, "Could not load your account profile. Apply the user settings migration and try again.");
+    if (accountError) throwSupabaseError(accountError, "Could not load your account profile. Try again.");
     if (auditError) throwSupabaseError(auditError, "Could not load recent security activity.");
     return { authUser, account, audit: audit || [] };
   },

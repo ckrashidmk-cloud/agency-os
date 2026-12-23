@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { technicalError } from "@/lib/technicalError";
 
 async function diagnoseFunctionEndpoint() {
   const projectUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, "");
@@ -31,6 +32,8 @@ async function diagnoseFunctionEndpoint() {
   return null;
 }
 
+const NOT_SET_UP = "The sign-in settings service is not set up on the server yet.";
+
 async function invoke(action, settings) {
   const client = requireSupabase();
   const { data, error } = await client.functions.invoke("manage-auth-settings", {
@@ -38,24 +41,29 @@ async function invoke(action, settings) {
   });
   if (error) {
     let detail = error.message;
+    let plain = "";
     if (typeof error.context?.clone === "function") {
       try {
         const context = error.context;
         const body = await context.clone().json();
         if (context.status === 404 || body.code === "NOT_FOUND") {
+          plain = NOT_SET_UP;
           detail = "The Supabase Edge Function manage-auth-settings is not deployed. Apply the latest database migrations, then deploy it with `supabase functions deploy manage-auth-settings`.";
         } else {
           detail = body.error || body.message || detail;
         }
       } catch {
         if (error.context.status === 404) {
+          plain = NOT_SET_UP;
           detail = "The Supabase Edge Function manage-auth-settings is not deployed. Apply the latest database migrations, then deploy it with `supabase functions deploy manage-auth-settings`.";
         }
       }
     } else if (/failed to send a request/i.test(detail)) {
+      plain = "Could not reach the sign-in settings service. Check your connection and try again.";
       detail = await diagnoseFunctionEndpoint()
         || "Could not reach the Supabase manage-auth-settings Edge Function. Check that it is deployed and that its CORS settings allow this app's origin.";
     }
+    if (plain) throw technicalError(plain, detail);
     throw new Error(detail || "Authentication settings could not be loaded.");
   }
   return data;

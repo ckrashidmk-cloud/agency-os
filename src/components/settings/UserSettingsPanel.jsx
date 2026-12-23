@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { userSettingsService } from "@/lib/userSettingsService";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+import TechnicalDetails from "@/components/settings/TechnicalDetails";
 import { useToast } from "@/components/ui/use-toast";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,7 @@ export default function UserSettingsPanel({ section } = {}) {
   const [audit, setAudit] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [loadErrorDetail, setLoadErrorDetail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [avatarFile, setAvatarFile] = useState(null);
   const [profileEditing, setProfileEditing] = useState(false);
@@ -95,6 +97,7 @@ export default function UserSettingsPanel({ section } = {}) {
     }
     setLoading(true);
     setLoadError("");
+    setLoadErrorDetail("");
     try {
       const result = await userSettingsService.getAccount();
       setAccount(result);
@@ -105,6 +108,7 @@ export default function UserSettingsPanel({ section } = {}) {
     } catch (error) {
       console.error("User settings load failed:", error);
       setLoadError(error.message || "Could not load account settings.");
+      setLoadErrorDetail(error.technical || "");
     } finally {
       setLoading(false);
     }
@@ -218,7 +222,7 @@ export default function UserSettingsPanel({ section } = {}) {
       setAccount(refreshed);
       setAudit(refreshed.audit);
       setPendingEmail(refreshed.authUser.email?.toLowerCase() === next ? "" : (refreshed.authUser.new_email || next));
-      toast({ title: "Verification requested", description: `Supabase sent the required confirmation email. Your current email remains ${account.authUser.email} until the change is confirmed.` });
+      toast({ title: "Verification requested", description: `We sent a confirmation email. Your current email remains ${account.authUser.email} until the change is confirmed.` });
     } catch (error) {
       toast({ title: "Could not request email change", description: error.message || "Please try again.", variant: "destructive" });
     } finally {
@@ -246,7 +250,7 @@ export default function UserSettingsPanel({ section } = {}) {
     try {
       await userSettingsService.updatePassword(passwords.next, passwords.current);
       setPasswords({ current: "", next: "", confirm: "" });
-      toast({ title: "Password updated", description: "Supabase confirmed your password change." });
+      toast({ title: "Password updated", description: "Your password was changed." });
       await loadAccount();
     } catch (error) {
       toast({ title: "Could not update password", description: error.message || "Please try again.", variant: "destructive" });
@@ -260,9 +264,9 @@ export default function UserSettingsPanel({ section } = {}) {
     setResetSending(true);
     try {
       await userSettingsService.sendPasswordReset(account.authUser.email);
-      toast({ title: "Password recovery requested", description: `If delivery is configured, Supabase will send recovery instructions to ${account.authUser.email}.` });
+      toast({ title: "Password recovery requested", description: `If email delivery is set up, recovery instructions will be sent to ${account.authUser.email}.` });
     } catch (error) {
-      toast({ title: "Could not request recovery email", description: error.message || "Check Supabase email delivery settings.", variant: "destructive" });
+      toast({ title: "Could not request recovery email", description: error.message || "Please try again later.", variant: "destructive" });
     } finally {
       setResetSending(false);
     }
@@ -278,7 +282,7 @@ export default function UserSettingsPanel({ section } = {}) {
     setOtherSessionsLoading(true);
     try {
       await userSettingsService.signOutOtherSessions();
-      toast({ title: "Other sessions signed out", description: "Supabase invalidated other sessions. This session remains active." });
+      toast({ title: "Other sessions signed out", description: "Other devices were signed out. You stay signed in here." });
     } catch (error) {
       toast({ title: "Could not sign out other sessions", description: error.message || "Please try again.", variant: "destructive" });
     } finally {
@@ -325,6 +329,7 @@ export default function UserSettingsPanel({ section } = {}) {
       {!section && <PageHeader title="User Settings" description="Manage your own profile, sign-in email, password, and account security." action={null} />}
       {preview && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Development preview: this page is for interface review only. Sign in with a real account to read or change personal settings.</div>}
       {loadError && !preview && <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert"><AlertCircle className="h-4 w-4 shrink-0" />{loadError}<Button variant="outline" size="sm" className="ml-auto" onClick={loadAccount}>Retry</Button></div>}
+      {loadError && !preview && loadErrorDetail && <TechnicalDetails isAdmin={user?.role === "admin"}><p>{loadErrorDetail}</p></TechnicalDetails>}
 
       {show("profile") && <>
       <SettingsCard title="Account profile" description="Update your display name and profile photo. Your assigned role is controlled by the administrator system." icon={UserRound}>
@@ -359,7 +364,7 @@ export default function UserSettingsPanel({ section } = {}) {
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Change username" description="Username is separate from your Supabase sign-in email and can contain letters, numbers, and underscores." icon={UserRound}>
+      <SettingsCard title="Change username" description="Your username is separate from your sign-in email and can contain letters, numbers and underscores." icon={UserRound}>
         <form onSubmit={saveUsername} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="grid gap-1.5"><Label htmlFor="current-username">Current username</Label><Input id="current-username" value={profile?.username || "Not set"} readOnly /></div>
@@ -377,7 +382,7 @@ export default function UserSettingsPanel({ section } = {}) {
       </>}
 
       {show("security") && <>
-      <SettingsCard title="Change email address" description="Supabase requires email verification before a new sign-in address becomes active." icon={Mail}>
+      <SettingsCard title="Change email address" description="A new sign-in address works only after you confirm it from your email." icon={Mail}>
         <form onSubmit={changeEmail} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="current-account-email">Current email address</Label><Input id="current-account-email" value={currentUser?.email || ""} readOnly /></div>
@@ -385,13 +390,13 @@ export default function UserSettingsPanel({ section } = {}) {
             <div className="grid gap-1.5"><Label htmlFor="confirm-account-email">Confirm new email address</Label><Input id="confirm-account-email" type="email" value={confirmEmail} disabled={busy || emailSaving} onChange={(event) => setConfirmEmail(event.target.value)} required /></div>
             {emailIdentity && <div className="grid gap-1.5"><Label htmlFor="email-current-password">Current password</Label><Input id="email-current-password" type="password" autoComplete="current-password" value={emailPassword} disabled={busy || emailSaving} onChange={(event) => setEmailPassword(event.target.value)} required /></div>}
           </div>
-          {pendingEmail && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Email change pending verification for {pendingEmail}. Your active sign-in email remains {currentUser?.email} until Supabase confirms the change.</p>}
-          <p className="text-xs text-muted-foreground">{emailIdentity ? "Reauthentication with your current password is required." : "Your current verified Google session will be used to request the change. Confirm the verification links sent by Supabase."}</p>
+          {pendingEmail && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Email change pending verification for {pendingEmail}. Your active sign-in email remains {currentUser?.email} until the change is confirmed.</p>}
+          <p className="text-xs text-muted-foreground">{emailIdentity ? "Reauthentication with your current password is required." : "Your current Google sign-in will be used to request the change. Then confirm the links we email you."}</p>
           <Button type="submit" disabled={busy || emailSaving || !newEmail.trim() || !confirmEmail.trim() || (emailIdentity && !emailPassword)}>{emailSaving ? "Requesting verification…" : "Send verification email"}</Button>
         </form>
       </SettingsCard>
 
-      <SettingsCard title="Change password" description={emailIdentity ? "Reauthenticate with your current password before updating it." : "This account has no email/password identity. Use Supabase's password recovery flow to securely set a password."} icon={KeyRound}>
+      <SettingsCard title="Change password" description={emailIdentity ? "Reauthenticate with your current password before updating it." : "This account signs in with Google and has no password yet. Request a recovery link to set one."} icon={KeyRound}>
         {emailIdentity ? <form onSubmit={changePassword} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type={showPasswords ? "text" : "password"} autoComplete="current-password" value={passwords.current} disabled={busy || passwordSaving} onChange={(event) => setPasswords((current) => ({ ...current, current: event.target.value }))} required /></div>
@@ -407,12 +412,12 @@ export default function UserSettingsPanel({ section } = {}) {
           {passwords.confirm && passwords.next !== passwords.confirm && <p className="text-sm text-rose-700" role="alert">The new passwords do not match.</p>}
           <Button type="submit" disabled={busy || passwordSaving || !passwords.current || !passwordValid || passwords.next !== passwords.confirm}>{passwordSaving ? "Updating…" : "Update password"}</Button>
         </form> : <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">No password is stored or retrieved by this app. Supabase will send a secure password recovery link to your verified account email.</p>
+          <p className="text-sm text-muted-foreground">This app never stores or shows your password. A secure recovery link will be sent to your account email.</p>
           <Button variant="outline" onClick={sendPasswordReset} disabled={busy || resetSending}>{resetSending ? "Sending…" : "Send password setup / recovery email"}</Button>
         </div>}
       </SettingsCard>
 
-      <SettingsCard title="Security" description="Review real account status and manage sessions supported by Supabase Auth." icon={ShieldCheck}>
+      <SettingsCard title="Security" description="Check your account status and sign out other devices." icon={ShieldCheck}>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border p-4"><p className="text-sm font-medium">Email verification</p><p className="mt-1 text-sm text-muted-foreground">{currentUser?.email_confirmed_at ? `Verified ${formatTimestamp(currentUser.email_confirmed_at)}` : "Not verified"}</p></div>
           <div className="rounded-lg border p-4"><p className="text-sm font-medium">Google login connection</p><p className="mt-1 text-sm text-muted-foreground">{googleConnected ? "Google identity connected to this account" : "No Google identity connected to this account"}</p></div>

@@ -18,6 +18,7 @@ import { APP_MODULES, useWorkspaceSettings } from "@/lib/WorkspaceSettingsContex
 import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
 import { emailSettingsService } from "@/lib/emailSettingsService";
+import TechnicalDetails from "@/components/settings/TechnicalDetails";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
 import UserSettingsPanel from "@/components/settings/UserSettingsPanel";
@@ -215,6 +216,7 @@ export default function Settings() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authSaving, setAuthSaving] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [authErrorDetail, setAuthErrorDetail] = useState("");
   const [authCheckedAt, setAuthCheckedAt] = useState("");
   const savedAuthRef = useRef(DEFAULT_AUTH_SETTINGS);
   const [authLoaded, setAuthLoaded] = useState(false);
@@ -266,6 +268,7 @@ export default function Settings() {
   const loadAuthSettings = async () => {
     setAuthLoading(true);
     setAuthError("");
+    setAuthErrorDetail("");
     if (!isAdminUser) {
       setAuthLoading(false);
       return;
@@ -290,7 +293,8 @@ export default function Settings() {
       setAuthCheckedAt(new Date().toLocaleString());
     } catch (loadError) {
       console.error("Authentication settings load failed:", loadError);
-      setAuthError(loadError.message || "Authentication settings could not be loaded.");
+      setAuthError(loadError.message || "Sign-in settings could not be loaded.");
+      setAuthErrorDetail(loadError.technical || "");
     } finally {
       setAuthLoading(false);
     }
@@ -308,7 +312,7 @@ export default function Settings() {
       else setEmailStatus({ state: "issues", issues: status.configurationIssues || [] });
     } catch (loadError) {
       console.error("Email status check failed:", loadError);
-      setEmailStatus({ state: "unknown", error: loadError?.message || "" });
+      setEmailStatus({ state: "unknown", error: loadError?.message || "", technical: loadError?.technical || "" });
     }
   };
 
@@ -561,11 +565,15 @@ export default function Settings() {
             <div className="divide-y divide-border">
               {APP_MODULES.map((module) => (
                 <div key={module.key} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-                  <div><p className="text-sm font-medium">{module.label}</p><p className="text-xs text-muted-foreground">{module.path}</p></div>
+                  <p className="text-sm font-medium">{module.label}</p>
                   <Switch checked={module.key === "dashboard" || form.enabled_modules?.[module.key] !== false} disabled={module.key === "dashboard"} onCheckedChange={(checked) => setModuleEnabled(module.key, checked)} aria-label={`Enable ${module.label} module`} />
                 </div>
               ))}
             </div>
+            <TechnicalDetails>
+              <p>Page addresses: {APP_MODULES.map((module) => `${module.label} ${module.path}`).join(", ")}.</p>
+              <p>Module switches control navigation and page access only. Record access is enforced separately by row-level security (RLS) policies in the database.</p>
+            </TechnicalDetails>
             <div className="mt-4 grid max-w-sm gap-1.5">
               <Label>Default landing page</Label>
                 <Select value={form.default_landing_page} onValueChange={(value) => update("default_landing_page", value)}>
@@ -577,14 +585,14 @@ export default function Settings() {
                 </Select>
             </div>
           </SettingsCard>
-          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Module switches control app navigation and page access. They are not a substitute for backend record-level authorization.</p>
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Turning a module off hides it from the menu and closes its pages. It does not change who can see the records themselves.</p>
           </fieldset>
       </>
     ),
     "workflows": () => (
       <>
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Workflow configuration" description="Workflows and their stages are stored as Workspace Workflow and WorkflowStage records." icon={GitBranch}>
+          <SettingsCard title="Workflow configuration" description="Workflows and their stages." icon={GitBranch}>
             {workflowLoading ? <div className="py-8 text-center text-sm text-muted-foreground" role="status">Loading workflows…</div>
               : workflowError ? <div className="flex items-center justify-between gap-3 text-sm text-rose-700" role="alert"><span>{workflowError}</span><Button variant="outline" size="sm" onClick={loadWorkflows}>Retry</Button></div>
                 : workflows.length ? <div className="divide-y divide-border">
@@ -597,6 +605,7 @@ export default function Settings() {
                 </div>
                 : <p className="py-4 text-sm text-muted-foreground">No workflows configured yet.</p>}
             <div className="mt-4 flex flex-wrap gap-2"><AdminShortcut to="/workflows"><Workflow className="h-4 w-4" />Open workflow manager</AdminShortcut></div>
+            <TechnicalDetails><p>Stored as Workflow and WorkflowStage records.</p></TechnicalDetails>
           </SettingsCard>
           </fieldset>
       </>
@@ -607,9 +616,9 @@ export default function Settings() {
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
           <SettingsCard title="Role-based access" description="The account system supports administrators, standard users, and invite-only customer accounts." icon={ShieldCheck}>
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4 text-emerald-700" />Administrator</div><p className="text-sm text-muted-foreground">Manages team invitations, workspace settings, workflows, and administrative actions enforced by server-side role checks and database policies.</p></div>
+              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4 text-emerald-700" />Administrator</div><p className="text-sm text-muted-foreground">Manages team invitations, workspace settings, workflows and other admin actions.</p></div>
               <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Standard user</div><p className="text-sm text-muted-foreground">Uses assigned work and permitted modules. The app does not currently support custom role definitions or per-module role grants.</p></div>
-              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Customer</div><p className="text-sm text-muted-foreground">Uses a separate portal and can access only the Client record linked to the account, enforced by database row-level security.</p></div>
+              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Customer</div><p className="text-sm text-muted-foreground">Uses a separate portal and sees only their own client account.</p></div>
             </div>
             <div className="mt-4">
             <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
@@ -625,7 +634,8 @@ export default function Settings() {
             </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-2"><AdminShortcut to="/staff">Manage team members</AdminShortcut></div>
-            <p className="mt-4 text-xs text-muted-foreground">Data access is enforced by database row-level security. UI controls do not replace backend authorization.</p>
+            <p className="mt-4 text-xs text-muted-foreground">These limits are checked on the server, not only hidden in the app.</p>
+            <TechnicalDetails><p>Admin actions are enforced by server-side role checks. Record access, including the customer limit, is enforced by row-level security (RLS) policies in the database.</p></TechnicalDetails>
           </SettingsCard>
           </fieldset>
       </>
@@ -633,16 +643,17 @@ export default function Settings() {
     "sign-in": () => (
       <>
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Sign-in and account controls" description="These application-level controls are enforced by sign-in checks and database access policies. They do not change Supabase provider credentials." icon={Shield}>
-            {!isSupabaseConfigured && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">Supabase is not configured. Authentication settings cannot be loaded or changed.</p>}
+          <SettingsCard title="Sign-in and account controls" description="Choose how people can sign in and join." icon={Shield}>
+            {!isSupabaseConfigured && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">This copy of the app is not connected to its server, so sign-in settings cannot be loaded or changed.</p>}
             {authError && <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert">{authError}</div>}
+            {authError && authErrorDetail && <TechnicalDetails><p>{authErrorDetail}</p></TechnicalDetails>}
             {authLoading
               ? <div className="py-8 text-center text-sm text-muted-foreground" role="status">Checking…</div>
               : !authLoaded
                 ? <div className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm text-muted-foreground" role="status"><span>The sign-in settings could not be checked, so they are not shown.</span><Button variant="outline" size="sm" onClick={loadAuthSettings}>Retry</Button></div>
                 : <div className="divide-y divide-border">
                 {[
-                  ["google_login_enabled", "Google login", "Allow new Google sign-ins through this app. Supabase Google provider must also be enabled."],
+                  ["google_login_enabled", "Google login", "Allow new sign-ins with Google. Works only if Sign-in providers below shows Google as turned on."],
                   ["email_password_enabled", "Email and password login", "Allow email/password sign-in and registration through this app."],
                   ["email_verification_required", "Require verified email", "Block unverified accounts from application and database access. Recommended: enabled."],
                   ["staff_invitations_enabled", "Staff invitations", "Allow administrators to create or resend staff invitations."],
@@ -665,20 +676,21 @@ export default function Settings() {
             </div>
           </SettingsCard>
 
-          <SettingsCard title="Provider diagnostics" description="Provider status is read from Supabase Auth. Credentials and secrets are never returned to this page." icon={Plug}>
+          <SettingsCard title="Sign-in providers" description="Whether each sign-in method is turned on. No passwords or keys are shown here." icon={Plug}>
             {authLoading ? <p className="text-sm text-muted-foreground" role="status">Checking…</p> : authProviders ? <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Google provider</p><p className={`mt-1 text-sm ${authProviders.google ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.google ? "Configured in Supabase" : "Not enabled in Supabase"}</p></div>
-              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Email provider</p><p className={`mt-1 text-sm ${authProviders.email ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.email ? "Available in Supabase" : "Not enabled in Supabase"}</p></div>
-              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Supabase email verification</p><p className="mt-1 text-sm">{authProviders.emailVerificationRequired ? "Required" : "Auto-confirm enabled"}</p></div>
+              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Google provider</p><p className={`mt-1 text-sm ${authProviders.google ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.google ? "Turned on" : "Not turned on"}</p></div>
+              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Email provider</p><p className={`mt-1 text-sm ${authProviders.email ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{authProviders.email ? "Turned on" : "Not turned on"}</p></div>
+              <div className="rounded-lg border p-4"><p className="text-sm font-medium">Email confirmation</p><p className="mt-1 text-sm">{authProviders.emailVerificationRequired ? "Required" : "Not required: new accounts are confirmed automatically"}</p></div>
             </div> : <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" role="status"><span>Could not check the sign-in providers.</span><Button variant="outline" size="sm" onClick={loadAuthSettings}>Retry</Button></div>}
             {authCheckedAt && <p className="mt-3 text-xs text-muted-foreground">Last checked: {authCheckedAt}</p>}
-            <div className="mt-4 space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
+            <TechnicalDetails>
+              <p>Switches here are app-level controls, enforced by sign-in checks and database access policies. They do not change Supabase Auth (GoTrue) provider credentials. Provider status is read from Supabase Auth.</p>
               <p><span className="font-medium">Supabase OAuth callback:</span> <code className="break-all">{import.meta.env.VITE_SUPABASE_URL ? `${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, "")}/auth/v1/callback` : "Set VITE_SUPABASE_URL to show the callback URL."}</code></p>
               <p><span className="font-medium">Application redirect:</span> <code>{typeof window !== "undefined" ? window.location.origin : ""}/invite/accept</code> and <code>{typeof window !== "undefined" ? window.location.origin : ""}/reset-password</code></p>
               <p><span className="font-medium">Development login bypass:</span> {isDevelopmentAuthBypass ? "Enabled for this local development session only (read-only)." : "Disabled."} Production builds reject the bypass.</p>
-            </div>
-            <p className="mt-4 text-xs text-muted-foreground">Changing the Google app switch does not disable or delete the provider in Supabase GoTrue. Provider credentials, site URL, SMTP delivery, and allowed redirects must be configured in Supabase Dashboard. <a className="inline-flex items-center gap-1 text-primary underline" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase Dashboard <ExternalLink className="h-3 w-3" /></a></p>
-            <p className="mt-2 text-xs text-muted-foreground">Configuration setup and deployment steps are documented in the project README. Bypass status is display-only and cannot be changed from this screen.</p>
+              <p>Changing the Google app switch does not disable or delete the provider in Supabase GoTrue. Provider credentials, site URL, SMTP delivery, and allowed redirects must be configured in Supabase Dashboard. <a className="inline-flex items-center gap-1 text-primary underline" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase Dashboard <ExternalLink className="h-3 w-3" /></a></p>
+              <p>Setup and deployment steps are in the project README. Bypass status is display-only.</p>
+            </TechnicalDetails>
           </SettingsCard>
           </fieldset>
       </>
@@ -725,6 +737,12 @@ export default function Settings() {
             </div>
             <div className="mt-4"><AdminShortcut to="/settings/email-sender">Open email sender settings</AdminShortcut></div>
             <p className="mt-4 text-xs text-muted-foreground">No passwords or keys are entered on this page.</p>
+            <TechnicalDetails>
+              <p>Email is sent through Resend by the manage-email-settings Edge Function; its status comes from that function's check.</p>
+              {emailStatus.state === "unknown" && (emailStatus.technical || emailStatus.error) && <p>Last email check failed: {emailStatus.technical || emailStatus.error}</p>}
+              <p>Uploads are stored in the agency-assets Supabase Storage bucket.</p>
+              <p>Invoice payments use the create-checkout-session and stripe-webhook Edge Functions, with keys kept as Edge Function secrets.</p>
+            </TechnicalDetails>
           </SettingsCard>
           <SettingsCard title="Notifications" description="Which emails the app sends." icon={AlertCircle}>
             <p className="text-sm text-muted-foreground">Emails are sent for staff and customer invitations, staff welcome messages and test emails. Emails about task assignments, due dates, approvals and client feedback are not sent yet.</p>

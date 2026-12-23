@@ -383,3 +383,50 @@ describe("Settings status checks", () => {
     expect(screen.getByText("Could not check the sign-in providers.")).toBeInTheDocument();
   });
 });
+
+// The words the normal view must not use. Closed "Technical details" panels are left out.
+const TECHNICAL = /supabase|\bRLS\b|row-level|edge function|database polic|GoTrue|WorkflowStage|\/auth\/v1|\/invite\/accept|\/reset-password|\/my-day|\/content-calendar/i;
+function visibleText(container) {
+  const copy = container.cloneNode(true);
+  copy.querySelectorAll("details").forEach((panel) => panel.remove());
+  return copy.textContent;
+}
+
+describe("Settings plain words", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.settings = { ...SETTINGS };
+    mocks.auth.getAdmin.mockResolvedValue({
+      settings: { google_login_enabled: true },
+      providers: { google: true, email: true, emailVerificationRequired: true },
+    });
+  });
+
+  for (const section of ["business", "region", "proposal-terms", "modules", "workflows", "team-access", "sign-in", "integrations", "import"]) {
+    it(`${section} uses plain words outside Technical details`, async () => {
+      const { container } = renderSettings(`/settings/${section}`);
+      await screen.findByRole("navigation", { name: "Settings sections" });
+      await waitFor(() => expect(screen.queryByText("Checking…")).not.toBeInTheDocument());
+      expect(visibleText(container)).not.toMatch(TECHNICAL);
+    });
+  }
+
+  it("keeps the technical names in a closed panel", async () => {
+    const { container } = renderSettings("/settings/sign-in");
+    expect((await screen.findAllByText("Turned on")).length).toBe(2);
+    const panels = [...container.querySelectorAll("details")];
+    expect(panels.length).toBeGreaterThan(0);
+    expect(panels.every((panel) => !panel.open)).toBe(true);
+    expect(panels.map((panel) => panel.textContent).join(" ")).toMatch(/Supabase OAuth callback/);
+    expect(within(panels[0]).getByText("Technical details")).toBeInTheDocument();
+  });
+
+  it("shows a plain error, with the technical cause in the closed panel", async () => {
+    const { technicalError } = await import("@/lib/technicalError");
+    mocks.auth.getAdmin.mockRejectedValue(technicalError("The sign-in settings service is not set up on the server yet.", "The Supabase Edge Function manage-auth-settings is not deployed."));
+    const { container } = renderSettings("/settings/sign-in");
+    expect(await screen.findByText("The sign-in settings service is not set up on the server yet.")).toBeInTheDocument();
+    expect(visibleText(container)).not.toMatch(TECHNICAL);
+    expect([...container.querySelectorAll("details")].map((panel) => panel.textContent).join(" ")).toContain("manage-auth-settings is not deployed");
+  });
+});

@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { technicalError } from "@/lib/technicalError";
 
 const FUNCTION_NAME = "manage-email-settings";
 const SAVABLE_SETTINGS = [
@@ -38,16 +39,16 @@ async function invoke(action, payload = {}) {
       }
     }
     if (response?.status === 404) {
-      throw new Error(`The ${FUNCTION_NAME} Edge Function is not deployed. Deploy it with supabase functions deploy ${FUNCTION_NAME}.`);
+      throw technicalError("The email service is not set up on the server yet.", `The ${FUNCTION_NAME} Edge Function is not deployed. Deploy it with supabase functions deploy ${FUNCTION_NAME}.`);
     }
     if (error.name === "FunctionsFetchError") {
       const detail = error.cause instanceof Error ? error.cause.message : error.message;
-      throw new Error(`Could not reach the ${FUNCTION_NAME} Edge Function. Check that it is deployed and that Supabase URL, network access, and CORS are configured. ${detail || ""}`.trim());
+      throw technicalError("Could not reach the email service. Check your connection and try again.", `Could not reach the ${FUNCTION_NAME} Edge Function. Check that it is deployed and that Supabase URL, network access, and CORS are configured. ${detail || ""}`.trim());
     }
     if (error.name === "FunctionsRelayError") {
-      throw new Error(`Supabase could not relay the ${FUNCTION_NAME} request. ${error.message || "Check Edge Function deployment and gateway status."}`);
+      throw technicalError("The email service did not answer. Try again.", `Supabase could not relay the ${FUNCTION_NAME} request. ${error.message || "Check Edge Function deployment and gateway status."}`);
     }
-    throw new Error(error.message || "Email settings request failed. Check Supabase connectivity and Edge Function logs.");
+    throw technicalError("The email settings request failed. Try again.", error.message || "Check Supabase connectivity and Edge Function logs.");
   }
   if (data?.error) {
     const requestError = new Error(data.error);

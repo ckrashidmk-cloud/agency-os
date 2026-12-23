@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/use-toast";
 import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar";
 import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConflictError } from "@/lib/unsavedChanges";
 import { emailSettingsService } from "@/lib/emailSettingsService";
+import TechnicalDetails from "@/components/settings/TechnicalDetails";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -137,6 +138,7 @@ export default function EmailSettingsPanel({ section } = {}) {
   const [saving, setSaving] = useState(false);
   const [checkingDomain, setCheckingDomain] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [loadErrorDetail, setLoadErrorDetail] = useState("");
   const [activityError, setActivityError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [testRecipient, setTestRecipient] = useState("");
@@ -186,6 +188,7 @@ export default function EmailSettingsPanel({ section } = {}) {
   const refresh = useCallback(async (action = "status") => {
     setLoading(true);
     setLoadError("");
+    setLoadErrorDetail("");
     if (preview) {
       setStatus(null);
       setLoadError("Email configuration is available only to a signed-in administrator.");
@@ -221,6 +224,7 @@ export default function EmailSettingsPanel({ section } = {}) {
     } catch (error) {
       console.error("Email configuration status failed:", error);
       setLoadError(error.message || "Could not load email configuration.");
+      setLoadErrorDetail(error.technical || "");
     } finally {
       setLoading(false);
     }
@@ -387,11 +391,12 @@ export default function EmailSettingsPanel({ section } = {}) {
   return (
     <div className="space-y-5">
       {loadError && <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{loadError}</span><Button variant="outline" size="sm" className="ml-auto" onClick={() => refresh()} disabled={loading}>Retry</Button></div>}
+      {loadError && loadErrorDetail && <TechnicalDetails><p>{loadErrorDetail}</p></TechnicalDetails>}
 
       {show("sender") && <>
       <section className="rounded-xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
-          <div className="flex items-start gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"><Mail className="h-4 w-4" /></span><div><h2 className="font-semibold">Email provider configuration</h2><p className="mt-1 text-sm text-muted-foreground">Configure non-secret sender settings. Resend credentials remain in Supabase Edge Function secrets.</p></div></div>
+          <div className="flex items-start gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"><Mail className="h-4 w-4" /></span><div><h2 className="font-semibold">Email provider configuration</h2><p className="mt-1 text-sm text-muted-foreground">Who emails come from, and the app address used in email links. The sending key is kept on the server, not in this page.</p></div></div>
           <div className="flex gap-2"><Button variant="outline" onClick={() => refresh("verify")} disabled={loading || saving} className="gap-2"><ShieldCheck className="h-4 w-4" />Verify configuration</Button><Button variant="outline" onClick={() => refresh()} disabled={loading || saving} className="gap-2"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button></div>
         </div>
         <div className="space-y-5 p-5">
@@ -410,7 +415,7 @@ export default function EmailSettingsPanel({ section } = {}) {
       </section>
 
       <section className="rounded-xl border bg-card shadow-sm">
-        <div className="border-b px-5 py-4"><h2 className="font-semibold">Resend API key management</h2><p className="mt-1 text-sm text-muted-foreground">The key is only managed in Supabase Edge Function secrets. It is never submitted to or stored by this browser.</p></div>
+        <div className="border-b px-5 py-4"><h2 className="font-semibold">Sending key</h2><p className="mt-1 text-sm text-muted-foreground">The Resend key that lets the app send email. It is kept on the server and is never shown or stored in this browser.</p></div>
         <div className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-2 text-sm"><StatusIcon status={statusState === "checking" ? "checking" : statusState === "unknown" ? "unable_to_check" : status?.apiKeyStatus || "not_configured"} /><span>API key: {statusState === "checking" ? "Checking…" : statusState === "unknown" ? "Could not check" : status?.apiKeyStatus === "verified" ? "OK — verified with Resend (value hidden)" : status?.apiKeyStatus === "failed" ? "Configured but rejected by Resend (value hidden)" : status?.apiKeyStatus === "unable_to_check" ? "Configured; authentication could not be checked (value hidden)" : "Not configured"}</span>{status?.apiKeyUpdatedAt && <span className="text-muted-foreground">· Updated {formatTime(status.apiKeyUpdatedAt)}</span>}</div>
           <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setKeyDialog(status?.apiKeyConfigured ? "replace" : "configure")}>{status?.apiKeyConfigured ? "Replace key" : "Configure key"}</Button>{status?.apiKeyConfigured && <><Button variant="outline" onClick={() => setKeyDialog("rotate")} className="gap-2"><RotateCw className="h-4 w-4" />Rotate</Button><Button variant="destructive" onClick={() => { setKeyRemovalConfirmed(false); setKeyDialog("remove"); }} className="gap-2"><Trash2 className="h-4 w-4" />Remove</Button></>}</div>
@@ -469,14 +474,37 @@ export default function EmailSettingsPanel({ section } = {}) {
       </>}
 
       {show("sender") && <>
-      <section className="rounded-xl border bg-muted/30 p-4"><div className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" /><div><p className="text-sm font-medium">Secure server-side secrets</p><p className="mt-1 text-sm text-muted-foreground">Keep <code>RESEND_API_KEY</code> and <code>APP_SITE_URL</code> in Supabase Edge Function secrets. The sender address and display name are saved in Email sending settings. The API key is never sent to or stored by the browser.</p><a className="mt-2 inline-flex items-center gap-1 text-sm text-primary underline" href="https://supabase.com/dashboard/project/kpxqjpzilsfsyeusubyb/functions/secrets" target="_blank" rel="noreferrer">Open project Edge Function secrets <ExternalLink className="h-3 w-3" /></a></div></div></section>
+      <TechnicalDetails>
+        <p>Keep <code>RESEND_API_KEY</code> and <code>APP_SITE_URL</code> in Supabase Edge Function secrets. The sender address and display name are saved with these email settings. The API key is never sent to or stored by the browser.</p>
+        <a className="inline-flex min-h-11 items-center gap-1 text-primary underline" href={`https://supabase.com/dashboard/project/${PROJECT_REF}/functions/secrets`} target="_blank" rel="noreferrer">Open project Edge Function secrets <ExternalLink className="h-3 w-3" /></a>
+      </TechnicalDetails>
       </>}
 
       {(!section || section === "sender" || section === "templates") && (
         <UnsavedChangesBar dirty={dirty} saving={saving} error={saveError} onSave={saveSettings} onDiscard={discard} />
       )}
 
-      <Dialog open={Boolean(keyDialog)} onOpenChange={(open) => !open && setKeyDialog("")}><DialogContent><DialogHeader><DialogTitle>{secretDialogTitle}</DialogTitle><DialogDescription>Edge Function secrets cannot be securely changed by a normal Supabase Edge Function at runtime. No key has been sent or saved by this page.</DialogDescription></DialogHeader><div className="space-y-3 text-sm"><p>{keyDialog === "remove" ? "To remove the current Resend key, confirm below to reveal the Supabase CLI command. This page cannot remove it directly." : "Use the Supabase Dashboard secret manager, or run the command below in a trusted terminal. Replacing a key overwrites the existing secret; rotation should also revoke the old key in Resend."}</p>{keyDialog === "remove" && !keyRemovalConfirmed ? <Button variant="destructive" onClick={() => setKeyRemovalConfirmed(true)} className="gap-2"><Trash2 className="h-4 w-4" />Confirm removal instructions</Button> : <div className="flex items-start gap-2 rounded-md border bg-muted p-3"><code className="min-w-0 flex-1 break-all">{keyDialog === "remove" ? secretUnsetCommand : secretSetCommand}</code><Button variant="ghost" size="icon" onClick={() => copyText(keyDialog === "remove" ? secretUnsetCommand : secretSetCommand)} aria-label="Copy secret command"><Copy className="h-4 w-4" /></Button></div>}<p className="text-xs text-muted-foreground">Replace the placeholder only in your trusted terminal. Do not paste keys into this UI, source code, logs, chat, or frontend environment variables. Then return here and select Verify configuration.</p></div><DialogFooter><Button variant="outline" onClick={() => setKeyDialog("")}>Close</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(keyDialog)} onOpenChange={(open) => !open && setKeyDialog("")}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{secretDialogTitle}</DialogTitle>
+            <DialogDescription>For safety, the sending key cannot be changed from this page. Nothing has been sent or saved.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p>{keyDialog === "remove"
+              ? "Whoever manages the app's server can remove the key. Email stops sending until a new key is added."
+              : "Whoever manages the app's server can add or replace the key. Replacing it overwrites the old one; when rotating, also cancel the old key with Resend. Then come back and press Verify configuration."}</p>
+            <TechnicalDetails>
+              <p>Edge Function secrets cannot be changed securely by an Edge Function at runtime. Use the Supabase Dashboard secret manager, or run the command below in a trusted terminal.</p>
+              {keyDialog === "remove" && !keyRemovalConfirmed
+                ? <Button variant="destructive" onClick={() => setKeyRemovalConfirmed(true)} className="gap-2"><Trash2 className="h-4 w-4" />Show removal command</Button>
+                : <div className="flex items-start gap-2 rounded-md border bg-muted p-3"><code className="min-w-0 flex-1 break-all">{keyDialog === "remove" ? secretUnsetCommand : secretSetCommand}</code><Button variant="ghost" size="icon" onClick={() => copyText(keyDialog === "remove" ? secretUnsetCommand : secretSetCommand)} aria-label="Copy secret command"><Copy className="h-4 w-4" /></Button></div>}
+              <p>Replace the placeholder only in your trusted terminal. Do not paste keys into this page, source code, logs, chat or frontend environment variables.</p>
+            </TechnicalDetails>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setKeyDialog("")}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmTest} onOpenChange={(open) => !sending && setConfirmTest(open)}><DialogContent><DialogHeader><DialogTitle>Send a real test email?</DialogTitle><DialogDescription>This sends “{testSubject || settings.test_subject}” to <strong>{testRecipient.trim()}</strong>. Resend acceptance does not confirm final delivery.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setConfirmTest(false)} disabled={sending}>Cancel</Button><Button onClick={sendTest} disabled={sending} className="gap-2">{sending ? <><Loader2 className="h-4 w-4 animate-spin" />Sending…</> : <><Send className="h-4 w-4" />Confirm and send</>}</Button></DialogFooter></DialogContent></Dialog>
 
