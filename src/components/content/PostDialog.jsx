@@ -5,11 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { PLATFORMS } from "./platforms";
+import { CONTENT_FORMATS, PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
-import { Trash2, Upload } from "lucide-react";
+import { Copy, Trash2, Upload } from "lucide-react";
 
-const CONTENT_FORMATS = ["Single image", "Carousel", "Reel", "Story", "Short video", "Long-form video", "Text post", "Other"];
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const DEFAULT_POST_STAGES = ["planned", "writing", "design", "internal_review", "client_approval", "approved", "scheduled", "published", "revisions", "rejected", "failed"];
@@ -31,8 +30,11 @@ export default function PostDialog({
   workflowStages = DEFAULT_POST_STAGES,
   presetDate,
   isAdmin = false,
+  defaultTimezone,
+  initialValues,
   onSave,
   onDelete,
+  onDuplicate,
 }) {
   const { toast } = useToast();
   const inputRef = useRef(null);
@@ -40,6 +42,9 @@ export default function PostDialog({
   const [files, setFiles] = useState([]);
   const [removedAssetIds, setRemovedAssetIds] = useState([]);
   const [form, setForm] = useState({});
+  // Read through a ref so settings loading late never resets a form that is being typed in.
+  const defaultTimezoneRef = useRef(defaultTimezone);
+  defaultTimezoneRef.current = defaultTimezone;
   const previewUrls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files]);
 
   useEffect(() => () => previewUrls.forEach((url) => URL.revokeObjectURL(url)), [previewUrls]);
@@ -48,34 +53,37 @@ export default function PostDialog({
     if (!open) return;
     setFiles([]);
     setRemovedAssetIds([]);
+    // `initialValues` pre-fills a new post (used by Duplicate); `post` is an existing post being edited.
+    const source = post || initialValues;
     setForm({
-      title: post?.title || "",
-      caption: post?.caption || "",
-      client_id: post?.client_id || clientId || "",
-      campaign_id: post?.campaign_id || "",
-      platform: post?.platform || "instagram_post",
-      content_format: post?.content_format || "",
-      creative_deadline: post?.creative_deadline || "",
-      approval_deadline: post?.approval_deadline || "",
-      client_feedback: post?.client_feedback || "",
-      publish_date: post?.publish_date?.slice(0, 10) || presetDate || todayISO(),
-      publish_time: post?.publish_time || "",
-      timezone: post?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-      assigned_copywriter: post?.assigned_copywriter || "",
-      assigned_designer: post?.assigned_designer || "",
-      account_manager: post?.account_manager || "",
-      workflow_stage: post?.workflow_stage || "planned",
-      status: post?.status || "draft",
-      creative_brief: post?.creative_brief || "",
-      design_instructions: post?.design_instructions || "",
-      reference_links: post?.reference_links || "",
-      internal_notes: post?.internal_notes || "",
-      hashtag_groups: post?.hashtag_groups || "",
-      audio_link: post?.audio_link || "",
-      whiteboard_link: post?.whiteboard_link || "",
-      cover_image_url: post?.cover_image_url || "",
+      title: source?.title || "",
+      caption: source?.caption || "",
+      client_id: source?.client_id || clientId || "",
+      campaign_id: source?.campaign_id || "",
+      platform: source?.platform || "instagram_post",
+      content_format: source?.content_format || "",
+      creative_deadline: source?.creative_deadline || "",
+      approval_deadline: source?.approval_deadline || "",
+      client_feedback: source?.client_feedback || "",
+      publish_date: source?.publish_date?.slice(0, 10) || presetDate || todayISO(),
+      publish_time: source?.publish_time || "",
+      timezone: source?.timezone || defaultTimezoneRef.current || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      also_publish_on: Array.isArray(source?.also_publish_on) ? source.also_publish_on : [],
+      assigned_copywriter: source?.assigned_copywriter || "",
+      assigned_designer: source?.assigned_designer || "",
+      account_manager: source?.account_manager || "",
+      workflow_stage: source?.workflow_stage || "planned",
+      status: source?.status || "draft",
+      creative_brief: source?.creative_brief || "",
+      design_instructions: source?.design_instructions || "",
+      reference_links: source?.reference_links || "",
+      internal_notes: source?.internal_notes || "",
+      hashtag_groups: source?.hashtag_groups || "",
+      audio_link: source?.audio_link || "",
+      whiteboard_link: source?.whiteboard_link || "",
+      cover_image_url: source?.cover_image_url || "",
     });
-  }, [post, open, clientId, presetDate]);
+  }, [post, initialValues, open, clientId, presetDate]);
 
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const availableCampaigns = useMemo(
@@ -92,6 +100,22 @@ export default function PostDialog({
       ? filtered
       : [...filtered, PLATFORMS.find((platform) => platform.value === form.platform)].filter(Boolean);
   }, [selectedClient, form.platform]);
+  const crossPostPlatforms = useMemo(() => {
+    const supported = selectedClient?.supported_platforms;
+    const base = Array.isArray(supported) && supported.length
+      ? PLATFORMS.filter((platform) => supported.includes(platform.value))
+      : PLATFORMS;
+    const extra = (form.also_publish_on || [])
+      .filter((value) => !base.some((platform) => platform.value === value))
+      .map((value) => PLATFORMS.find((platform) => platform.value === value) || { value, label: value });
+    return [...base, ...extra].filter((platform) => platform.value !== form.platform);
+  }, [selectedClient, form.platform, form.also_publish_on]);
+  const toggleCrossPost = (value) => setForm((current) => ({
+    ...current,
+    also_publish_on: current.also_publish_on.includes(value)
+      ? current.also_publish_on.filter((item) => item !== value)
+      : [...current.also_publish_on, value],
+  }));
   const liveAssets = assets.filter((asset) => !removedAssetIds.includes(asset.id));
 
   const selectFiles = (fileList) => {
@@ -164,6 +188,7 @@ export default function PostDialog({
         client_id: form.client_id,
         campaign_id: form.campaign_id || undefined,
         platform: form.platform,
+        also_publish_on: (form.also_publish_on || []).filter((value) => value !== form.platform),
         content_format: form.content_format || undefined,
         creative_deadline: form.creative_deadline || undefined,
         approval_deadline: form.approval_deadline || undefined,
@@ -244,6 +269,18 @@ export default function PostDialog({
                   <SelectContent>{availablePlatforms.map((platform) => <SelectItem key={platform.value} value={platform.value}>{platform.label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+              <fieldset className="grid gap-1.5 sm:col-span-2">
+                <legend className="text-sm font-medium">Also publish on</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                  {crossPostPlatforms.map((platform) => (
+                    <label key={platform.value} className="inline-flex items-center gap-2 text-sm">
+                      <input type="checkbox" className="accent-emerald-600" checked={form.also_publish_on?.includes(platform.value) || false} onChange={() => toggleCrossPost(platform.value)} />
+                      {platform.label}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">One post on several platforms counts as one deliverable towards the monthly content target.</p>
+              </fieldset>
               <div className="grid gap-1.5"><Label>Content format</Label>
                 <Select value={form.content_format || NO_SELECTION} onValueChange={(value) => set("content_format", value === NO_SELECTION ? "" : value)}>
                   <SelectTrigger><SelectValue placeholder="Choose a format" /></SelectTrigger>
@@ -255,7 +292,6 @@ export default function PostDialog({
               </div>
               <div className="grid gap-1.5"><Label>Publish date *</Label><Input type="date" value={form.publish_date || ""} onChange={(event) => set("publish_date", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Publish time</Label><Input type="time" value={form.publish_time || ""} onChange={(event) => set("publish_time", event.target.value)} /></div>
-              <div className="grid gap-1.5 sm:col-span-2"><Label>Timezone</Label><Input value={form.timezone || ""} onChange={(event) => set("timezone", event.target.value)} placeholder="e.g. America/New_York" /></div>
               {[
                 ["assigned_copywriter", "Copywriter"],
                 ["assigned_designer", "Designer"],
@@ -273,6 +309,15 @@ export default function PostDialog({
               ))}
             </div>
           </section>
+
+          <details className="rounded-lg border border-border p-3">
+            <summary className="cursor-pointer text-sm font-medium">More options</summary>
+            <div className="mt-3 grid gap-1.5 sm:max-w-sm">
+              <Label htmlFor="post-timezone">Timezone</Label>
+              <Input id="post-timezone" value={form.timezone || ""} onChange={(event) => set("timezone", event.target.value)} placeholder="e.g. Asia/Kolkata" />
+              <p className="text-xs text-muted-foreground">Defaults to the workspace timezone.</p>
+            </div>
+          </details>
 
           <section className="grid gap-3">
             <h3 className="border-b pb-2 text-sm font-semibold text-emerald-950 dark:text-emerald-100">Content and creative</h3>
@@ -368,6 +413,7 @@ export default function PostDialog({
         <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <div className="flex gap-2">
             {post?.id && onDelete && <Button type="button" variant="destructive" onClick={() => onDelete(post)} disabled={saving}>Delete Post</Button>}
+            {post?.id && onDuplicate && <Button type="button" variant="outline" onClick={() => onDuplicate(post)} disabled={saving}><Copy className="mr-2 h-4 w-4" />Duplicate post</Button>}
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>

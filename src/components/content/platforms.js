@@ -13,3 +13,5 @@ export const PLATFORMS = [
 ];
 
 export const PLATFORM_MAP = Object.fromEntries(PLATFORMS.map(p => [p.value, p]));
+
+export const CONTENT_FORMATS = ["Single image", "Carousel", "Reel", "Story", "Short video", "Long-form video", "Text post", "Other"];

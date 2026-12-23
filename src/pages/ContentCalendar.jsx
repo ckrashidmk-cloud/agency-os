@@ -3,20 +3,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { addMonths, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import {
   CalendarDays,
-  Check,
   ChevronLeft,
   ChevronRight,
-  CircleCheck,
-  Clock3,
   FileText,
   List,
   Megaphone,
   Plus,
-  Target,
-  Users,
 } from "lucide-react";
 
 import { useAuth } from "@/lib/AuthContext";
+import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -25,32 +21,43 @@ import CalendarGrid from "@/components/content/CalendarGrid";
 import CampaignDialog from "@/components/content/CampaignDialog";
 import MonthlyPlanDialog from "@/components/content/MonthlyPlanDialog";
 import PostDialog from "@/components/content/PostDialog";
+import GeneratePostsDialog from "@/components/content/GeneratePostsDialog";
+import DayPostsDialog from "@/components/content/DayPostsDialog";
 import { PLATFORMS, PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
+import {
+  countDeliverables,
+  fixedHolidaysForMonth,
+  isUntouchedGeneratedPost,
+  latestBatchId,
+  monthBounds,
+  postPlatforms,
+  readImportantDates,
+} from "@/lib/contentPlanning";
 
 
 const ALL_CLIENTS = "__all_clients__";
 const ALL_CAMPAIGNS = "__all_campaigns__";
 const POST_STAGES = ["planned", "writing", "design", "internal_review", "client_approval", "approved", "scheduled", "published", "revisions", "rejected", "failed"];
 
-function StatCard({ label, value, icon: Icon, tone = "default" }) {
+function SummaryStat({ label, value, tone = "default" }) {
   const tones = {
-    default: "border-border bg-card text-foreground",
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100",
-    amber: "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100",
-    blue: "border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100",
+    default: "text-foreground",
+    emerald: "text-emerald-700 dark:text-emerald-300",
+    amber: "text-amber-700 dark:text-amber-300",
+    blue: "text-blue-700 dark:text-blue-300",
   };
   return (
-    <div className={`flex min-w-0 items-center gap-3 rounded-xl border p-3 ${tones[tone]}`}>
-      <div className="rounded-lg bg-background/70 p-2"><Icon className="h-4 w-4" /></div>
-      <div className="min-w-0">
-        <p className="truncate text-xl font-bold leading-tight">{value}</p>
-        <p className="truncate text-xs opacity-75">{label}</p>
-      </div>
-    </div>
+    <span className="inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
+      <span className={`text-base font-bold ${tones[tone]}`}>{value}</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
+    </span>
   );
 }
+
+const isPhone = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 767px)").matches);
 
 function ViewButton({ active, onClick, children }) {
   return (
@@ -80,12 +87,14 @@ export default function ContentCalendar() {
   const { user } = useAuth();
   const { toast } = useToast();
   const lookups = useLookups();
+  const { settings: workspaceSettings } = useWorkspaceSettings();
+  const workspaceTimezone = workspaceSettings?.timezone;
   const isAdmin = user?.role === "admin";
 
   const [monthDate, setMonthDate] = useState(new Date());
   const [selectedClient, setSelectedClient] = useState(ALL_CLIENTS);
   const [selectedCampaign, setSelectedCampaign] = useState(ALL_CAMPAIGNS);
-  const [view, setView] = useState("month");
+  const [view, setView] = useState(() => (isPhone() ? "list" : "month"));
   const [posts, setPosts] = useState([]);
   const [monthlyPosts, setMonthlyPosts] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
@@ -102,6 +111,9 @@ export default function ContentCalendar() {
   const [monthlyPlanOpen, setMonthlyPlanOpen] = useState(false);
   const [editingMonthlyPlan, setEditingMonthlyPlan] = useState(null);
   const [selectedPostAssets, setSelectedPostAssets] = useState([]);
+  const [duplicateSource, setDuplicateSource] = useState(null);
+  const [generateConfig, setGenerateConfig] = useState(null);
+  const [dayList, setDayList] = useState(null);
   const partiallySavedPostRef = useRef(null);
   const uploadedMediaRef = useRef(new Set());
   const deletedAssetRef = useRef(new Set());
@@ -201,20 +213,59 @@ export default function ContentCalendar() {
   const filteredMonthlyPosts = monthlyPosts.filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign);
   const stages = filteredMonthlyPosts.map((post) => post.workflow_stage || post.status || "planned");
   const stats = [
-    { label: "Monthly Content Target", value: target, icon: Target, tone: "emerald" },
-    { label: "Total Planned Posts", value: filteredMonthlyPosts.length, icon: FileText },
-    { label: "In Production", value: stages.filter((stage) => ["writing", "design", "internal_review"].includes(stage)).length, icon: Clock3, tone: "blue" },
-    { label: "Awaiting Client Approval", value: stages.filter((stage) => stage === "client_approval" || stage === "client_review").length, icon: Users, tone: "amber" },
-    { label: "Approved", value: stages.filter((stage) => stage === "approved").length, icon: Check, tone: "emerald" },
-    { label: "Scheduled", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "scheduled" || (!post.workflow_stage && post.status === "scheduled")).length, icon: CalendarDays },
-    { label: "Published", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "published" || (!post.workflow_stage && post.status === "published")).length, icon: CircleCheck, tone: "emerald" },
-    { label: "Remaining Deliverables", value: Math.max(0, target - filteredMonthlyPosts.length), icon: Target, tone: "amber" },
+    { label: "target", value: target, tone: "emerald" },
+    { label: "planned", value: filteredMonthlyPosts.length },
+    { label: "in production", value: stages.filter((stage) => ["writing", "design", "internal_review"].includes(stage)).length, tone: "blue" },
+    { label: "awaiting client", value: stages.filter((stage) => stage === "client_approval" || stage === "client_review").length, tone: "amber" },
+    { label: "approved", value: stages.filter((stage) => stage === "approved").length, tone: "emerald" },
+    { label: "scheduled", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "scheduled" || (!post.workflow_stage && post.status === "scheduled")).length },
+    { label: "published", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "published" || (!post.workflow_stage && post.status === "published")).length, tone: "emerald" },
+    { label: "remaining", value: Math.max(0, target - filteredMonthlyPosts.length), tone: "amber" },
   ];
 
-  const openNewPost = (day) => {
+  const platformsInUse = useMemo(() => {
+    const used = new Set(filteredPosts.flatMap(postPlatforms));
+    return PLATFORMS.filter((platform) => used.has(platform.value));
+  }, [filteredPosts]);
+
+  const planForClient = selectedClient === ALL_CLIENTS ? null : planByClient[selectedClient];
+  const platformProgress = useMemo(() => {
+    if (selectedClient === ALL_CLIENTS) return [];
+    const targets = parseObject(planForClient?.platform_targets_json);
+    const { byPlatform } = countDeliverables(monthlyPosts.filter((post) => post.client_id === selectedClient));
+    const keys = [...new Set([...Object.keys(targets).filter((key) => Number(targets[key]) > 0), ...Object.keys(byPlatform)])];
+    return keys.map((key) => ({
+      platform: key,
+      label: PLATFORM_MAP[key]?.label || key,
+      count: byPlatform[key] || 0,
+      target: Number(targets[key]) > 0 ? Number(targets[key]) : null,
+    }));
+  }, [selectedClient, planForClient, monthlyPosts]);
+
+  const importantDatesByDay = useMemo(() => {
+    const map = {};
+    const add = (date, name) => {
+      const names = (map[date] ||= []);
+      if (!names.includes(name)) names.push(name);
+    };
+    const months = new Set([format(dateRange.start, "yyyy-M"), format(dateRange.end, "yyyy-M")]);
+    for (const key of months) {
+      const [year, month] = key.split("-").map(Number);
+      fixedHolidaysForMonth(year, month).forEach((item) => add(item.date, item.name));
+    }
+    activePlans.forEach((plan) => readImportantDates(plan).list.forEach((item) => add(item.date, item.name)));
+    return map;
+  }, [activePlans, dateRange]);
+
+  const resetPostDrafts = () => {
     partiallySavedPostRef.current = null;
     uploadedMediaRef.current.clear();
     deletedAssetRef.current.clear();
+  };
+
+  const openNewPost = (day) => {
+    resetPostDrafts();
+    setDuplicateSource(null);
     setPresetDate(typeof day === "string" ? day : format(day || new Date(), "yyyy-MM-dd"));
     setEditingPost(null);
     setSelectedPostAssets([]);
@@ -222,9 +273,8 @@ export default function ContentCalendar() {
   };
 
   const openEditPost = async (post) => {
-    partiallySavedPostRef.current = null;
-    uploadedMediaRef.current.clear();
-    deletedAssetRef.current.clear();
+    resetPostDrafts();
+    setDuplicateSource(null);
     setEditingPost(post);
     setPresetDate(null);
     const assets = assetsByPost[post.id];
@@ -239,6 +289,117 @@ export default function ContentCalendar() {
         toast({ title: "Could not load post media", description: error.message || "Please try again.", variant: "destructive" });
       }
     }
+  };
+
+  const openDuplicatePost = (post) => {
+    resetPostDrafts();
+    const {
+      id: _id, created_date: _created, updated_date: _updated, batch_id: _batch, batch_created_at: _batchAt,
+      published_at: _published, created_by: _createdBy, media_assets: _media, assigned_to_name: _assignee, ...rest
+    } = post;
+    setDuplicateSource({
+      ...rest,
+      title: `Copy of ${post.title || "post"}`,
+      client_feedback: "",
+      workflow_stage: "planned",
+      status: "draft",
+    });
+    setEditingPost(null);
+    setPresetDate(null);
+    setSelectedPostAssets([]);
+    setPostDialogOpen(true);
+    toast({ title: "Duplicate ready", description: "Copy, caption and brief are filled in. Media is not copied. Check the date, then save." });
+  };
+
+  const loadMonthPostsForClient = useCallback(async (clientId, year, month) => {
+    const { start, end } = monthBounds(year, month);
+    const result = await db.entities.SocialPost.filter(
+      { client_id: clientId, publish_date: { $gte: start, $lte: end } },
+      { limit: 2000 },
+    );
+    return result.items || [];
+  }, []);
+
+  const undoBatch = async (batchId) => {
+    if (!isAdmin || !batchId) return;
+    try {
+      const result = await db.entities.SocialPost.filter({ batch_id: batchId }, { limit: 2000 });
+      const batchPosts = result.items || [];
+      const ids = batchPosts.map((post) => post.id);
+      const media = ids.length ? (await db.entities.MediaAsset.filter({ post_id: { $in: ids } }, { limit: 5000 })).items || [] : [];
+      const mediaCount = media.reduce((map, asset) => ({ ...map, [asset.post_id]: (map[asset.post_id] || 0) + 1 }), {});
+      const removable = batchPosts.filter((post) => isUntouchedGeneratedPost(post, mediaCount[post.id] || 0));
+      const kept = batchPosts.length - removable.length;
+      if (!removable.length) {
+        toast({ title: "Nothing to undo", description: "Every post in this batch has been edited or moved on, so all of them were kept." });
+        return;
+      }
+      if (!window.confirm(`Remove ${removable.length} untouched generated post${removable.length === 1 ? "" : "s"}?${kept ? ` ${kept} edited post${kept === 1 ? "" : "s"} will be kept.` : ""}`)) return;
+      let removed = 0;
+      for (const post of removable) {
+        await db.entities.SocialPost.delete(post.id);
+        removed += 1;
+      }
+      toast({ title: `Removed ${removed} generated post${removed === 1 ? "" : "s"}`, description: kept ? `${kept} edited post${kept === 1 ? " was" : "s were"} kept.` : undefined });
+    } catch (error) {
+      console.error("Undo batch failed:", error);
+      toast({ title: "Could not undo the batch", description: error.message || "Please try again.", variant: "destructive" });
+    } finally {
+      await fetchPlannerData();
+    }
+  };
+
+  const getUndoableBatch = (clientId) => {
+    if (!clientId) return null;
+    const clientPosts = monthlyPosts.filter((post) => post.client_id === clientId);
+    const batchId = latestBatchId(clientPosts);
+    if (!batchId) return null;
+    const count = clientPosts.filter((post) => post.batch_id === batchId && isUntouchedGeneratedPost(post, (assetsByPost[post.id] || []).length)).length;
+    return { batchId, count };
+  };
+
+  const startGenerate = ({ client, platformTargets, importantDates }) => {
+    if (!isAdmin) return;
+    const year = monthDate.getFullYear();
+    const month = monthDate.getMonth() + 1;
+    const seen = new Set();
+    const merged = [...importantDates, ...fixedHolidaysForMonth(year, month)]
+      .filter((item) => {
+        const key = `${item.date}|${item.name}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+    setMonthlyPlanOpen(false);
+    setGenerateConfig({ client, platformTargets, importantDates: merged, year, month });
+  };
+
+  const createGeneratedPosts = async (payloads, batchId) => {
+    if (!isAdmin) throw new Error("Only an administrator can generate posts.");
+    let created = 0;
+    try {
+      for (const payload of payloads) {
+        await db.entities.SocialPost.create(payload);
+        created += 1;
+      }
+    } finally {
+      await fetchPlannerData();
+    }
+    toast({
+      title: `Created ${created} planned post${created === 1 ? "" : "s"}`,
+      description: "Undo removes only posts from this batch that nobody has touched.",
+      action: <ToastAction altText="Undo generated posts" onClick={() => undoBatch(batchId)}>Undo</ToastAction>,
+    });
+  };
+
+  const loadPreviousPlan = async (clientId) => {
+    const previous = subMonths(monthDate, 1);
+    const result = await db.entities.MonthlyPlan.filter(
+      { client_id: clientId, month: previous.getMonth() + 1, year: previous.getFullYear(), is_template: { $ne: true } },
+      { limit: 1 },
+    );
+    return result.items?.[0] || null;
   };
 
   const openCampaign = async (campaign) => {
@@ -453,33 +614,40 @@ export default function ContentCalendar() {
         </div>
       </div>
 
-      {selectedClient === ALL_CLIENTS && (
-        <p className="text-xs text-muted-foreground">All Clients shows posts and campaigns available to your account.</p>
-      )}
-
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8" aria-label="Monthly content summary">
-        {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          {PLATFORMS.map((platform) => (
-            <div key={platform.value} className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: platform.color }} />
-              <span className="text-xs text-muted-foreground">{platform.label}</span>
-            </div>
-          ))}
+      <section className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2" aria-label="Monthly content summary">
+        <div className="flex items-center gap-x-4 gap-y-1 overflow-x-auto">
+          {stats.map((stat) => <SummaryStat key={stat.label} {...stat} />)}
+          {selectedClient !== ALL_CLIENTS && selectedClientRecord && (
+            <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+              {selectedClientRecord.logo_url
+                ? <img src={selectedClientRecord.logo_url} alt="" className="h-6 w-6 rounded-full object-cover" />
+                : <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-900">{selectedClientRecord.company_name?.[0] || "C"}</span>}
+              <span>{selectedClientRecord.status || "active"}</span>
+              {selectedClientRecord.account_manager_id && <span>· {lookups.userMap[selectedClientRecord.account_manager_id]?.full_name || "Account manager assigned"}</span>}
+            </span>
+          )}
         </div>
-        {selectedClient !== ALL_CLIENTS && selectedClientRecord && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {selectedClientRecord.logo_url
-              ? <img src={selectedClientRecord.logo_url} alt="" className="h-7 w-7 rounded-full object-cover" />
-              : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-900">{selectedClientRecord.company_name?.[0] || "C"}</span>}
-            <span>{selectedClientRecord.status || "active"}</span>
-            {selectedClientRecord.account_manager_id && <span>· {lookups.userMap[selectedClientRecord.account_manager_id]?.full_name || "Account manager assigned"}</span>}
+        {(platformProgress.length > 0 || platformsInUse.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {platformProgress.length > 0
+              ? platformProgress.map((item) => {
+                const done = item.target !== null && item.count >= item.target;
+                return (
+                  <span key={item.platform} className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs ${done ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100" : "border-border text-foreground"}`}>
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: PLATFORM_MAP[item.platform]?.color || "#6B7280" }} />
+                    {item.label} {item.count}{item.target !== null ? `/${item.target}` : ""}
+                  </span>
+                );
+              })
+              : platformsInUse.map((platform) => (
+                <span key={platform.value} className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: platform.color }} />
+                  {platform.label}
+                </span>
+              ))}
           </div>
         )}
-      </div>
+      </section>
 
       {loading ? (
         <div className="rounded-xl border border-border bg-card py-20 text-center text-sm text-muted-foreground">Loading planner…</div>
@@ -501,7 +669,7 @@ export default function ContentCalendar() {
                   <td className="px-4 py-3">{formatDate(post.publish_date)}{post.publish_time && <span className="ml-1 text-xs text-muted-foreground">{post.publish_time}</span>}</td>
                   <td className="px-4 py-3 font-medium"><button type="button" className="text-left hover:text-primary focus-visible:outline-none focus-visible:underline" onClick={() => openEditPost(post)}>{post.title || "Untitled post"}</button></td>
                   <td className="px-4 py-3">{lookups.clientMap[post.client_id]?.company_name || "—"}</td>
-                  <td className="px-4 py-3">{PLATFORM_MAP[post.platform]?.label || post.platform}</td>
+                  <td className="px-4 py-3">{postPlatforms(post).map((value) => PLATFORM_MAP[value]?.label || value).join(", ")}</td>
                   <td className="px-4 py-3">{campaignMap[post.campaign_id]?.name || "—"}</td>
                   <td className="px-4 py-3">{post.assigned_to_name || "—"}</td>
                   <td className="px-4 py-3">
@@ -518,12 +686,18 @@ export default function ContentCalendar() {
           monthDate={monthDate}
           posts={filteredPosts}
           campaigns={visibleCampaigns}
+          importantDates={importantDatesByDay}
+          onShowDay={(date, dayPosts) => setDayList({ date, posts: dayPosts })}
           view={view}
           onDayClick={openNewPost}
           onPostClick={openEditPost}
           onPostMove={handlePostMove}
           onCampaignClick={isAdmin ? openCampaign : undefined}
         />
+      )}
+
+      {selectedClient === ALL_CLIENTS && (
+        <p className="text-xs text-muted-foreground">All Clients shows posts and campaigns available to your account.</p>
       )}
 
       {postDialogOpen && (
@@ -535,9 +709,13 @@ export default function ContentCalendar() {
               setEditingPost(null);
               setPresetDate(null);
               setSelectedPostAssets([]);
+              setDuplicateSource(null);
             }
           }}
           post={editingPost}
+          initialValues={duplicateSource}
+          defaultTimezone={workspaceTimezone}
+          onDuplicate={openDuplicatePost}
           presetDate={presetDate}
           clientId={selectedClient === ALL_CLIENTS ? "" : selectedClient}
           clientName={selectedClientRecord?.company_name}
@@ -582,6 +760,40 @@ export default function ContentCalendar() {
           plan={editingMonthlyPlan}
           templates={templates}
           onSave={saveMonthlyPlan}
+          onLoadPreviousPlan={loadPreviousPlan}
+          onGenerate={isAdmin ? startGenerate : undefined}
+          getUndoableBatch={isAdmin ? getUndoableBatch : undefined}
+          onUndoBatch={isAdmin ? undoBatch : undefined}
+        />
+      )}
+
+      {generateConfig && (
+        <GeneratePostsDialog
+          open={Boolean(generateConfig)}
+          onOpenChange={(nextOpen) => { if (!nextOpen) setGenerateConfig(null); }}
+          client={generateConfig.client}
+          year={generateConfig.year}
+          month={generateConfig.month}
+          platformTargets={generateConfig.platformTargets}
+          importantDates={generateConfig.importantDates}
+          users={lookups.users}
+          defaultTimezone={workspaceTimezone}
+          currentUserId={user?.id}
+          loadExistingPosts={() => loadMonthPostsForClient(generateConfig.client.id, generateConfig.year, generateConfig.month)}
+          onCreate={createGeneratedPosts}
+        />
+      )}
+
+      {dayList && (
+        <DayPostsDialog
+          open={Boolean(dayList)}
+          onOpenChange={(nextOpen) => { if (!nextOpen) setDayList(null); }}
+          date={dayList.date}
+          posts={dayList.posts}
+          importantDates={importantDatesByDay[dayList.date] || []}
+          clientMap={lookups.clientMap}
+          onPostClick={(post) => { setDayList(null); openEditPost(post); }}
+          onAddPost={(date) => { setDayList(null); openNewPost(date); }}
         />
       )}
     </div>

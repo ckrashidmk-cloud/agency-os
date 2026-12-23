@@ -17,6 +17,7 @@ function PostDot({ post }) {
     ? new Date(`2000-01-01T${post.publish_time}`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : "";
   const stage = post.workflow_stage || post.status || "planned";
+  const extraPlatforms = (Array.isArray(post.also_publish_on) ? post.also_publish_on : []).filter((value) => value !== post.platform);
   const statusLabel = stage.replaceAll("_", " ");
   const statusTone = ["published", "approved", "scheduled"].includes(stage)
     ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
@@ -27,13 +28,17 @@ function PostDot({ post }) {
         : "bg-muted text-muted-foreground";
   return (
     <div
-      title={`${post.title}${time ? ` at ${time}` : ""} — ${plat.label} · ${statusLabel}`}
+      title={`${post.title}${time ? ` at ${time}` : ""} — ${[plat.label, ...extraPlatforms.map((value) => PLATFORM_MAP[value]?.label || value)].join(", ")} · ${statusLabel}`}
       className="flex gap-1.5 rounded-md border border-border/70 bg-card p-1 text-left text-[10px] text-foreground shadow-sm transition hover:border-primary/40 hover:shadow"
     >
       {media && <img src={media} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />}
       <span className="min-w-0">
         <span className="block truncate font-semibold">{time && <span className="mr-1 text-primary">{time}</span>}{post.title}</span>
-        <span className="block truncate text-muted-foreground">{plat.label}{post.content_format ? ` · ${post.content_format}` : ""}</span>
+        <span className="block truncate text-muted-foreground">
+          {plat.label}
+          {extraPlatforms.length > 0 && <span className="text-primary"> +{extraPlatforms.map((value) => PLATFORM_MAP[value]?.label || value).join(", ")}</span>}
+          {post.content_format ? ` · ${post.content_format}` : ""}
+        </span>
         <span className="flex items-center gap-1.5 truncate">
           <span className="truncate text-muted-foreground">{post.assigned_to_name}</span>
           <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] capitalize ${statusTone}`}>{statusLabel}</span>
@@ -47,11 +52,13 @@ export default function CalendarGrid({
   monthDate,
   posts = [],
   campaigns = [],
+  importantDates = {},
   view = "month",
   onDayClick,
   onPostClick,
   onPostMove,
   onCampaignClick,
+  onShowDay,
 }) {
   const days = useMemo(() => {
     const start = view === "week" ? startOfWeek(monthDate) : startOfWeek(startOfMonth(monthDate));
@@ -126,6 +133,9 @@ export default function CalendarGrid({
               <div className={`mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${isToday ? "bg-primary text-primary-foreground" : "text-foreground"}`}>
                 {format(day, "d")}
               </div>
+              {(importantDates[ds] || []).map((name) => (
+                <div key={name} className="mb-1 truncate rounded bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" title={name}>★ {name}</div>
+              ))}
               {/* Campaign stripes */}
               {dayCampaigns.length > 0 && (
                 dayCampaigns.slice(0, 2).map((campaign) => (
@@ -186,7 +196,13 @@ export default function CalendarGrid({
                   </div>
                 ))}
                 {dayPosts.length > 3 && view !== "week" && (
-                  <div className="text-[10px] text-muted-foreground pl-1">+{dayPosts.length - 3} more posts</div>
+                  <button
+                    type="button"
+                    className="pl-1 text-left text-[10px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    onClick={(event) => { event.stopPropagation(); onShowDay?.(ds, dayPosts); }}
+                  >
+                    +{dayPosts.length - 3} more posts
+                  </button>
                 )}
                 {view === "week" && dayPosts.slice(3).map((post) => (
                   <div

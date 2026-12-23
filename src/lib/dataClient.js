@@ -14,12 +14,19 @@ function sortRecords(records, orderBy) {
   });
 }
 
-function matches(record, conditions = {}) {
+const OPERATORS = ["$in", "$ne", "$gte", "$lte"];
+
+export function matches(record, conditions = {}) {
   return Object.entries(conditions).every(([field, expected]) => {
-    if (expected && typeof expected === "object" && Array.isArray(expected.$in)) {
-      return expected.$in.includes(record[field]);
+    const value = record[field];
+    if (expected && typeof expected === "object" && !Array.isArray(expected) && OPERATORS.some((op) => op in expected)) {
+      if ("$in" in expected && !(Array.isArray(expected.$in) && expected.$in.includes(value))) return false;
+      if ("$ne" in expected && value === expected.$ne) return false;
+      if ("$gte" in expected && !(value !== undefined && value !== null && value >= expected.$gte)) return false;
+      if ("$lte" in expected && !(value !== undefined && value !== null && value <= expected.$lte)) return false;
+      return true;
     }
-    return record[field] === expected;
+    return value === expected;
   });
 }
 
