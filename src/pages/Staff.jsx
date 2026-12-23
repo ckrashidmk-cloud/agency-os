@@ -25,6 +25,7 @@ const matchesStatus = (status, wanted) => status === wanted || (wanted === "pend
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
 import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
+import { useSearchParams } from "react-router-dom";
 
 
 const ALL = "__all__";
@@ -147,6 +148,9 @@ export default function Staff() {
   const [newDepartment, setNewDepartment] = useState("");
 
   const isAdmin = currentUser?.role === "admin";
+  // ?invitations=expired (from the Dashboard) shows only expired invitations.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const expiredOnly = searchParams.get("invitations") === "expired";
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -253,6 +257,7 @@ export default function Staff() {
     });
   }, [users, filters, dashboardStatus, sort, staffCategory, remoteById, availabilityById]);
 
+  const shownInvitations = expiredOnly ? invitations.filter((invitation) => invitation.status === "expired") : invitations;
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => {
     setFilters({ search: "", department: ALL, role: ALL, status: ALL, employment: ALL, arrangement: ALL, availability: ALL, timezone: ALL, manager: ALL });
@@ -635,11 +640,17 @@ export default function Staff() {
               <div><h2 className="font-semibold">Staff invitations</h2><p className="text-xs text-muted-foreground">Invitation email delivery and acceptance are managed by the configured backend.</p></div>
               <span className="text-xs text-muted-foreground">{invitations.length} record{invitations.length === 1 ? "" : "s"}</span>
             </div>
-            {invitations.length === 0
-              ? <p className="px-4 py-5 text-sm text-muted-foreground">No invitations have been sent.</p>
+            {expiredOnly && (
+              <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
+                <span>Showing expired invitations only</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setSearchParams({})}>Show all</Button>
+              </div>
+            )}
+            {shownInvitations.length === 0
+              ? <p className="px-4 py-5 text-sm text-muted-foreground">{expiredOnly ? "No expired invitations." : "No invitations have been sent."}</p>
               : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
                 <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><tr><th className="px-4 py-3 text-left">Email</th><th className="px-4 py-3 text-left">Role / Department</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Expires</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
-                <tbody className="divide-y divide-border">{invitations.map((invitation) => {
+                <tbody className="divide-y divide-border">{shownInvitations.map((invitation) => {
                   const member = memberByEmail[normalizeEmail(invitation.email)];
                   const view = describeInvitation(invitation, member);
                   const isWorking = invitationActionId === invitation.id;

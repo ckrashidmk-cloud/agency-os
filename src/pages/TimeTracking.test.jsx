@@ -2,6 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 const DONE_LOGS = [
   { id: "l1", task_id: "t1", user_id: "admin-1", date: "2026-12-20", duration_minutes: 60, end_time: "2026-12-20T10:00:00Z", start_time: "2026-12-20T09:00:00Z" },
@@ -61,7 +62,7 @@ beforeEach(() => {
 
 describe("time entry client", () => {
   it("comes from the task first, then from its project", async () => {
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     const fixedRow = (await screen.findByText("Fixed task")).closest("tr");
     expect(within(fixedRow).getByText("Acme · Beta site")).toBeInTheDocument();
     const projectRow = screen.getByText("Project task").closest("tr");
@@ -74,7 +75,7 @@ describe("timer and entry errors", () => {
     mocks.logs = [runningFor(20), ...DONE_LOGS];
     mocks.update.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     await user.click(await screen.findByRole("button", { name: "Stop Timer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not stop the timer. It is still running, so try again. (Network down)");
     expect(screen.getByText("Currently tracking")).toBeInTheDocument();
@@ -84,7 +85,7 @@ describe("timer and entry errors", () => {
   it("explains when starting fails", async () => {
     mocks.create.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     await screen.findByText("Fixed task");
     await user.click(screen.getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "Acme · Beta site · Fixed task" }));
@@ -96,7 +97,7 @@ describe("timer and entry errors", () => {
   it("keeps the manual entry open with what was typed when saving fails", async () => {
     mocks.create.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     await screen.findByText("Fixed task");
     await user.click(screen.getByRole("button", { name: "Manual Entry" }));
     const dialog = await screen.findByRole("dialog");
@@ -112,7 +113,7 @@ describe("timer and entry errors", () => {
   it("explains when deleting an entry fails", async () => {
     mocks.remove.mockRejectedValue(new Error("Not allowed"));
     const user = userEvent.setup();
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     const row = (await screen.findByText("Fixed task")).closest("tr");
     await user.click(within(row).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete the time entry. It has not been removed. (Not allowed)");
@@ -125,7 +126,7 @@ describe("long-running timer", () => {
     mocks.logs = [runningFor(5 * 60), ...DONE_LOGS];
     mocks.update.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     const notice = (await screen.findByText("Still working on this?")).closest("[role=status]");
     expect(notice).toHaveTextContent("running for 5h");
     expect(mocks.update).not.toHaveBeenCalled();
@@ -135,7 +136,7 @@ describe("long-running timer", () => {
 
   it("does not ask before 4 hours", async () => {
     mocks.logs = [runningFor(3 * 60), ...DONE_LOGS];
-    render(<TimeTracking />);
+    render(<TimeTracking />, { wrapper: MemoryRouter });
     await screen.findByText("Currently tracking");
     expect(screen.queryByText("Still working on this?")).not.toBeInTheDocument();
   });

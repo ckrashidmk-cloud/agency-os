@@ -1,6 +1,7 @@
 import { db } from "@/lib/dataClient";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAfter, isBefore, parseISO, startOfDay, addDays } from "date-fns";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
@@ -139,6 +140,15 @@ export default function Tasks() {
   const [replaceExisting, setReplaceExisting] = useState(false);
   const uploadedFileUrls = useRef(new Map());
   const isAdmin = user?.role === "admin";
+  const [searchParams] = useSearchParams();
+
+  // Links from the Dashboard open the page filtered, for example ?filter=overdue&assignee=me.
+  useEffect(() => {
+    const filter = searchParams.get("filter");
+    const assignee = searchParams.get("assignee");
+    if (["overdue", "needs_client", "in_progress", "done"].includes(filter)) setDashboardFilter(filter);
+    if (assignee) setFilters((current) => ({ ...current, assignee: assignee === "me" ? (user?.id || ALL) : assignee }));
+  }, [searchParams, user?.id]);
 
   const load = useCallback(async () => {
     setRetrying(true);

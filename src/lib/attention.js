@@ -1,0 +1,87 @@
+// The "Needs attention" counts on the Dashboard. Admins see the whole workspace;
+// staff see only their own work. Each item links to the page, filtered.
+import { isBefore, parseISO, startOfDay } from "date-fns";
+import { taskNeedsClient } from "@/lib/taskClient";
+import { isAssignedTo, postStage } from "@/lib/postRules";
+import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
+
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+/** Minutes a running timer has been going, or 0 when it is stopped. */
+export function runningMinutes(log, now = new Date()) {
+  if (!log?.start_time || log.end_time) return 0;
+  const started = Date.parse(log.start_time);
+  return Number.isNaN(started) ? 0 : Math.max(0, (now.getTime() - started) / 60000);
+}
+
+export function isLongRunningTimer(log, now = new Date()) {
+  return runningMinutes(log, now) > LONG_TIMER_MINUTES;
+}
+
+export function isOverdueTask(task, today = startOfDay(new Date())) {
+  return Boolean(task?.deadline) && task.status !== "done" && isBefore(parseISO(task.deadline), today);
+}
+
+export function isAwaitingApproval(post) {
+  return ["internal_review", "client_approval"].includes(postStage(post));
+}
+
+/**
+ * @param {object} input
+ * @param {boolean} input.isAdmin
+ * @param {string} input.userId
+ * @param {Record<string, unknown[]|undefined>} input.lists tasks, posts, timeLogs, invitations.
+ *   A list that is undefined could not be loaded; its item is reported in `unchecked`.
+ * @returns {{ items: {key, count, label, to}[], unchecked: string[] }}
+ *   `items` holds only checks with something to do.
+ */
+export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = new Date() }) {
+  const mine = isAdmin ? () => true : (task) => task.assigned_to === userId;
+  const forMe = isAdmin ? "" : "&assignee=me";
+  const today = startOfDay(now);
+  const checks = [
+    {
+      key: "overdue", list: "tasks", what: "overdue tasks",
+      count: (tasks) => tasks.filter((task) => mine(task) && isOverdueTask(task, today)).length,
+      label: (count) => plural(count, "overdue task", "overdue tasks"),
+      to: `/tasks?filter=overdue${forMe}`,
+    },
+    {
+      key: "needs_client", list: "tasks", what: "tasks needing a client",
+      count: (tasks) => tasks.filter((task) => mine(task) && taskNeedsClient(task, projectMap)).length,
+      label: (count) => plural(count, "task needs a client", "tasks need a client"),
+      to: `/tasks?filter=needs_client${forMe}`,
+    },
+    {
+      key: "approval", list: "posts", what: "posts waiting for approval",
+      count: (posts) => posts.filter((post) => (isAdmin || isAssignedTo(post, userId)) && isAwaitingApproval(post)).length,
+      label: (count) => plural(count, "post waiting for approval", "posts waiting for approval"),
+      to: "/content-calendar?stage=approval",
+    },
+    {
+      key: "long_timers", list: "timeLogs", what: "long timers",
+      count: (logs) => logs.filter((log) => (isAdmin || log.user_id === userId) && isLongRunningTimer(log, now)).length,
+      label: (count) => plural(count, "timer running over 4 hours", "timers running over 4 hours"),
+      to: "/time?running=long",
+    },
+    ...(isAdmin ? [{
+      key: "expired_invitations", list: "invitations", what: "staff invitations",
+      count: (invitations) => invitations.filter((invitation) => invitation.status === "expired").length,
+      label: (count) => plural(count, "staff invitation has expired", "staff invitations have expired"),
+      to: "/staff?invitations=expired",
+    }] : []),
+  ];
+
+  const items = [];
+  const unchecked = [];
+  for (const check of checks) {
+    const list = lists[check.list];
+    if (!Array.isArray(list)) {
+      unchecked.push(check.what);
+      continue;
+    }
+    const count = check.count(list);
+    if (count > 0) items.push({ key: check.key, count, label: check.label(count), to: check.to });
+  }
+  return { items, unchecked };
+}

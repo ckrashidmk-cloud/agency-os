@@ -2,6 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 const TASK = { id: "t1", title: "Write launch post", status: "todo", priority: "high", project_id: "p1", workflow_id: "wf1", workflow_stage_id: "st1" };
 const JOB = { id: "j1", project_id: "p1", client_id: "c1" };
@@ -68,6 +69,34 @@ function allLoad() {
   };
 }
 
+describe("Tasks opened from a Dashboard link", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    mocks.user = { id: "staff-1", role: "user" };
+    mocks.clients = [];
+    mocks.projects = [];
+    mocks.users = [];
+    mocks.lists.Task = ok([
+      { id: "a", title: "Mine, no client", status: "todo", assigned_to: "staff-1" },
+      { id: "b", title: "Mine, has client", status: "todo", assigned_to: "staff-1", client_id: "c1" },
+      { id: "c", title: "Overdue and mine", status: "todo", assigned_to: "staff-1", client_id: "c1", deadline: "2020-01-01" },
+    ]);
+  });
+
+  it("?filter=needs_client&assignee=me shows only my tasks that need a client", async () => {
+    render(<MemoryRouter initialEntries={["/tasks?filter=needs_client&assignee=me"]}><Tasks /></MemoryRouter>);
+    const board = await screen.findByRole("list", { name: "Board" });
+    expect(within(board).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Mine, no client"]);
+  });
+
+  it("?filter=overdue shows only overdue tasks", async () => {
+    render(<MemoryRouter initialEntries={["/tasks?filter=overdue"]}><Tasks /></MemoryRouter>);
+    const board = await screen.findByRole("list", { name: "Board" });
+    expect(within(board).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Overdue and mine"]);
+  });
+});
+
 describe("Tasks loading", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -86,7 +115,7 @@ describe("Tasks loading", () => {
   it("shows the full error with Retry when Tasks fails, never the empty state or counts", async () => {
     mocks.lists.Task = fail;
     mocks.lists.Workflow = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     expect(await screen.findByText(/Couldn’t load tasks/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(screen.queryByText("No tasks yet")).not.toBeInTheDocument();
@@ -97,7 +126,7 @@ describe("Tasks loading", () => {
   it("Retry loads the tasks once the list is back", async () => {
     mocks.lists.Task = fail;
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await user.click(await screen.findByRole("button", { name: "Retry" }));
     mocks.lists.Task = ok([TASK]);
     await user.click(await screen.findByRole("button", { name: "Retry" }));
@@ -108,7 +137,7 @@ describe("Tasks loading", () => {
   it("shows the tasks and a banner naming the other lists that failed", async () => {
     mocks.lists.Availability = fail;
     mocks.lists.JobDelivery = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     expect(await screen.findByText("Write launch post")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load: Staff availability, Customer deliveries.");
   });
@@ -116,7 +145,7 @@ describe("Tasks loading", () => {
   it("keeps data that already loaded when a retry fails", async () => {
     const user = userEvent.setup();
     mocks.lists.Availability = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     // On retry the tasks and jobs fail too: the ones already on screen stay.
     mocks.lists.Task = fail;
@@ -129,7 +158,7 @@ describe("Tasks loading", () => {
 
   it("keeps a task's workflow and stage when Workflows failed", async () => {
     mocks.lists.Workflow = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     expect(mocks.dialogProps.workflowsUnavailable).toBe(true);
     await act(() => mocks.dialogProps.onSave({ title: "Renamed", workflow_id: undefined, workflow_stage_id: undefined }, [], "t1"));
@@ -138,14 +167,14 @@ describe("Tasks loading", () => {
 
   it("keeps a task's workflow and stage when Workflow stages failed", async () => {
     mocks.lists.WorkflowStage = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     await act(() => mocks.dialogProps.onSave({ title: "Renamed", workflow_id: "other", workflow_stage_id: undefined }, [], "t1"));
     expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ workflow_id: "wf1", workflow_stage_id: "st1" }));
   });
 
   it("saves workflow changes normally when both lists loaded", async () => {
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     expect(mocks.dialogProps.workflowsUnavailable).toBe(false);
     await act(() => mocks.dialogProps.onSave({ title: "Renamed", workflow_id: undefined, workflow_stage_id: undefined }, [], "t1"));
@@ -156,7 +185,7 @@ describe("Tasks loading", () => {
 
   it("says customer jobs could not be loaded when publishing without them", async () => {
     mocks.lists.JobRequest = fail;
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     expect(mocks.sheetProps.customerJobsUnavailable).toBe(true);
     let result;
@@ -168,7 +197,7 @@ describe("Tasks loading", () => {
 
   it("still says no customer job is linked when jobs loaded but none matches", async () => {
     mocks.lists.JobRequest = ok([]);
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     await act(() => mocks.sheetProps.onPublishCustomerDelivery(TASK, { title: "Final", description: "", files: [] }));
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "No customer job is linked" }));
@@ -211,7 +240,7 @@ describe("Needs client (admin)", () => {
 
   it("counts tasks with no client on the task or its project, and filters to them", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     const pill = screen.getByRole("button", { name: /Needs client/ });
     expect(pill).toHaveTextContent("2");
@@ -222,7 +251,7 @@ describe("Needs client (admin)", () => {
 
   it("labels those tasks, with the typed client name, and sets a client from the row", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     expect(within(table).getByText("Needs client: Bright Bakery")).toBeInTheDocument();
     expect(within(table).getByText("Needs client")).toBeInTheDocument();
@@ -238,7 +267,7 @@ describe("Needs client (admin)", () => {
       return { id, ...patch };
     });
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     for (const title of ["Logo tweak", "Flyer", "Banner"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
     const bar = screen.getByLabelText("Selected tasks");
@@ -271,7 +300,7 @@ describe("Needs client (admin)", () => {
 
   it("leaves out tasks that already have a different client unless replacing is ticked", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     for (const title of ["Logo tweak", "Brochure"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
     const bar = screen.getByLabelText("Selected tasks");
@@ -294,7 +323,7 @@ describe("Needs client (admin)", () => {
 
   it("replaces existing clients when asked", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     for (const title of ["Logo tweak", "Brochure"]) await user.click(within(table).getByRole("checkbox", { name: `Select ${title}` }));
     const bar = screen.getByLabelText("Selected tasks");
@@ -311,7 +340,7 @@ describe("Needs client (admin)", () => {
 
   it("starts each confirmation with replacing turned off", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     await user.click(within(table).getByRole("checkbox", { name: "Select Brochure" }));
     const bar = screen.getByLabelText("Selected tasks");
@@ -328,7 +357,7 @@ describe("Needs client (admin)", () => {
   });
 
   it("will not set a client that conflicts with the task's project", async () => {
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     let result;
     await act(async () => { result = await mocks.sheetProps.onSetClient(BANNER, "c1"); });
@@ -343,7 +372,7 @@ describe("Needs client (staff)", () => {
 
   it("shows the label and a picker of only their clients on tasks they can edit, without the admin tools", async () => {
     const user = userEvent.setup();
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     const table = await openList(user);
     expect(screen.queryByRole("button", { name: /Needs client/ })).not.toBeInTheDocument();
     expect(within(table).queryByRole("checkbox")).not.toBeInTheDocument();
@@ -356,7 +385,7 @@ describe("Needs client (staff)", () => {
   });
 
   it("cannot set a client they cannot access", async () => {
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     await act(() => mocks.sheetProps.onSetClient(LOGO, "c2"));
     expect(mocks.update).not.toHaveBeenCalled();
@@ -365,14 +394,14 @@ describe("Needs client (staff)", () => {
   });
 
   it("can still save other changes to an old task that has no client", async () => {
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     await act(() => mocks.dialogProps.onSave({ title: "Logo tweak v2", client_id: "", assigned_to: "staff-1" }, [], "n1"));
     expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Logo tweak v2", client_id: "" }));
   });
 
   it("clears the client note when the full form sets a client", async () => {
-    render(<Tasks />);
+    render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     await act(() => mocks.dialogProps.onSave({ title: "Logo tweak", client_id: "c1", assigned_to: "staff-1" }, [], "n1"));
     expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ client_id: "c1", client_note: "" }));

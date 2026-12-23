@@ -29,6 +29,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
 import { useSearchParams } from "react-router-dom";
+import { isAwaitingApproval } from "@/lib/attention";
 import BoardView from "@/components/content/BoardView";
 import LateBadge from "@/components/content/LateBadge";
 import {
@@ -136,6 +137,8 @@ export default function ContentCalendar() {
   const [dayList, setDayList] = useState(null);
   const [assignment, setAssignment] = useState(() => (isAdmin ? "all" : "mine"));
   const [lateOnly, setLateOnly] = useState(false);
+  // ?stage=approval (from the Dashboard) shows only posts waiting for approval.
+  const [approvalOnly, setApprovalOnly] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const today = format(new Date(), "yyyy-MM-dd");
   const partiallySavedPostRef = useRef(null);
@@ -222,6 +225,7 @@ export default function ContentCalendar() {
   const filteredPosts = useMemo(() => filterByAssignment(posts, { mode: assignment, userId: user?.id })
     .filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign)
     .filter((post) => !lateOnly || isPostLate(post, today))
+    .filter((post) => !approvalOnly || isAwaitingApproval(post))
     .map((post) => ({
       ...post,
       late: lateReason(post, today),
@@ -229,7 +233,7 @@ export default function ContentCalendar() {
       assigned_to_name: lookups.userMap[post.assigned_to]?.full_name || lookups.userMap[post.assigned_to]?.email,
     }))
     .sort((a, b) => `${a.publish_date} ${a.publish_time || ""}`.localeCompare(`${b.publish_date} ${b.publish_time || ""}`)),
-  [posts, assignment, user?.id, selectedCampaign, lateOnly, today, assetsByPost, lookups.userMap]);
+  [posts, assignment, user?.id, selectedCampaign, lateOnly, approvalOnly, today, assetsByPost, lookups.userMap]);
 
   const activePlans = monthlyPlans.filter((plan) => !plan.is_template);
   const planByClient = Object.fromEntries(activePlans.map((plan) => [plan.client_id, plan]));
@@ -553,6 +557,14 @@ export default function ContentCalendar() {
     }
   };
 
+  // ?stage=approval (Dashboard "Needs attention") opens the list of posts waiting for approval.
+  const stageParam = searchParams.get("stage");
+  useEffect(() => {
+    if (stageParam !== "approval") return;
+    setApprovalOnly(true);
+    setView("list");
+  }, [stageParam]);
+
   // Links such as /content-calendar?post=<id> (from My Day and the Dashboard) open that post.
   const linkedPostId = searchParams.get("post");
   useEffect(() => {
@@ -742,6 +754,15 @@ export default function ContentCalendar() {
           onClick={() => setLateOnly((current) => !current)}
         >
           Late{lateCount ? ` (${lateCount})` : ""}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={approvalOnly ? "secondary" : "outline"}
+          aria-pressed={approvalOnly}
+          onClick={() => setApprovalOnly((current) => !current)}
+        >
+          Waiting for approval
         </Button>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="outline" size="icon" onClick={() => stepRange(-1)} aria-label="Previous month or week"><ChevronLeft className="h-4 w-4" /></Button>

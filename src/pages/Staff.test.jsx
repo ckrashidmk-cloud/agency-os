@@ -2,6 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 const mocks = vi.hoisted(() => ({
   users: [],
@@ -55,7 +56,7 @@ describe("Staff page activation", () => {
   it("shows Needs activation (not Account active) and activates after confirming the email", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<Staff />);
+    render(<Staff />, { wrapper: MemoryRouter });
 
     const invitesTable = await screen.findByRole("table");
     const row = within(invitesTable).getByText("asha@example.com").closest("tr");
@@ -72,7 +73,7 @@ describe("Staff page activation", () => {
   it("does nothing when the confirmation is cancelled", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<Staff />);
+    render(<Staff />, { wrapper: MemoryRouter });
     const row = (await screen.findByRole("table")).querySelector("tbody tr");
     await user.click(within(row).getByRole("button", { name: "Activate account" }));
     expect(mocks.activate).not.toHaveBeenCalled();
@@ -81,7 +82,7 @@ describe("Staff page activation", () => {
   it("shows Account active with password reset once the membership is active", async () => {
     mocks.users = [{ id: "u1", email: "asha@example.com", full_name: "Asha Nair", status: "active", invitation_status: "pending" }];
     mocks.members = [{ id: "u1", email_confirmed_at: VERIFIED, membership_status: "active" }];
-    render(<Staff />);
+    render(<Staff />, { wrapper: MemoryRouter });
     const row = (await screen.findByRole("table")).querySelector("tbody tr");
     expect(within(row).getByText("Account active")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Send password reset" })).toBeInTheDocument();

@@ -100,7 +100,7 @@ describe("pages never show 0 or an empty message before data has loaded", () => 
 
 describe("a failed load shows an error with Retry, not 0", () => {
   it("Dashboard: everything failed", async () => {
-    mocks.lists = { Project: fail, Task: fail, TimeLog: fail, Invoice: fail, User: fail, SocialPost: fail };
+    mocks.lists = { Project: fail, Task: fail, TimeLog: fail, Invoice: fail, User: fail, SocialPost: fail, Invitations: fail };
     renderPage(Dashboard);
     expect(await screen.findByText(/Couldn’t load the dashboard/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
@@ -113,7 +113,7 @@ describe("a failed load shows an error with Retry, not 0", () => {
     const pending = (await screen.findAllByText("Pending Invoices"))[0].closest("div.rounded-xl");
     expect(within(pending).getByText("Couldn’t load")).toBeInTheDocument();
     expect(within(pending).queryByText(/0/)).not.toBeInTheDocument();
-    expect(screen.getByText("Invoices couldn’t be loaded.")).toBeInTheDocument();
+    expect(screen.getByText(/Pending Invoices couldn’t be loaded/)).toBeInTheDocument();
     expect(screen.queryByText("No pending invoices")).not.toBeInTheDocument();
     expect(screen.getAllByText("Site").length).toBeGreaterThan(0);
   });

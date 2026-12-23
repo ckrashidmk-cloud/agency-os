@@ -21,6 +21,8 @@ import { Timer, Play, Square, Plus, Clock, DollarSign, ListChecks } from "lucide
 import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
 import { taskClientId } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
+import { useSearchParams } from "react-router-dom";
+import { isLongRunningTimer } from "@/lib/attention";
 
 
 
@@ -28,6 +30,9 @@ export default function TimeTracking() {
   const { user } = useAuth();
   const lookups = useLookups();
   const [logs, setLogs] = useState([]);
+  // ?running=long (from the Dashboard) shows only timers running over 4 hours.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const longOnly = searchParams.get("running") === "long";
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeLog, setActiveLog] = useState(null);
@@ -238,6 +243,12 @@ export default function TimeTracking() {
       </div>
 
       {/* Recent logs */}
+      {longOnly && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="inline-flex min-h-9 items-center rounded-full border bg-card px-3">Timers running over 4 hours</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setSearchParams({})}>Show all entries</Button>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/50">
@@ -252,7 +263,7 @@ export default function TimeTracking() {
             </tr>
           </thead>
           <tbody>
-            {myLogs.slice(0, 50).map((l) => (
+            {(longOnly ? myLogs.filter((l) => isLongRunningTimer(l)) : myLogs).slice(0, 50).map((l) => (
               <tr key={l.id} className="border-t">
                 <td className="px-4 py-3 text-muted-foreground">{formatDate(l.date)}</td>
                 <td className="px-4 py-3">

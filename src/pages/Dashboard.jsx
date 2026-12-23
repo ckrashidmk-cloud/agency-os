@@ -13,20 +13,97 @@ import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
 import {
   FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
+  UserRoundX, Timer, MailWarning, ChevronRight,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { endOfWeek, format } from "date-fns";
 import LateBadge from "@/components/content/LateBadge";
 import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib/postRules";
+import { isOverdueTask, needsAttention } from "@/lib/attention";
+import { staffInvitationService } from "@/lib/staffInvitationService";
 
+const ATTENTION_ICONS = {
+  overdue: AlertTriangle,
+  needs_client: UserRoundX,
+  approval: Hourglass,
+  long_timers: Timer,
+  expired_invitations: MailWarning,
+};
 
+/** Counts that link to the filtered page; one line when there is nothing to do. */
+function NeedsAttention({ loading, items, unchecked }) {
+  return (
+    <section aria-labelledby="needs-attention-heading" className="mb-6 rounded-xl border bg-card p-4">
+      <h2 id="needs-attention-heading" className="mb-2 font-heading text-base font-semibold">Needs attention</h2>
+      {loading ? (
+        <ListSkeleton rows={2} label="Checking what needs attention" className="border-0 p-0" />
+      ) : (
+        <>
+          {items.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {items.map(({ key, label, to }) => {
+                const Icon = ATTENTION_ICONS[key] || AlertTriangle;
+                return (
+                  <li key={key}>
+                    <Link
+                      to={to}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-950/70"
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {label}
+                      <ChevronRight className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : unchecked.length === 0 ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+              All caught up
+            </p>
+          ) : null}
+          {/* Never claim "All caught up" for checks that could not run. */}
+          {unchecked.length > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">Couldn’t check {unchecked.join(", ")}. Use Retry above.</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A titled box. With nothing to list it shrinks to one line, so empty boxes stay small.
+ */
+function Panel({ title, action, loading, failed, empty, emptyText, className = "", children }) {
+  if (!loading && !failed && empty) {
+    return (
+      <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 ${className}`}>
+        <h2 className="font-heading text-sm font-semibold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{emptyText}</p>
+      </div>
+    );
+  }
+  return (
+    <div className={`rounded-xl border p-5 ${className}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-heading text-lg font-semibold">{title}</h2>
+        {action}
+      </div>
+      {loading ? <ListSkeleton rows={3} label={`Loading ${title.toLowerCase()}`} className="border-0 p-0" />
+        : failed ? <p className="text-sm text-muted-foreground">{title} couldn’t be loaded. Use Retry above.</p>
+          : children}
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { user } = useAuth();
   const lookups = useLookups();
   const isAdmin = user?.role === "admin";
   const [data, setData] = useState({
-    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], loaded: false, loadedKeys: [],
+    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], invitations: [], loaded: false, loadedKeys: [],
   });
 
   const [loadFailures, setLoadFailures] = useState([]);
@@ -37,13 +114,16 @@ export default function Dashboard() {
     try {
       const { values, failed } = await loadSettled({
         projects: { label: "Projects", load: () => db.entities.Project.list() },
-        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 100) },
+        // Enough tasks for the attention counts to be right, as on the Tasks page.
+        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 1000) },
         timeLogs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date", 200) },
-        // Invoices and the full team list are admin-only; the staff dashboard doesn't use them.
+        // Staff are only sent the posts they may see; the counts use the ones assigned to them.
+        posts: { label: "Content posts", load: () => db.entities.SocialPost.list() },
+        // Invoices, the full team list and invitations are admin-only.
         ...(isAdmin ? {
           invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
           users: { label: "Team members", load: () => db.entities.User.list() },
-          posts: { label: "Content posts", load: () => db.entities.SocialPost.list() },
+          invitations: { label: "Staff invitations", load: () => staffInvitationService.list() },
         } : {}),
       });
       // Keep previously loaded lists when a retry fails for one of them.
@@ -68,15 +148,27 @@ export default function Dashboard() {
   const nothingLoaded = data.loaded && data.loadedKeys.length === 0;
   const errorPanel = <LoadErrorPanel what="the dashboard" onRetry={load} retrying={retrying} className="mt-4" />;
 
+  const listIfLoaded = (key) => (has(key) ? data[key] || [] : undefined);
+  const attention = needsAttention({
+    isAdmin,
+    userId: user?.id,
+    projectMap: lookups.projectMap,
+    lists: {
+      tasks: listIfLoaded("tasks"),
+      posts: listIfLoaded("posts"),
+      timeLogs: listIfLoaded("timeLogs"),
+      invitations: listIfLoaded("invitations"),
+    },
+  });
+  const attentionSection = <NeedsAttention loading={loadingFirst} items={attention.items} unchecked={attention.unchecked} />;
+
   const activeProjects = data.projects.filter((p) => p.status === "active");
   const pendingInvoices = data.invoices.filter((i) => i.status === "sent" || i.status === "overdue");
   const unbilled = data.timeLogs
     .filter((l) => l.is_billable)
     .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
   const pendingAmount = pendingInvoices.reduce((s, i) => s + (i.total_amount || 0), 0);
-  const overdueTasks = data.tasks.filter(
-    (t) => t.deadline && new Date(t.deadline) < new Date(new Date().toDateString()) && t.status !== "done"
-  );
+  const overdueTasks = data.tasks.filter((t) => isOverdueTask(t));
 
   // Staff currently working = time logs with start but no end today
   const workingNow = new Set(
@@ -86,6 +178,7 @@ export default function Dashboard() {
   if (!isAdmin) {
     // Staff dashboard: show their own stats
     const myTasks = data.tasks.filter((t) => t.assigned_to === user?.id);
+    const myActive = myTasks.filter((t) => t.status !== "done");
     const myTime = data.timeLogs.filter((l) => l.user_id === user?.id);
     const myHours = myTime.reduce((s, l) => s + (l.duration_minutes || 0), 0);
     return (
@@ -93,32 +186,29 @@ export default function Dashboard() {
         <PageHeader title="Dashboard" description="Your work at a glance" />
         {nothingLoaded ? errorPanel : <>
         <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
+        {attentionSection}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard label="My Tasks" value={myTasks.length} icon={FolderKanban} {...statState("tasks")} />
           <StatCard label="In Progress" value={myTasks.filter((t) => t.status === "in_progress").length} icon={Clock} tone="primary" {...statState("tasks")} />
           <StatCard label="Completed" value={myTasks.filter((t) => t.status === "done").length} icon={CheckCircle2} tone="success" {...statState("tasks")} />
           <StatCard label="Hours Logged" value={formatDuration(myHours)} icon={Clock} {...statState("timeLogs")} />
         </div>
-        <h2 className="mb-3 mt-8 font-heading text-lg font-semibold">My Active Tasks</h2>
-        {loadingFirst ? <ListSkeleton rows={4} label="Loading tasks" /> : !has("tasks") ? <p className="rounded-lg border p-3 text-sm text-muted-foreground">Tasks couldn’t be loaded. Use Retry above.</p> : (
-        <div className="space-y-2">
-          {myTasks.filter((t) => t.status !== "done").slice(0, 10).map((t) => (
-            <div key={t.id} className="flex items-center justify-between rounded-lg border p-3">
-              <div>
-                <p className="text-sm font-medium">{t.title}</p>
-                <p className="text-xs text-muted-foreground">{lookups.projectMap[t.project_id]?.name || "No project"}</p>
+        <Panel title="My Active Tasks" className="mt-6" loading={loadingFirst} failed={!has("tasks")} empty={myActive.length === 0} emptyText="No active tasks">
+          <div className="space-y-2">
+            {myActive.slice(0, 10).map((t) => (
+              <div key={t.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{t.title}</p>
+                  {lookups.projectMap[t.project_id]?.name && <p className="truncate text-xs text-muted-foreground">{lookups.projectMap[t.project_id].name}</p>}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <PriorityBadge priority={t.priority} />
+                  <StatusBadge status={t.status} />
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <PriorityBadge priority={t.priority} />
-                <StatusBadge status={t.status} />
-              </div>
-            </div>
-          ))}
-          {myTasks.filter((t) => t.status !== "done").length === 0 && (
-            <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">No active tasks</p>
-          )}
-        </div>
-        )}
+            ))}
+          </div>
+        </Panel>
         </>}
       </div>
     );
@@ -133,6 +223,7 @@ export default function Dashboard() {
       <PageHeader title="Dashboard" description="Business overview" />
       {nothingLoaded ? errorPanel : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
+      {attentionSection}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
@@ -170,57 +261,44 @@ export default function Dashboard() {
         )}
       </section>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border p-5">
-          <h2 className="mb-4 font-heading text-lg font-semibold">Overdue Tasks</h2>
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        <Panel title="Overdue Tasks" loading={loadingFirst} failed={!has("tasks")} empty={overdueTasks.length === 0} emptyText="No overdue tasks">
           <div className="space-y-2">
             {overdueTasks.slice(0, 6).map((t) => (
-              <div key={t.id} className="flex items-center justify-between rounded-lg bg-rose-50 p-3 dark:bg-rose-950/40">
-                <div>
-                  <p className="text-sm font-medium">{t.title}</p>
-                  <p className="text-xs text-muted-foreground">
+              <div key={t.id} className="flex items-center justify-between gap-3 rounded-lg bg-rose-50 p-3 dark:bg-rose-950/40">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{t.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">
                     {lookups.userMap[t.assigned_to]?.full_name || "Unassigned"} · Due {formatDate(t.deadline)}
                   </p>
                 </div>
-                <AlertTriangle className="h-4 w-4 text-rose-500" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" aria-label="Overdue" />
               </div>
             ))}
-            {loadingFirst && <ListSkeleton rows={3} label="Loading overdue tasks" className="border-0 p-0" />}
-            {!loadingFirst && !has("tasks") && <p className="py-2 text-sm text-muted-foreground">Tasks couldn’t be loaded.</p>}
-            {has("tasks") && overdueTasks.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">No overdue tasks 🎉</p>
-            )}
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border p-5">
-          <h2 className="mb-4 font-heading text-lg font-semibold">Pending Invoices</h2>
+        <Panel title="Pending Invoices" loading={loadingFirst} failed={!has("invoices")} empty={pendingInvoices.length === 0} emptyText="No pending invoices">
           <div className="space-y-2">
             {pendingInvoices.slice(0, 6).map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <p className="text-sm font-medium">{inv.invoice_number}</p>
-                  <p className="text-xs text-muted-foreground">
+              <div key={inv.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{inv.invoice_number}</p>
+                  <p className="truncate text-xs text-muted-foreground">
                     {lookups.clientMap[inv.client_id]?.company_name || "Client"} · Due {formatDate(inv.due_date)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <span className="text-sm font-semibold">{formatCurrency(inv.total_amount)}</span>
                   <StatusBadge status={inv.status} />
                 </div>
               </div>
             ))}
-            {loadingFirst && <ListSkeleton rows={3} label="Loading invoices" className="border-0 p-0" />}
-            {!loadingFirst && !has("invoices") && <p className="py-2 text-sm text-muted-foreground">Invoices couldn’t be loaded.</p>}
-            {has("invoices") && pendingInvoices.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">No pending invoices</p>
-            )}
           </div>
-        </div>
+        </Panel>
       </div>
 
-      <div className="mt-6 rounded-xl border p-5">
-        <h2 className="mb-4 font-heading text-lg font-semibold">Active Projects</h2>
+      <Panel title="Active Projects" className="mt-6" loading={loadingFirst} failed={!has("projects")} empty={activeProjects.length === 0} emptyText="No active projects">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {activeProjects.map((p) => {
             const projTasks = data.tasks.filter((t) => t.project_id === p.id);
@@ -228,8 +306,8 @@ export default function Dashboard() {
             const pct = projTasks.length ? Math.round((done / projTasks.length) * 100) : 0;
             return (
               <div key={p.id} className="rounded-lg border p-4">
-                <div className="flex items-center justify-between">
-                  <p className="font-medium">{p.name}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate font-medium">{p.name}</p>
                   <StatusBadge status={p.status} />
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{lookups.clientMap[p.client_id]?.company_name || "—"}</p>
@@ -238,20 +316,15 @@ export default function Dashboard() {
                     <span>{done}/{projTasks.length} tasks</span>
                     <span>{pct}%</span>
                   </div>
-                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`${p.name} progress`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
                     <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               </div>
             );
           })}
-          {loadingFirst && <ListSkeleton rows={2} label="Loading projects" className="col-span-full border-0 p-0" />}
-          {!loadingFirst && !has("projects") && <p className="col-span-full py-2 text-sm text-muted-foreground">Projects couldn’t be loaded.</p>}
-          {has("projects") && activeProjects.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground col-span-full">No active projects</p>
-          )}
         </div>
-      </div>
+      </Panel>
       </>}
     </div>
   );
