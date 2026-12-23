@@ -35,6 +35,8 @@ export default [
       "unused-imports": pluginUnusedImports,
     },
     rules: {
+      // This block replaces the recommended rules spread in above, so list the ones we rely on.
+      "no-undef": "error",
       "no-unused-vars": "off",
       "react/jsx-uses-vars": "error",
       "react/jsx-uses-react": "error",
