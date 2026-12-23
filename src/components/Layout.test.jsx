@@ -135,6 +135,31 @@ describe("grouped menu", () => {
   });
 });
 
+describe("phone New Task button", () => {
+  beforeEach(() => { mocks.disabledModules = []; mocks.user = { id: "u1", role: "admin" }; });
+
+  it("links to New Task, is hidden from tablet up, and leaves room under the page", () => {
+    renderLayout();
+    const button = screen.getByRole("link", { name: "New task" });
+    expect(button).toHaveAttribute("href", "/tasks?new=1");
+    expect(button).toHaveClass("fixed", "md:hidden", "h-14", "w-14");
+    expect(screen.getByRole("heading", { name: "Dashboard page" }).parentElement).toHaveClass("max-md:pb-24");
+  });
+
+  it("is not shown when the Tasks module is off", () => {
+    mocks.disabledModules = ["tasks"];
+    renderLayout();
+    expect(screen.queryByRole("link", { name: "New task" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dashboard page" }).parentElement).not.toHaveClass("max-md:pb-24");
+  });
+
+  it("the menu button is a 44px tap target and the page never scrolls sideways", () => {
+    renderLayout();
+    expect(screen.getByRole("button", { name: "Open menu" })).toHaveClass("h-11", "w-11");
+    expect(screen.getByRole("main")).toHaveClass("overflow-x-hidden");
+  });
+});
+
 describe("admin-only links", () => {
   it("shows admin pages to admins in the sidebar and the drawer", async () => {
     mocks.user = { id: "u1", role: "admin" };

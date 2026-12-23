@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils";
  */
 export function SummarySkeleton({ count = 4, className, label = "Loading summary" }) {
   return (
-    <div role="status" aria-label={label} className={cn("grid grid-cols-2 gap-3 lg:grid-cols-4", className)}>
+    <div role="status" aria-label={label} className={cn("flex gap-3 overflow-hidden sm:grid sm:grid-cols-2 lg:grid-cols-4", className)}>
       {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="rounded-xl border bg-card p-4 shadow-sm">
+        <div key={index} className="w-36 shrink-0 rounded-xl border bg-card p-4 shadow-sm sm:w-auto">
           <Skeleton className="h-3 w-20" />
           <Skeleton className="mt-3 h-7 w-16" />
         </div>

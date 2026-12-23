@@ -163,14 +163,14 @@ export default function Clients() {
           </div>
         )
       ) : (
-      <div className="mb-6 flex gap-4">
-        <div className="rounded-lg border bg-card px-4 py-2 text-sm">
+      <div className="mb-6 flex gap-3 overflow-x-auto pb-1" role="group" aria-label="Client summary">
+        <div className="shrink-0 rounded-lg border bg-card px-4 py-2 text-sm">
           <span className="text-muted-foreground">Total:</span> <span className="font-semibold">{stats.total}</span>
         </div>
-        <div className="rounded-lg border bg-card px-4 py-2 text-sm">
+        <div className="shrink-0 rounded-lg border bg-card px-4 py-2 text-sm">
           <span className="text-emerald-700 dark:text-emerald-400">Active:</span> <span className="font-semibold">{stats.active}</span>
         </div>
-        <div className="rounded-lg border bg-card px-4 py-2 text-sm">
+        <div className="shrink-0 rounded-lg border bg-card px-4 py-2 text-sm">
           <span className="text-blue-700 dark:text-blue-400">Leads:</span> <span className="font-semibold">{stats.leads}</span>
         </div>
       </div>
@@ -225,14 +225,14 @@ export default function Clients() {
                   type="button"
                   onClick={(e) => askDelete(e, c)}
                   aria-label={`Delete ${name}`}
-                  className="absolute top-3 right-3 flex md:hidden md:group-hover:flex md:group-focus-within:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
+                  className="absolute top-2 right-2 flex md:hidden md:group-hover:flex md:group-focus-within:flex h-11 w-11 md:top-3 md:right-3 md:h-7 md:w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
                   title="Delete client"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
 
                 {/* Header (phones leave room for the always-visible delete button) */}
-                <div className="flex items-start justify-between max-md:pr-8">
+                <div className="flex items-start justify-between max-md:pr-11">
                   {/* White, padded box: logos keep their shape and stay visible in dark mode. */}
                   {c.logo_url
                     ? <img src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />

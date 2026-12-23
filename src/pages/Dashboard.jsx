@@ -9,6 +9,7 @@ import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
 import {
@@ -187,12 +188,12 @@ export default function Dashboard() {
         {nothingLoaded ? errorPanel : <>
         <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
         {attentionSection}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <SummaryRow label="My summary" focusable className="sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="My Tasks" value={myTasks.length} icon={FolderKanban} {...statState("tasks")} />
           <StatCard label="In Progress" value={myTasks.filter((t) => t.status === "in_progress").length} icon={Clock} tone="primary" {...statState("tasks")} />
           <StatCard label="Completed" value={myTasks.filter((t) => t.status === "done").length} icon={CheckCircle2} tone="success" {...statState("tasks")} />
           <StatCard label="Hours Logged" value={formatDuration(myHours)} icon={Clock} {...statState("timeLogs")} />
-        </div>
+        </SummaryRow>
         <Panel title="My Active Tasks" className="mt-6" loading={loadingFirst} failed={!has("tasks")} empty={myActive.length === 0} emptyText="No active tasks">
           <div className="space-y-2">
             {myActive.slice(0, 10).map((t) => (
@@ -225,23 +226,23 @@ export default function Dashboard() {
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
       {attentionSection}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryRow label="Business summary" focusable className="sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
         <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices")} />
         <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" {...statState("timeLogs")} />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
-      </div>
+      </SummaryRow>
 
       <section className="mt-6 rounded-xl border p-5" aria-labelledby="content-health-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 id="content-health-heading" className="font-heading text-lg font-semibold">Content</h2>
           <Link to="/content-calendar" className="text-sm font-medium text-primary hover:underline">Open Content Calendar</Link>
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <SummaryRow label="Content summary" focusable className="sm:grid-cols-3">
           <StatCard label="Posts late" value={content.late.length} icon={AlertTriangle} tone={content.late.length ? "danger" : "default"} hint="Creative or approval deadline passed" {...statState("posts")} />
           <StatCard label="Due this week" value={content.dueThisWeek.length} icon={CalendarDays} hint={`Publishing by ${formatDate(weekEnd)}`} {...statState("posts")} />
           <StatCard label="Waiting for approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Internal review or client approval" {...statState("posts")} />
-        </div>
+        </SummaryRow>
         {content.late.length > 0 && (
           <ul className="mt-4 space-y-2" aria-label="Late posts">
             {content.late.slice(0, 6).map((post) => (

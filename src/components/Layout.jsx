@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Sun, CheckSquare, Clock, FileText, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
-  LogOut, Menu,
+  LogOut, Menu, Plus,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -97,7 +97,7 @@ function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate }) {
       aria-label={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
-          "relative flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-sidebar-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "relative flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-sidebar-foreground transition-colors max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           collapsed && "justify-center",
           // Light mode keeps dark text for contrast and marks the page with a brand-green bar.
           isActive
@@ -159,7 +159,7 @@ function AccountRow({ user, collapsed = false, onSignOut, signingOut }) {
         {(user?.full_name || user?.email || "U").slice(0, 1).toUpperCase()}
       </div>
       {!collapsed && <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium">{user?.full_name || "Account"}</p><p className="truncate text-[11px] text-muted-foreground">{user?.email}</p></div>}
-      <button type="button" onClick={onSignOut} disabled={signingOut} aria-label="Sign out" title="Sign out" className="rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent/50 disabled:opacity-50">
+      <button type="button" onClick={onSignOut} disabled={signingOut} aria-label="Sign out" title="Sign out" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:opacity-50 max-md:h-11 max-md:w-11">
         <LogOut className="h-4 w-4" />
       </button>
     </div>
@@ -175,6 +175,7 @@ export default function Layout() {
   const [signingOut, setSigningOut] = useState(false);
   const { settings, isModuleEnabled } = useWorkspaceSettings();
   const location = useLocation();
+  const showNewTaskButton = Boolean(user) && isModuleEnabled("tasks");
   const navGroups = visibleNavGroups({ isAdmin: user?.role === "admin", isModuleEnabled, showSettings: Boolean(user) });
 
 
@@ -260,7 +261,7 @@ export default function Layout() {
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open menu"
             aria-expanded={mobileMenuOpen}
-            className="rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent/50"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -270,13 +271,25 @@ export default function Layout() {
         </header>
 
         {/* Main content */}
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className={cn("mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6", showNewTaskButton && "max-md:pb-24")}>
             {/* Runs in the background; the page below renders without waiting for it. */}
             {user?.role === "admin" && !isDevelopmentAuthBypass && <SchemaCheckBanner userId={user.id} />}
             <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
           </div>
         </main>
+
+        {/* Phones: New Task. The page above keeps padding at the bottom, so this never covers content. */}
+        {showNewTaskButton && (
+          <NavLink
+            to="/tasks?new=1"
+            aria-label="New task"
+            title="New task"
+            className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:hidden"
+          >
+            <Plus className="h-6 w-6" aria-hidden="true" />
+          </NavLink>
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -192,12 +193,12 @@ export default function TimeTracking() {
 
       <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryRow label="Time summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Today" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
         <StatCard label="Total Hours" value={formatDuration(totalMinutes)} icon={Timer} />
         <StatCard label="Billable" value={formatDuration(billableMinutes)} icon={DollarSign} tone="success" />
         <StatCard label="Entries" value={myLogs.length} icon={ListChecks} />
-      </div>
+      </SummaryRow>
 
       {/* Active timer */}
       <div className="mb-6 rounded-xl border p-5">

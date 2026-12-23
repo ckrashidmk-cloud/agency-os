@@ -5,6 +5,7 @@ import React, { useState, useEffect } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import PageHeader from "@/components/PageHeader";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import ServiceDialog from "@/components/services/ServiceDialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -60,12 +61,12 @@ export default function Services() {
         action={isAdmin ? <Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> New Service</Button> : null}
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryRow label="Service summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Services" value={services.length} icon={Package} />
         <StatCard label="Active" value={active.length} icon={Package} tone="success" />
         <StatCard label="Fixed Price" value={services.length - hourly.length} icon={Package} tone="primary" />
         <StatCard label="Hourly Rate" value={hourly.length} icon={Package} tone="primary" />
-      </div>
+      </SummaryRow>
 
       {loading ? (
         <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>

@@ -16,7 +16,7 @@ export default function StatCard({ label, value, icon: Icon, hint, tone = "defau
   };
   const waiting = loading || unavailable;
   return (
-    <div className={cn("min-w-0 rounded-xl border p-5 shadow-sm", toneClasses[waiting ? "default" : tone])} aria-busy={loading || undefined}>
+    <div className={cn("min-w-0 rounded-xl border p-4 shadow-sm sm:p-5", toneClasses[waiting ? "default" : tone])} aria-busy={loading || undefined}>
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm font-medium opacity-80">{label}</p>
         {Icon && <Icon className="h-5 w-5 shrink-0 opacity-80" aria-hidden="true" />}

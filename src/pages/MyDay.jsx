@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -285,7 +286,7 @@ export default function MyDay() {
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
       <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryRow label="Today summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Today's Time" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
         <StatCard label="Due Today" value={todayTasks.length} icon={Sun} />
         <StatCard
@@ -295,7 +296,7 @@ export default function MyDay() {
           tone={overdueTasks.length > 0 ? "warning" : "default"}
         />
         <StatCard label="Completed" value={completedTasks.length} icon={CheckCircle2} tone="success" />
-      </div>
+      </SummaryRow>
 
       {activeLog && (
         <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-5">

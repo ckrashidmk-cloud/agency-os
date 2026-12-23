@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import InvoiceDialog from "@/components/invoices/InvoiceDialog";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
@@ -168,12 +169,12 @@ export default function Invoices() {
         <LoadErrorPanel what="invoices" onRetry={load} retrying={loading} />
       ) : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryRow label="Invoice summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Invoices" value={invoices.length} icon={Receipt} loading={!invoicesLoaded} />
         <StatCard label="Collected" value={formatCurrency(totalPaid)} icon={IndianRupee} tone="success" loading={!invoicesLoaded} />
         <StatCard label="Outstanding" value={formatCurrency(totalPending)} icon={Clock} tone="warning" loading={!invoicesLoaded} />
         <StatCard label="Draft" value={formatCurrency(totalDraft)} icon={Receipt} loading={!invoicesLoaded} />
-      </div>
+      </SummaryRow>
 
       {!invoicesLoaded ? (
         <ListSkeleton rows={5} label="Loading invoices" />

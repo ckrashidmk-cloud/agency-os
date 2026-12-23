@@ -26,6 +26,7 @@ import { remoteWorkService } from "@/lib/remoteWorkService";
 import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
 import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
 import { useSearchParams } from "react-router-dom";
+import SummaryRow from "@/components/SummaryRow";
 
 
 const ALL = "__all__";
@@ -614,20 +615,20 @@ export default function Staff() {
         <SummarySkeleton count={5} className="lg:grid-cols-5" label="Loading staff summary" />
         <ListSkeleton rows={6} label="Loading staff records" />
       </> : <>
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Staff summary">
+      <SummaryRow label="Staff summary" className="sm:grid-cols-2 lg:grid-cols-5">
         <StatButton label="Total Staff" value={summary.total} icon={Users} tone="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardStatus === ALL} onClick={() => setDashboardStatus(ALL)} />
         <StatButton label="Active Staff" value={summary.active} icon={UserCheck} tone="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={dashboardStatus === "active"} onClick={() => setDashboardStatus((current) => current === "active" ? ALL : "active")} />
         <StatButton label="Inactive Staff" value={summary.inactive} icon={UserX} tone="border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" active={dashboardStatus === "inactive"} onClick={() => setDashboardStatus((current) => current === "inactive" ? ALL : "inactive")} />
         <StatButton label="On Leave" value={summary.leave} icon={Palmtree} tone="border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" active={dashboardStatus === "on_leave"} onClick={() => setDashboardStatus((current) => current === "on_leave" ? ALL : "on_leave")} />
         <StatButton label="Pending Invitations" value={summary.pending} icon={Mail} tone="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardStatus === "pending"} onClick={() => setDashboardStatus((current) => current === "pending" ? ALL : "pending")} />
-      </section>
+      </SummaryRow>
 
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Remote staff summary">
+      <SummaryRow label="Remote staff summary" className="sm:grid-cols-2 xl:grid-cols-4">
         <StatButton label="Total Remote Staff" value={remoteStaffCount} icon={Globe2} tone="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={staffCategory === "remote"} onClick={() => setStaffCategory((current) => current === "remote" ? "all" : "remote")} />
         <StatButton label="Marked Available" value={availableCount} icon={UserCheck} tone="border-teal-200 bg-teal-50 text-teal-950 dark:border-teal-900 dark:bg-teal-950/30 dark:text-teal-100" active={filters.availability === "available"} onClick={() => setFilter("availability", filters.availability === "available" ? ALL : "available")} />
         <StatButton label="Within Scheduled Hours" value={scheduledRemoteNow} icon={Clock3} tone="border-cyan-200 bg-cyan-50 text-cyan-950 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-100" active={false} onClick={() => setStaffCategory("remote")} />
         <StatButton label="Marked On Leave" value={onLeaveCount} icon={Palmtree} tone="border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" active={filters.availability === "on_leave"} onClick={() => setFilter("availability", filters.availability === "on_leave" ? ALL : "on_leave")} />
-      </section>
+      </SummaryRow>
       <p className="-mt-3 text-xs text-muted-foreground">Availability is staff-reported. Remote arrangement counts do not indicate live presence or active work.</p>
 
       {loadError && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert"><span>{loadError}</span><Button size="sm" variant="outline" onClick={loadData}>Try again</Button></div>}

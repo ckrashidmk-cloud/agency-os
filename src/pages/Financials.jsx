@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
+import SummaryRow from "@/components/SummaryRow";
 import ExpenseDialog from "@/components/expenses/ExpenseDialog";
 import IncomeDialog from "@/components/income/IncomeDialog";
 import { useToast } from "@/components/ui/use-toast";
@@ -200,11 +201,11 @@ export default function Financials() {
       {nothingLoaded ? <LoadErrorPanel what="financial records" onRetry={load} retrying={loading} /> : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <SummaryRow label="Financial summary" focusable className="mb-6 sm:grid-cols-3">
         <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" {...statState("invoices", "income")} />
         <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" {...statState("expenses")} />
         <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} {...statState("invoices", "income", "expenses")} />
-      </div>
+      </SummaryRow>
 
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-xl border bg-card p-5 lg:col-span-2">
