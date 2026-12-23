@@ -2,7 +2,11 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // Nothing a test saves on "this device" may leak into the next test.
+  window.localStorage.clear();
+});
 
 // jsdom lacks these browser APIs that Radix Select uses.
 if (!Element.prototype.hasPointerCapture) {

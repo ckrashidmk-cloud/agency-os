@@ -69,6 +69,76 @@ function allLoad() {
   };
 }
 
+describe("Tasks filter bar and view", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    window.localStorage.clear();
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.clients = [{ id: "c1", company_name: "Acme" }];
+    mocks.projects = [];
+    mocks.users = [];
+    mocks.lists.Task = ok([
+      { id: "a", title: "Drafting", status: "in_progress", client_id: "c1" },
+      { id: "b", title: "Finished", status: "done", client_id: "c1" },
+    ]);
+  });
+
+  it("keeps Search, Assignee and Client visible and the rest behind Filters", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Drafting");
+    expect(screen.getByRole("textbox", { name: "Search tasks" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Filter by assignee" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Filter by client" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Filter by status" })).not.toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Filters" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Filter by status" })).toBeInTheDocument();
+  });
+
+  it("counts hidden filters on the button and shows every active filter as a removable chip", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Drafting");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(screen.getByRole("combobox", { name: "Filter by status" }));
+    await user.click(await screen.findByRole("option", { name: "In Progress" }));
+    expect(screen.getByRole("button", { name: "Filters (1)" })).toBeInTheDocument();
+    const chips = screen.getByRole("list", { name: "Active filters" });
+    const chip = within(chips).getByRole("button", { name: "Remove filter Status: In Progress" });
+    const board = screen.getByRole("list", { name: "Board" });
+    expect(within(board).queryByText("Finished")).not.toBeInTheDocument();
+    await user.click(chip);
+    expect(screen.queryByRole("list", { name: "Active filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Board" })).getByText("Finished")).toBeInTheDocument();
+  });
+
+  it("shows a summary box choice as a chip too", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Drafting");
+    await user.click(within(screen.getByRole("region", { name: "Task summary" })).getByRole("button", { name: /Completed/ }));
+    await user.click(screen.getByRole("button", { name: "Remove filter Completed" }));
+    expect(within(screen.getByRole("list", { name: "Board" })).getByText("Drafting")).toBeInTheDocument();
+  });
+
+  it("remembers Board or List on this device", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Drafting");
+    await user.click(screen.getByRole("tab", { name: "List" }));
+    expect(window.localStorage.getItem("agency-os.tasks.view")).toBe("list");
+    unmount();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    expect(await screen.findByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("list", { name: "Board" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Tasks opened from a Dashboard link", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});

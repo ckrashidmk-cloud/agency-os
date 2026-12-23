@@ -85,7 +85,7 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
             : taskNeedsClient(task, projectMap)
               ? <NeedsClientBadge note={task.client_note} className="self-start" />
               : <span className="truncate text-xs font-medium text-emerald-950 dark:text-emerald-100">No client</span>}
-          <span className="truncate text-[11px] text-muted-foreground">{project?.name || "No project"}</span>
+          {project?.name && <span className="truncate text-[11px] text-muted-foreground">{project.name}</span>}
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

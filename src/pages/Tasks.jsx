@@ -7,7 +7,8 @@ import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
-import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
+import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
+import { Skeleton } from "@/components/ui/skeleton";
 import TaskKanban from "@/components/tasks/TaskKanban";
 import TaskDialog from "@/components/tasks/TaskDialog";
 import TaskDetailsSheet from "@/components/tasks/TaskDetailsSheet";
@@ -37,6 +38,7 @@ import {
   Trash2,
   SlidersHorizontal,
   UserRoundX,
+  X,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -56,6 +58,21 @@ const LIST_LABELS = {
   deliveries: "Customer deliveries",
 };
 const DEFAULT_FILTERS = { search: "", status: "all", priority: "all", client: ALL, project: ALL, assignee: ALL, remoteStaff: "all", due: "all" };
+const STATUS_OPTIONS = [["todo", "To Do"], ["in_progress", "In Progress"], ["review", "Review"], ["done", "Done"], ["blocked", "Blocked"]];
+const PRIORITY_OPTIONS = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
+const DUE_OPTIONS = [["overdue", "Overdue"], ["today", "Due today"], ["next_7_days", "Next 7 days"], ["no_date", "No due date"]];
+const SUMMARY_LABELS = { in_progress: "In Progress", done: "Completed", overdue: "Overdue", needs_client: "Needs client" };
+// Filters behind the "Filters" button; Search, Assignee and Client stay visible.
+const MORE_FILTER_KEYS = ["status", "priority", "project", "remoteStaff", "due"];
+// Board or List, remembered on this device.
+export const TASK_VIEW_KEY = "agency-os.tasks.view";
+function readSavedView() {
+  try {
+    return window.localStorage.getItem(TASK_VIEW_KEY) === "list" ? "list" : "kanban";
+  } catch {
+    return "kanban";
+  }
+}
 
 function StatPill({ label, value, color, icon: Icon, active, onClick }) {
   return (
@@ -64,16 +81,14 @@ function StatPill({ label, value, color, icon: Icon, active, onClick }) {
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex min-w-0 items-center gap-3 rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+        "flex min-h-11 shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-sm transition-colors hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
         color,
-        active && "ring-2 ring-emerald-600 ring-offset-2",
+        active && "ring-2 ring-emerald-600 ring-offset-1 ring-offset-background",
       )}
     >
-      <div className="rounded-lg bg-background/60 p-2"><Icon className="h-4 w-4" /></div>
-      <div className="min-w-0">
-        <p className="text-2xl font-bold leading-none">{value}</p>
-        <p className="mt-1 truncate text-xs opacity-80">{label}</p>
-      </div>
+      <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+      <span className="text-base font-bold leading-none">{value}</span>
+      <span className="whitespace-nowrap text-xs opacity-90">{label}</span>
     </button>
   );
 }
@@ -123,7 +138,11 @@ export default function Tasks() {
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [loadFailures, setLoadFailures] = useState([]);
   const [retrying, setRetrying] = useState(false);
-  const [view, setView] = useState("kanban");
+  const [view, setViewState] = useState(readSavedView);
+  const setView = (next) => {
+    setViewState(next);
+    try { window.localStorage.setItem(TASK_VIEW_KEY, next); } catch { /* private mode: not remembered */ }
+  };
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("");
@@ -212,8 +231,7 @@ export default function Tasks() {
     setFilters(DEFAULT_FILTERS);
     setDashboardFilter("all");
   };
-  const hasFilters = dashboardFilter !== "all" || Object.entries(filters).some(([key, value]) => value !== DEFAULT_FILTERS[key]);
-  const activeFilterCount = Object.entries(filters).filter(([key, value]) => key !== "search" && value !== DEFAULT_FILTERS[key]).length;
+  const moreFilterCount = MORE_FILTER_KEYS.filter((key) => filters[key] !== DEFAULT_FILTERS[key]).length;
 
   const filteredTasks = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -572,6 +590,20 @@ export default function Tasks() {
     return sort.direction === "asc" ? result : -result;
   });
 
+  const optionLabel = (options, value) => options.find(([key]) => key === value)?.[1] || value;
+  const resetFilter = (key) => setFilter(key, DEFAULT_FILTERS[key]);
+  const activeChips = [
+    dashboardFilter !== "all" && { key: "summary", label: SUMMARY_LABELS[dashboardFilter] || dashboardFilter, remove: () => setDashboardFilter("all") },
+    filters.search.trim() && { key: "search", label: `Search: “${filters.search.trim()}”`, remove: () => resetFilter("search") },
+    filters.assignee !== ALL && { key: "assignee", label: `Assignee: ${filters.assignee === "__unassigned__" ? "Unassigned" : (lookups.userMap[filters.assignee]?.full_name || lookups.userMap[filters.assignee]?.email || (filters.assignee === user?.id ? "Me" : "Selected"))}`, remove: () => resetFilter("assignee") },
+    filters.client !== ALL && { key: "client", label: `Client: ${lookups.clientMap[filters.client]?.company_name || "Selected"}`, remove: () => { resetFilter("client"); resetFilter("project"); } },
+    filters.status !== "all" && { key: "status", label: `Status: ${optionLabel(STATUS_OPTIONS, filters.status)}`, remove: () => resetFilter("status") },
+    filters.priority !== "all" && { key: "priority", label: `Priority: ${optionLabel(PRIORITY_OPTIONS, filters.priority)}`, remove: () => resetFilter("priority") },
+    filters.project !== ALL && { key: "project", label: `Project: ${lookups.projectMap[filters.project]?.name || "Selected"}`, remove: () => resetFilter("project") },
+    filters.remoteStaff !== "all" && { key: "remoteStaff", label: "Remote and hybrid assignees", remove: () => resetFilter("remoteStaff") },
+    filters.due !== "all" && { key: "due", label: `Due: ${optionLabel(DUE_OPTIONS, filters.due)}`, remove: () => resetFilter("due") },
+  ].filter(Boolean);
+
   const handleStatClick = (filter) => {
     setDashboardFilter((current) => current === filter ? "all" : filter);
     if (filter === "overdue") setFilter("due", "all");
@@ -589,9 +621,14 @@ export default function Tasks() {
       {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
 
       {/* No counts until tasks have loaded; if they failed, the error below explains. */}
-      {loading ? <SummarySkeleton count={isAdmin ? 5 : 4} className={isAdmin ? "lg:grid-cols-5" : undefined} label="Loading task summary" /> : !tasksUnavailable && (
-      <section className={cn("grid grid-cols-2 gap-3", isAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4")} aria-label="Task summary">
-        <StatPill label="Total Tasks" value={counts.total} icon={ListTodo} color="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardFilter === "all"} onClick={() => handleStatClick("all")} />
+      {loading ? (
+        <div role="status" aria-label="Loading task summary" className="flex gap-2 overflow-hidden">
+          {Array.from({ length: isAdmin ? 5 : 4 }, (_, index) => <Skeleton key={index} className="h-11 w-32 shrink-0 rounded-lg" />)}
+        </div>
+      ) : !tasksUnavailable && (
+      // One compact row; on narrow screens it scrolls sideways instead of wrapping.
+      <section className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Task summary">
+        <StatPill label="Total" value={counts.total} icon={ListTodo} color="border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground" active={dashboardFilter === "all"} onClick={() => handleStatClick("all")} />
         <StatPill label="In Progress" value={counts.inProgress} icon={Clock3} color="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardFilter === "in_progress"} onClick={() => handleStatClick("in_progress")} />
         <StatPill label="Completed" value={counts.completed} icon={CheckCircle2} color="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={dashboardFilter === "done"} onClick={() => handleStatClick("done")} />
         <StatPill label="Overdue" value={counts.overdue} icon={AlertTriangle} color={counts.overdue ? "border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "overdue"} onClick={() => handleStatClick("overdue")} />
@@ -600,62 +637,56 @@ export default function Tasks() {
       )}
 
       <section className="space-y-3 rounded-xl border border-emerald-950/10 bg-white/85 p-3 shadow-sm dark:bg-card sm:p-4" aria-label="Task filters">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tabs value={view} onValueChange={setView}>
             <TabsList className="bg-emerald-50 dark:bg-muted">
-              <TabsTrigger value="kanban" className="gap-2"><Kanban className="h-4 w-4" />Board</TabsTrigger>
-              <TabsTrigger value="list" className="gap-2"><List className="h-4 w-4" />List</TabsTrigger>
+              <TabsTrigger value="kanban" className="gap-2"><Kanban className="h-4 w-4" aria-hidden="true" />Board</TabsTrigger>
+              <TabsTrigger value="list" className="gap-2"><List className="h-4 w-4" aria-hidden="true" />List</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Phones: the dropdown filters sit behind this one button. */}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="md:hidden"
-              aria-expanded={filtersOpen}
-              aria-controls="task-filter-fields"
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <SlidersHorizontal className="mr-2 h-4 w-4" />Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}
-            </Button>
-            {hasFilters && <Button type="button" size="sm" variant="ghost" onClick={clearFilters}><FilterX className="mr-2 h-4 w-4" />Clear filters</Button>}
-          </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="relative sm:col-span-2 lg:col-span-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input aria-label="Search tasks" placeholder="Search tasks, clients, projects…" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} className="pl-9" />
           </div>
-          {/* `contents` keeps the desktop grid unchanged; phones hide these until "Filters" is tapped. */}
-          <div id="task-filter-fields" className={filtersOpen ? "contents" : "contents max-md:hidden"}>
+          <Select value={filters.assignee} onValueChange={(value) => setFilter("assignee", value)}>
+            <SelectTrigger aria-label="Filter by assignee" className="w-full sm:w-44"><SelectValue placeholder="Assignee" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All assignees</SelectItem>
+              <SelectItem value="__unassigned__">Unassigned</SelectItem>
+              {lookups.users.map((member) => <SelectItem key={member.id} value={member.id}>{member.full_name || member.email}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={filters.client} onValueChange={(value) => { setFilter("client", value); setFilter("project", ALL); }}>
+            <SelectTrigger aria-label="Filter by client" className="w-full sm:w-44"><SelectValue placeholder="Client" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All clients</SelectItem>
+              {lookups.clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={filtersOpen}
+            aria-controls="task-filter-fields"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />Filters{moreFilterCount ? ` (${moreFilterCount})` : ""}
+          </Button>
+        </div>
+        {filtersOpen && (
+        <div id="task-filter-fields" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <Select value={filters.status} onValueChange={(value) => setFilter("status", value)}>
             <SelectTrigger aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="todo">To Do</SelectItem>
-              <SelectItem value="in_progress">In Progress</SelectItem>
-              <SelectItem value="review">Review</SelectItem>
-              <SelectItem value="done">Done</SelectItem>
-              <SelectItem value="blocked">Blocked</SelectItem>
+              {STATUS_OPTIONS.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={filters.priority} onValueChange={(value) => setFilter("priority", value)}>
             <SelectTrigger aria-label="Filter by priority"><SelectValue placeholder="Priority" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All priorities</SelectItem>
-              <SelectItem value="urgent">Urgent</SelectItem>
-              <SelectItem value="high">High</SelectItem>
-              <SelectItem value="medium">Medium</SelectItem>
-              <SelectItem value="low">Low</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={filters.client} onValueChange={(value) => { setFilter("client", value); setFilter("project", ALL); }}>
-            <SelectTrigger aria-label="Filter by client"><SelectValue placeholder="Client" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All clients</SelectItem>
-              {lookups.clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company_name || client.name}</SelectItem>)}
+              {PRIORITY_OPTIONS.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={filters.project} onValueChange={(value) => setFilter("project", value)}>
@@ -663,14 +694,6 @@ export default function Tasks() {
             <SelectContent>
               <SelectItem value={ALL}>All projects</SelectItem>
               {availableProjects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={filters.assignee} onValueChange={(value) => setFilter("assignee", value)}>
-            <SelectTrigger aria-label="Filter by assignee"><SelectValue placeholder="Assignee" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All assignees</SelectItem>
-              <SelectItem value="__unassigned__">Unassigned</SelectItem>
-              {lookups.users.map((member) => <SelectItem key={member.id} value={member.id}>{member.full_name || member.email}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={filters.remoteStaff} onValueChange={(value) => setFilter("remoteStaff", value)}>
@@ -681,15 +704,29 @@ export default function Tasks() {
             <SelectTrigger aria-label="Filter by due date"><SelectValue placeholder="Due date" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Any due date</SelectItem>
-              <SelectItem value="overdue">Overdue</SelectItem>
-              <SelectItem value="today">Due today</SelectItem>
-              <SelectItem value="next_7_days">Next 7 days</SelectItem>
-              <SelectItem value="no_date">No due date</SelectItem>
+              {DUE_OPTIONS.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
-          </div>
         </div>
-        <p className="px-1 text-xs text-muted-foreground">{filteredTasks.length} task{filteredTasks.length === 1 ? "" : "s"} shown</p>
+        )}
+        {activeChips.length > 0 && (
+          <ul className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+            {activeChips.map((chip) => (
+              <li key={chip.key}>
+                <button
+                  type="button"
+                  onClick={chip.remove}
+                  aria-label={`Remove filter ${chip.label}`}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-950 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+                >
+                  {chip.label}<X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+            <li><Button type="button" size="sm" variant="ghost" onClick={clearFilters}><FilterX className="mr-2 h-4 w-4" aria-hidden="true" />Clear all</Button></li>
+          </ul>
+        )}
+        <p className="px-1 text-xs text-muted-foreground" aria-live="polite">{filteredTasks.length} task{filteredTasks.length === 1 ? "" : "s"} shown</p>
       </section>
 
       {loading ? (
