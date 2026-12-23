@@ -34,6 +34,7 @@ import LateBadge from "@/components/content/LateBadge";
 import {
   approvalLogError,
   filterByAssignment,
+  isClientApproved,
   isContentLocked,
   isMediaLocked,
   isPostLate,
@@ -502,7 +503,17 @@ export default function ContentCalendar() {
       });
       uploadedMediaRef.current.add(uploadKey);
     }
-    if (["client_approval", "approved", "revisions", "rejected", "reopen"].includes(action)) {
+    if (action === "send_back") {
+      // The client's earlier approval stays in the history; this records why it is back with them.
+      await recordApproval({
+        post_id: postId,
+        client_id: postData.client_id,
+        status: "pending",
+        action: "sent_back_to_client",
+        note: "Changed after client approval and sent back",
+        approved_by: user?.id,
+      });
+    } else if (["client_approval", "approved", "revisions", "rejected", "reopen"].includes(action)) {
       await recordApproval({
         post_id: postId,
         client_id: postData.client_id,
@@ -595,11 +606,29 @@ export default function ContentCalendar() {
       toast({ title: "Cannot move this post", description: moveError, variant: "destructive" });
       return;
     }
-    if (!window.confirm(`Reschedule “${post.title || "Untitled post"}” to ${formatDate(newDate)}?`)) return;
+    // The client approved the old date: moving it sends the post back to them.
+    const sendBack = isAdmin && isClientApproved(post);
+    const question = sendBack
+      ? `The client approved “${post.title || "this post"}” for ${formatDate(post.publish_date)}. Move it to ${formatDate(newDate)} and send it back to the client for approval?`
+      : `Reschedule “${post.title || "Untitled post"}” to ${formatDate(newDate)}?`;
+    if (!window.confirm(question)) return;
+    const patch = sendBack
+      ? { publish_date: newDate, ...stagePatch(post, "client_approval") }
+      : { publish_date: newDate };
     const previous = posts;
-    setPosts((current) => current.map((item) => item.id === postId ? { ...item, publish_date: newDate } : item));
+    setPosts((current) => current.map((item) => item.id === postId ? { ...item, ...patch } : item));
     try {
-      await db.entities.SocialPost.update(postId, { publish_date: newDate });
+      await db.entities.SocialPost.update(postId, patch);
+      if (sendBack) {
+        await recordApproval({
+          post_id: postId,
+          client_id: post.client_id,
+          status: "pending",
+          action: "sent_back_to_client",
+          note: `Publish date moved to ${newDate} after client approval`,
+          approved_by: user?.id,
+        });
+      }
       await fetchPlannerData();
     } catch (error) {
       setPosts(previous);
@@ -615,8 +644,9 @@ export default function ContentCalendar() {
     }
     if (!window.confirm(`Delete “${post.title}”? This cannot be undone.`)) return;
     try {
-      await Promise.all((assetsByPost[post.id] || []).map((asset) => db.entities.MediaAsset.delete(asset.id)));
+      // Post first: media on a client-approved post cannot be removed while the post exists.
       await db.entities.SocialPost.delete(post.id);
+      await Promise.all((assetsByPost[post.id] || []).map((asset) => db.entities.MediaAsset.delete(asset.id)));
       setPostDialogOpen(false);
       setEditingPost(null);
       await fetchPlannerData();

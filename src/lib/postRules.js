@@ -136,6 +136,47 @@ export function movableStages(post, isAdmin) {
   return STAFF_STAGES.filter((stage) => stage !== postStage(post));
 }
 
+/** Fields the client sees in the portal (media is checked separately). */
+export const CLIENT_VISIBLE_FIELDS = [
+  "title", "caption", "hashtags", "hashtag_groups", "platform", "also_publish_on",
+  "content_format", "publish_date", "publish_time", "cover_image_url",
+];
+
+/** Approved by the client in the portal, and not yet published. Same rule as the database. */
+export function isClientApproved(post) {
+  return post?.client_decision === "approved"
+    && ["approved", "scheduled"].includes(postStage(post))
+    && post?.status !== "published";
+}
+
+// What the client sees, normalised the way the database compares it.
+function clientView(post) {
+  const platforms = [post?.platform, ...(Array.isArray(post?.also_publish_on) ? post.also_publish_on : [])]
+    .filter(Boolean);
+  return JSON.stringify({
+    title: post?.title || "",
+    caption: post?.caption || "",
+    hashtags: post?.hashtag_groups || post?.hashtags || "",
+    platforms: [...new Set(platforms)].sort(),
+    content_format: post?.content_format || "",
+    publish_date: post?.publish_date || "",
+    publish_time: post?.publish_time || "",
+    cover_image: post?.cover_image_url || "",
+  });
+}
+
+/** Would saving `next` over `current` change what the client sees (ignoring media)? */
+export function changesClientView(current, next) {
+  return clientView(current) !== clientView({ ...current, ...next });
+}
+
+/** Must this change be sent back to the client first? `mediaChanged` covers uploads and removals. */
+export function needsClientResend(current, next, { mediaChanged = false } = {}) {
+  if (!isClientApproved(current)) return false;
+  if (postStage({ ...current, ...next }) === "client_approval") return false;
+  return mediaChanged || changesClientView(current, next);
+}
+
 /** The client asked for changes in the portal and the post is waiting for rework. */
 export function clientRequestedChanges(post) {
   return postStage(post) === "revisions" && post?.client_decision === "changes_requested";

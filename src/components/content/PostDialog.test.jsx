@@ -110,3 +110,46 @@ describe("PostDialog client decision", () => {
     expect(screen.getByRole("note", { name: "Client decision" })).toHaveTextContent("Approved by the client by Priya");
   });
 });
+
+describe("PostDialog on a post the client approved", () => {
+  const clientApproved = { ...base, workflow_stage: "approved", status: "client_review", client_decision: "approved", client_decided_by_name: "Priya" };
+
+  it("warns the admin before saving a change the client would see", async () => {
+    const onSave = renderDialog(clientApproved, { isAdmin: true });
+    const caption = screen.getByDisplayValue("Old caption");
+    await userEvent.clear(caption);
+    await userEvent.type(caption, "New caption");
+    await userEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("The client approved this post.");
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("saves and sends it back to the client", async () => {
+    const onSave = renderDialog(clientApproved, { isAdmin: true });
+    await userEvent.type(screen.getByDisplayValue("Festive reel"), " v2");
+    await userEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and send back to the client" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [data, , , options] = onSave.mock.calls[0];
+    expect(data).toMatchObject({ title: "Festive reel v2", workflow_stage: "client_approval", status: "client_review" });
+    expect(options).toEqual({ action: "send_back" });
+  });
+
+  it("saves internal changes without asking", async () => {
+    const onSave = renderDialog(clientApproved, { isAdmin: true });
+    await userEvent.type(screen.getByLabelText("Internal notes"), "Booked for Tuesday");
+    await userEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ internal_notes: "Booked for Tuesday", workflow_stage: "approved" }), [], [], { action: "save" });
+  });
+
+  it("does not ask when the agency approved it", async () => {
+    const onSave = renderDialog({ ...clientApproved, client_decision: "" }, { isAdmin: true });
+    await userEvent.type(screen.getByDisplayValue("Old caption"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});

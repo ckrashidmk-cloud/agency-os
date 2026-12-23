@@ -12,6 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 
 const platformNames = (post) => (post.platforms || []).map((value) => PLATFORM_MAP[value]?.label || value).join(", ");
+// Only the client's own approval is "yours"; anything else was approved by the agency.
+const approvalLabel = (post) => (post.client_decision === "approved" ? "You approved this post" : "Approved by your agency");
 const when = (post) => [formatDate(post.publish_date), post.publish_time].filter(Boolean).join(" at ");
 
 function Media({ item, className }) {
@@ -46,8 +48,14 @@ function PostCard({ post, onOpen }) {
           {post.stage === "waiting" && post.approval_deadline && (
             <span className="text-xs font-medium text-amber-700">Please respond by {formatDate(post.approval_deadline)}</span>
           )}
+          {post.stage === "approved" && (
+            <span className="text-xs font-medium text-emerald-700">{approvalLabel(post)}</span>
+          )}
           {post.stage !== "waiting" && post.client_comment && (
             <span className="line-clamp-2 text-xs text-slate-600">Your comment: “{post.client_comment}”</span>
+          )}
+          {post.stage === "waiting" && post.client_previous_comment && (
+            <span className="line-clamp-2 text-xs text-slate-600">Your previous comment: “{post.client_previous_comment}”</span>
           )}
         </span>
       </button>
@@ -136,7 +144,10 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
           {!waiting && post.client_comment && (
             <p className="rounded-lg bg-muted p-3 text-sm"><span className="font-medium">Your comment:</span> “{post.client_comment}”</p>
           )}
-          {post.stage === "approved" && <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />You approved this post.</p>}
+          {waiting && post.client_previous_comment && (
+            <p className="rounded-lg bg-muted p-3 text-sm"><span className="font-medium">Your previous comment:</span> “{post.client_previous_comment}”</p>
+          )}
+          {post.stage === "approved" && <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />{approvalLabel(post)}.</p>}
           {post.stage === "changes_requested" && <p className="text-sm text-amber-700 dark:text-amber-400">You asked for changes. We will send the updated post back to you.</p>}
 
           {waiting && mode === "request-changes" && (

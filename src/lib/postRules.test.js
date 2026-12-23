@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   approvalLogError,
+  changesClientView,
+  isClientApproved,
+  needsClientResend,
   clientDecision,
   clientRequestedChanges,
   canDeleteMedia,
@@ -342,5 +345,39 @@ describe("client decisions from the portal", () => {
   it("puts a sent-back post in the designer's My Day", () => {
     const groups = groupMyContent([sentBack], "me", "2027-01-13");
     expect(groups.late.map((item) => item.post.id)).toEqual(["p1"]);
+  });
+});
+
+describe("client-approved posts", () => {
+  const approvedByClient = {
+    id: "p1", workflow_stage: "approved", status: "client_review", client_decision: "approved",
+    title: "Reel", caption: "Hello", hashtag_groups: "#a", platform: "instagram_post", also_publish_on: ["facebook"],
+    content_format: "Reel", publish_date: "2027-01-20", publish_time: "10:00", cover_image_url: "", internal_notes: "",
+  };
+
+  it("knows which posts the client approved", () => {
+    expect(isClientApproved(approvedByClient)).toBe(true);
+    expect(isClientApproved({ ...approvedByClient, workflow_stage: "scheduled" })).toBe(true);
+    expect(isClientApproved({ ...approvedByClient, client_decision: "" })).toBe(false);
+    expect(isClientApproved({ ...approvedByClient, workflow_stage: "published", status: "published" })).toBe(false);
+  });
+
+  it("treats every client-visible field as a change, and internal fields as not", () => {
+    for (const [field, value] of Object.entries({
+      title: "New", caption: "New", hashtag_groups: "#b", platform: "linkedin", also_publish_on: ["linkedin"],
+      content_format: "Story", publish_date: "2027-02-01", publish_time: "18:00", cover_image_url: "https://x/c.jpg",
+    })) {
+      expect(changesClientView(approvedByClient, { [field]: value })).toBe(true);
+    }
+    expect(changesClientView(approvedByClient, { internal_notes: "x", creative_brief: "y", assigned_designer: "u2" })).toBe(false);
+    expect(changesClientView(approvedByClient, { also_publish_on: ["facebook", "instagram_post"] })).toBe(false);
+  });
+
+  it("asks to send back only when something the client sees changes", () => {
+    expect(needsClientResend(approvedByClient, { caption: "New" })).toBe(true);
+    expect(needsClientResend(approvedByClient, {}, { mediaChanged: true })).toBe(true);
+    expect(needsClientResend(approvedByClient, { internal_notes: "x" })).toBe(false);
+    expect(needsClientResend(approvedByClient, { caption: "New", workflow_stage: "client_approval" })).toBe(false);
+    expect(needsClientResend({ ...approvedByClient, client_decision: "" }, { caption: "New" })).toBe(false);
   });
 });

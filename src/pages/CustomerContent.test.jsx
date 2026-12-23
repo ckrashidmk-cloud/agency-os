@@ -16,7 +16,8 @@ const waiting = {
   publish_time: "10:00", approval_deadline: "2027-01-15", media: [{ url: "https://cdn/x.jpg", type: "image", name: "x.jpg" }],
   version: "v1",
 };
-const approved = { id: "p2", stage: "approved", title: "New year", platforms: ["facebook"], publish_date: "2027-01-01", media: [], client_comment: "Lovely", version: "v9" };
+const approved = { id: "p2", stage: "approved", title: "New year", platforms: ["facebook"], publish_date: "2027-01-01", media: [], client_decision: "approved", client_comment: "Lovely", version: "v9" };
+const agencyApproved = { id: "p3", stage: "approved", title: "Agency pick", platforms: ["facebook"], publish_date: "2027-01-02", media: [], client_decision: "", version: "v3" };
 
 async function openWaiting() {
   render(<CustomerContent />);
@@ -96,5 +97,29 @@ describe("CustomerContent", () => {
     service.listPosts.mockRejectedValueOnce(new Error("offline"));
     render(<CustomerContent />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not load your posts/);
+  });
+});
+
+describe("CustomerContent approval labels and earlier comments", () => {
+  it("says the client approved only when they did, and credits the agency otherwise", async () => {
+    service.listPosts.mockResolvedValue([approved, agencyApproved]);
+    render(<CustomerContent />);
+    await userEvent.click(await screen.findByRole("tab", { name: /Approved/ }));
+    expect(within(screen.getByRole("button", { name: /New year/ })).getByText("You approved this post")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /Agency pick/ })).getByText("Approved by your agency")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Agency pick/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Approved by your agency/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/You approved/)).toBeNull();
+  });
+
+  it("shows the earlier comment on a post sent back for another review", async () => {
+    service.listPosts.mockResolvedValue([{ ...waiting, client_previous_comment: "Use the blue logo" }]);
+    render(<CustomerContent />);
+    expect(await screen.findByText(/Your previous comment: “Use the blue logo”/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Festive offer/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Your previous comment:/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeInTheDocument();
   });
 });

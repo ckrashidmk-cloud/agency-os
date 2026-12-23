@@ -17,6 +17,7 @@ import {
   isPublished,
   lockedMessage,
   movableStages,
+  needsClientResend,
   postStage,
   STAFF_STAGES,
 } from "@/lib/postRules";
@@ -52,6 +53,8 @@ export default function PostDialog({
   const { toast } = useToast();
   const inputRef = useRef(null);
   const [saving, setSaving] = useState(false);
+  // Admin changed what the client approved: ask before sending it back to them.
+  const [sendBackPrompt, setSendBackPrompt] = useState(false);
   const [files, setFiles] = useState([]);
   const [removedAssetIds, setRemovedAssetIds] = useState([]);
   const [form, setForm] = useState({});
@@ -66,6 +69,7 @@ export default function PostDialog({
     if (!open) return;
     setFiles([]);
     setRemovedAssetIds([]);
+    setSendBackPrompt(false);
     // `initialValues` pre-fills a new post (used by Duplicate); `post` is an existing post being edited.
     const source = post || initialValues;
     setForm({
@@ -166,6 +170,7 @@ export default function PostDialog({
       rejected: "rejected",
       published: "published",
       reopen: "revisions",
+      send_back: "client_approval",
     };
     const statusByAction = {
       draft: "draft",
@@ -176,6 +181,7 @@ export default function PostDialog({
       rejected: "needs_edit",
       published: "published",
       reopen: "needs_edit",
+      send_back: "client_review",
     };
     const targetStatus = statusByAction[action] || form.status;
     const targetStage = stageByAction[action] || form.workflow_stage;
@@ -204,37 +210,43 @@ export default function PostDialog({
       toast({ title: "Check the deadlines", description: "The approval deadline cannot be earlier than the creative deadline.", variant: "destructive" });
       return;
     }
+    const payload = {
+      title: form.title.trim(),
+      caption: form.caption,
+      client_id: form.client_id,
+      campaign_id: form.campaign_id || undefined,
+      platform: form.platform,
+      also_publish_on: (form.also_publish_on || []).filter((value) => value !== form.platform),
+      content_format: form.content_format || undefined,
+      creative_deadline: form.creative_deadline || undefined,
+      approval_deadline: form.approval_deadline || undefined,
+      client_feedback: form.client_feedback || "",
+      publish_date: form.publish_date,
+      publish_time: form.publish_time || undefined,
+      timezone: form.timezone || undefined,
+      assigned_to: form.assigned_copywriter || undefined,
+      assigned_copywriter: form.assigned_copywriter || undefined,
+      assigned_designer: form.assigned_designer || undefined,
+      account_manager: form.account_manager || undefined,
+      workflow_stage: targetStage,
+      status: targetStatus,
+      creative_brief: form.creative_brief,
+      design_instructions: form.design_instructions,
+      reference_links: form.reference_links,
+      internal_notes: form.internal_notes,
+      hashtag_groups: form.hashtag_groups,
+      audio_link: form.audio_link || undefined,
+      whiteboard_link: form.whiteboard_link || undefined,
+      cover_image_url: form.cover_image_url || undefined,
+    };
+    if (isAdmin && action !== "send_back" && needsClientResend(post, payload, { mediaChanged: files.length > 0 || removedAssetIds.length > 0 })) {
+      setSendBackPrompt(true);
+      return;
+    }
     setSaving(true);
     try {
-      await onSave({
-        title: form.title.trim(),
-        caption: form.caption,
-        client_id: form.client_id,
-        campaign_id: form.campaign_id || undefined,
-        platform: form.platform,
-        also_publish_on: (form.also_publish_on || []).filter((value) => value !== form.platform),
-        content_format: form.content_format || undefined,
-        creative_deadline: form.creative_deadline || undefined,
-        approval_deadline: form.approval_deadline || undefined,
-        client_feedback: form.client_feedback || "",
-        publish_date: form.publish_date,
-        publish_time: form.publish_time || undefined,
-        timezone: form.timezone || undefined,
-        assigned_to: form.assigned_copywriter || undefined,
-        assigned_copywriter: form.assigned_copywriter || undefined,
-        assigned_designer: form.assigned_designer || undefined,
-        account_manager: form.account_manager || undefined,
-        workflow_stage: targetStage,
-        status: targetStatus,
-        creative_brief: form.creative_brief,
-        design_instructions: form.design_instructions,
-        reference_links: form.reference_links,
-        internal_notes: form.internal_notes,
-        hashtag_groups: form.hashtag_groups,
-        audio_link: form.audio_link || undefined,
-        whiteboard_link: form.whiteboard_link || undefined,
-        cover_image_url: form.cover_image_url || undefined,
-      }, files, removedAssetIds, { action });
+      await onSave(payload, files, removedAssetIds, { action });
+      setSendBackPrompt(false);
       setFiles([]);
       setRemovedAssetIds([]);
       onOpenChange(false);
@@ -387,7 +399,7 @@ export default function PostDialog({
               <div className="grid gap-1.5"><Label>Creative deadline</Label><Input type="date" value={form.creative_deadline || ""} onChange={(event) => set("creative_deadline", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Approval deadline</Label><Input type="date" value={form.approval_deadline || ""} onChange={(event) => set("approval_deadline", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Reference links (one URL per line)</Label><Textarea rows={2} value={form.reference_links || ""} onChange={(event) => set("reference_links", event.target.value)} placeholder="https://example.com/reference" /></div>
-              {!contentLockedForStaff && <div className="grid gap-1.5"><Label>Internal notes</Label><Textarea rows={2} value={form.internal_notes || ""} onChange={(event) => set("internal_notes", event.target.value)} /></div>}
+              {!contentLockedForStaff && <div className="grid gap-1.5"><Label htmlFor="post-internal-notes-edit">Internal notes</Label><Textarea id="post-internal-notes-edit" rows={2} value={form.internal_notes || ""} onChange={(event) => set("internal_notes", event.target.value)} /></div>}
               <div className="grid gap-1.5 sm:col-span-2"><Label>Client feedback / revision notes</Label><Textarea rows={2} value={form.client_feedback || ""} onChange={(event) => set("client_feedback", event.target.value)} placeholder="Feedback from the client or requested revisions" /></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -476,6 +488,16 @@ export default function PostDialog({
             <p className="text-xs text-muted-foreground">Production stage is tracked separately from publishing status. A post is only marked published after explicit confirmation.</p>
           </section>
         </fieldset>
+        {sendBackPrompt && (
+          <div role="alertdialog" aria-labelledby="send-back-title" className="grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+            <p id="send-back-title" className="font-medium">The client approved this post.</p>
+            <p>Saving these changes sends it back to them for approval. Their earlier approval stays in the history.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSendBackPrompt(false)} disabled={saving}>Keep editing</Button>
+              <Button type="button" size="sm" onClick={() => submit("send_back")} disabled={saving}>{saving ? "Saving…" : "Save and send back to the client"}</Button>
+            </div>
+          </div>
+        )}
         <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <div className="flex gap-2">
             {post?.id && onDelete && <Button type="button" variant="destructive" onClick={() => onDelete(post)} disabled={saving}>Delete Post</Button>}
