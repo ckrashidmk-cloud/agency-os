@@ -96,3 +96,17 @@ describe("PostDialog media removal for staff", () => {
     expect(screen.queryByRole("button", { name: "Remove a.jpg" })).toBeNull();
   });
 });
+
+describe("PostDialog client decision", () => {
+  it("shows the client's requested changes and comment", () => {
+    renderDialog({ ...base, workflow_stage: "revisions", status: "needs_edit", client_decision: "changes_requested", client_decision_comment: "Use the blue logo", client_decided_by_name: "Priya", client_decided_at: "2027-01-12T10:00:00Z" });
+    const note = screen.getByRole("note", { name: "Client decision" });
+    expect(note).toHaveTextContent("Changes requested by the client by Priya");
+    expect(note).toHaveTextContent("Use the blue logo");
+  });
+
+  it("shows the client's approval", () => {
+    renderDialog({ ...base, workflow_stage: "approved", status: "client_review", client_decision: "approved", client_decided_by_name: "Priya" }, { isAdmin: true });
+    expect(screen.getByRole("note", { name: "Client decision" })).toHaveTextContent("Approved by the client by Priya");
+  });
+});

@@ -19,6 +19,7 @@ import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useNavigate } from "react-router-dom";
 import LateBadge from "@/components/content/LateBadge";
+import { ClientChangesBadge } from "@/components/content/ClientDecision";
 import { PLATFORM_MAP } from "@/components/content/platforms";
 import { postPlatforms } from "@/lib/contentPlanning";
 import { groupMyContent, lateReason, postStage, rolesOnPost, stageLabel } from "@/lib/postRules";
@@ -268,6 +269,7 @@ export default function MyDay() {
                           <span className="min-w-0 text-sm font-medium break-words">{post.title || "Untitled post"}</span>
                           <LateBadge reason={lateReason(post, today)} />
                         </span>
+                        <ClientChangesBadge post={post} className="mt-1" />
                         <span className="mt-1 block text-xs text-muted-foreground break-words">
                           {[lookups.clientMap[post.client_id]?.company_name, postPlatforms(post).map((value) => PLATFORM_MAP[value]?.label || value).join(", ")].filter(Boolean).join(" · ")}
                         </span>

@@ -6,12 +6,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/lib/AuthContext";
 
 const STATUSES = ["planning", "active", "on_hold", "completed"];
 const NO_CLIENT = "__none__";
 
 export default function ProjectDialog({ open, onOpenChange, project, clients = [], onSave }) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Budgets and a project's client are admin-only (the database refuses staff changes).
+  const isAdmin = user?.role === "admin";
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: "", client_id: "", status: "planning", budget: "", start_date: "", end_date: "", description: "" });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -29,7 +33,7 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
         name: form.name.trim(),
         client_id: form.client_id,
         status: form.status,
-        budget: form.budget === "" ? undefined : Number(form.budget),
+        ...(isAdmin ? { budget: form.budget === "" ? undefined : Number(form.budget) } : {}),
         start_date: form.start_date || undefined,
         end_date: form.end_date || undefined,
         description: form.description,
@@ -50,7 +54,7 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
         <div className="grid gap-4 py-2">
           <div className="grid gap-1.5"><Label>Project Name *</Label><Input value={form.name} onChange={e => set("name", e.target.value)} placeholder="Website Redesign" /></div>
           <div className="grid gap-1.5"><Label>Client</Label>
-            <Select value={form.client_id || NO_CLIENT} onValueChange={v => set("client_id", v === NO_CLIENT ? "" : v)}>
+            <Select disabled={!isAdmin && Boolean(project?.id)} value={form.client_id || NO_CLIENT} onValueChange={v => set("client_id", v === NO_CLIENT ? "" : v)}>
               <SelectTrigger><SelectValue placeholder="Select client…" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={NO_CLIENT}>Select a client…</SelectItem>
@@ -64,8 +68,8 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
               <SelectContent>{STATUSES.map(s => <SelectItem key={s} value={s}>{s.replace("_", " ")}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="grid gap-1.5"><Label>Budget ($)</Label><Input type="number" value={form.budget} onChange={e => set("budget", e.target.value)} placeholder="10000" /></div>
+          <div className={`grid gap-3 ${isAdmin ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+            {isAdmin && <div className="grid gap-1.5"><Label>Budget ($)</Label><Input type="number" value={form.budget} onChange={e => set("budget", e.target.value)} placeholder="10000" /></div>}
             <div className="grid gap-1.5"><Label>Start Date</Label><Input type="date" value={form.start_date} onChange={e => set("start_date", e.target.value)} /></div>
             <div className="grid gap-1.5"><Label>Due Date</Label><Input type="date" value={form.end_date} onChange={e => set("end_date", e.target.value)} /></div>
           </div>

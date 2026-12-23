@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTENT_FORMATS, PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { Copy, Trash2, Upload } from "lucide-react";
+import { ClientDecisionNote } from "./ClientDecision";
 import {
   canDeleteMedia,
   canReopen,
@@ -273,6 +274,7 @@ export default function PostDialog({
         <DialogHeader>
           <DialogTitle>{post ? "Edit Social Post" : "New Social Post"}</DialogTitle>
           {titleClient && <p className="text-sm text-muted-foreground">{titleClient}</p>}
+          {post?.id && <ClientDecisionNote post={post} />}
           {readOnlyForStaff && (
             <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
               {publishedForStaff ? "This post is published. Only an administrator can change it." : `${lockedMessage(post)} You can still edit internal notes.`}

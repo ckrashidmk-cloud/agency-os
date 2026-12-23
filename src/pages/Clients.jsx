@@ -2,6 +2,7 @@ import { db } from "@/lib/dataClient";
 import React, { useEffect, useState, useCallback } from "react";
 
 import { useLookups } from "@/hooks/useLookups";
+import { useAuth } from "@/lib/AuthContext";
 import PageHeader from "@/components/PageHeader";
 import ClientDialog from "@/components/clients/ClientDialog";
 import DeleteClientDialog from "@/components/clients/DeleteClientDialog";
@@ -24,6 +25,9 @@ const BUDGET_LABELS = { none: "", monthly: "Monthly", project: "Project", hourly
 
 export default function Clients() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  // Only admins add clients (the database refuses staff).
+  const isAdmin = user?.role === "admin";
   const lookups = useLookups();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -109,11 +113,11 @@ export default function Clients() {
       <PageHeader
         title="Clients"
         description="Manage your client relationships"
-        action={
+        action={isAdmin ? (
           <Button onClick={openNew} className="gap-2">
             <Plus className="h-4 w-4" /> New Client
           </Button>
-        }
+        ) : undefined}
       />
 
       {/* Quick stats */}
@@ -155,9 +159,9 @@ export default function Clients() {
           <Building2 className="h-10 w-10 text-muted-foreground/40" />
           <div className="text-center">
             <p className="font-medium">No clients yet</p>
-            <p className="text-sm text-muted-foreground">Add your first client to get started</p>
+            <p className="text-sm text-muted-foreground">{isAdmin ? "Add your first client to get started" : "Clients assigned to you will appear here"}</p>
           </div>
-          <Button onClick={openNew} className="gap-2"><Plus className="h-4 w-4" />New Client</Button>
+          {isAdmin && <Button onClick={openNew} className="gap-2"><Plus className="h-4 w-4" />New Client</Button>}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

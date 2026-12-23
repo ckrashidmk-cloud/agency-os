@@ -1,5 +1,5 @@
 import PageLoader from "@/components/PageLoader";
-import { Building2, BriefcaseBusiness, LogOut, UserRound } from "lucide-react";
+import { Building2, BriefcaseBusiness, ImagePlay, LogOut, UserRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Suspense, useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 
 const links = [
   { to: "/portal/jobs", label: "My jobs", icon: BriefcaseBusiness },
+  { to: "/portal/content", label: "Content", icon: ImagePlay },
   { to: "/portal/profile", label: "Company profile", icon: Building2 },
 ];
 

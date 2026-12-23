@@ -45,6 +45,7 @@ const Settings = lazyPage(() => import('@/pages/Settings'));
 const CustomerJobs = lazyPage(() => import('@/pages/CustomerJobs'));
 const CustomerJobDetail = lazyPage(() => import('@/pages/CustomerJobDetail'));
 const CustomerProfile = lazyPage(() => import('@/pages/CustomerProfile'));
+const CustomerContent = lazyPage(() => import('@/pages/CustomerContent'));
 
 const AuthenticatedApp = () => (
   <Suspense fallback={<PageLoader fullScreen />}>
@@ -62,6 +63,7 @@ const AuthenticatedApp = () => (
             <Route path="/portal/jobs" element={<CustomerJobs />} />
             <Route path="/portal/jobs/:jobId" element={<CustomerJobDetail />} />
             <Route path="/portal/profile" element={<CustomerProfile />} />
+            <Route path="/portal/content" element={<CustomerContent />} />
           </Route>
         </Route>
         <Route element={<StaffRoute />}>

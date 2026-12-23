@@ -68,6 +68,8 @@ const EMPTY_FORM = {
 export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false }) {
   const { toast } = useToast();
   const { user } = useAuth();
+  // Budgets and currency are admin-only (the database refuses staff changes).
+  const isAdmin = user?.role === "admin";
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [customIndustries, setCustomIndustries] = useState([]);
@@ -232,6 +234,12 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       budget_amount: form.budget_amount ? Number(form.budget_amount) : undefined,
       currency: form.currency === "__default__" ? null : form.currency,
     };
+    if (!isAdmin) {
+      // Leave the stored values untouched.
+      delete data.budget_type;
+      delete data.budget_amount;
+      delete data.currency;
+    }
     setSaving(true);
     try {
       const saved = await onSave?.(data);
@@ -412,7 +420,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
             <Input value={form.website} onChange={e => set("website", e.target.value)} placeholder="https://acme.com" />
           </div>
 
-          {/* Budget */}
+          {/* Budget and currency: admins only */}
+          {isAdmin && (<>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Budget Type</Label>
@@ -485,6 +494,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               </SelectContent>
             </Select>
           </div>
+          </>)}
 
           <section className="grid gap-3 rounded-lg border border-border p-3">
             <h3 className="text-sm font-semibold">Content planning</h3>

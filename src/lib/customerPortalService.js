@@ -50,6 +50,22 @@ export const customerPortalService = {
   createProfileChangeRequest: (payload) => db.entities.ClientProfileChangeRequest.create(payload),
   listServices: () => db.entities.PortalService.list("name", 500),
 
+  // Posts shared for approval (safe copies; never the internal post).
+  listPosts: () => db.entities.PortalPost.list("publish_date", 500),
+
+  /** Approve a post, or request changes with a comment. `version` is the one the customer saw. */
+  async respondToPost(postId, { approve, comment = "", version }) {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc("respond_to_portal_post", {
+      target_post_id: postId,
+      approve,
+      response_comment: comment,
+      seen_version: version,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async respondToQuote(jobId, accept, declineReason = "") {
     const client = requireSupabase();
     const { error } = await client.rpc("respond_to_customer_job_quote", {

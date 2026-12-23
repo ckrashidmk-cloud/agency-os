@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   approvalLogError,
+  clientDecision,
+  clientRequestedChanges,
   canDeleteMedia,
   canReopen,
   contentDashboardCounts,
@@ -320,5 +322,25 @@ describe("approval history entries", () => {
 
   it("lets admins record decisions", () => {
     expect(approvalLogError({ status: "approved", approved_by: "admin" }, { isAdmin: true })).toBe("");
+  });
+});
+
+describe("client decisions from the portal", () => {
+  const sentBack = { id: "p1", workflow_stage: "revisions", client_decision: "changes_requested", client_decision_comment: "Blue logo", client_decided_by_name: "Priya", client_decided_at: "2027-01-12T10:00:00Z", assigned_designer: "me", creative_deadline: "2027-01-08" };
+
+  it("flags posts the client sent back while they wait for rework", () => {
+    expect(clientRequestedChanges(sentBack)).toBe(true);
+    expect(clientRequestedChanges({ ...sentBack, workflow_stage: "writing" })).toBe(false);
+    expect(clientRequestedChanges({ ...sentBack, client_decision: "approved", workflow_stage: "approved" })).toBe(false);
+  });
+
+  it("describes the decision for the post", () => {
+    expect(clientDecision(sentBack)).toEqual({ decision: "changes_requested", comment: "Blue logo", at: "2027-01-12T10:00:00Z", by: "Priya" });
+    expect(clientDecision({})).toBeNull();
+  });
+
+  it("puts a sent-back post in the designer's My Day", () => {
+    const groups = groupMyContent([sentBack], "me", "2027-01-13");
+    expect(groups.late.map((item) => item.post.id)).toEqual(["p1"]);
   });
 });

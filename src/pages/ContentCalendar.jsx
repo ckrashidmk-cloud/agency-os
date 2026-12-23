@@ -322,7 +322,9 @@ export default function ContentCalendar() {
     resetPostDrafts();
     const {
       id: _id, created_date: _created, updated_date: _updated, batch_id: _batch, batch_created_at: _batchAt,
-      published_at: _published, created_by: _createdBy, media_assets: _media, assigned_to_name: _assignee, ...rest
+      published_at: _published, created_by: _createdBy, media_assets: _media, assigned_to_name: _assignee,
+      client_decision: _decision, client_decision_comment: _comment, client_decided_at: _decidedAt,
+      client_decided_by: _decidedBy, client_decided_by_name: _decidedByName, late: _late, ...rest
     } = post;
     setDuplicateSource({
       ...rest,

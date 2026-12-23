@@ -136,6 +136,22 @@ export function movableStages(post, isAdmin) {
   return STAFF_STAGES.filter((stage) => stage !== postStage(post));
 }
 
+/** The client asked for changes in the portal and the post is waiting for rework. */
+export function clientRequestedChanges(post) {
+  return postStage(post) === "revisions" && post?.client_decision === "changes_requested";
+}
+
+/** The client's latest portal decision, for display: null when there is none. */
+export function clientDecision(post) {
+  if (!post?.client_decision) return null;
+  return {
+    decision: post.client_decision,
+    comment: post.client_decision_comment || "",
+    at: post.client_decided_at || "",
+    by: post.client_decided_by_name || "",
+  };
+}
+
 /** Can an admin reopen this post for changes? */
 export function canReopen(post, isAdmin) {
   return Boolean(isAdmin && post?.id && isContentLocked(post));
@@ -210,7 +226,8 @@ export function myDeadline(post, userId) {
   const dates = [];
   for (const role of rolesOnPost(post, userId)) {
     if (role === "account_manager") dates.push(day(post.approval_deadline) || day(post.publish_date));
-    else if (CREATIVE_STAGES.includes(stage)) dates.push(day(post.creative_deadline) || day(post.publish_date));
+    // Revisions count as creative work again (for example, the client asked for changes).
+    else if (CREATIVE_STAGES.includes(stage) || stage === "revisions") dates.push(day(post.creative_deadline) || day(post.publish_date));
   }
   const valid = dates.filter(Boolean).sort();
   return valid[0] || null;

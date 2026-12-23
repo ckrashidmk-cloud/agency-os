@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PLATFORM_MAP } from "./platforms";
 import LateBadge from "./LateBadge";
+import { ClientChangesBadge } from "./ClientDecision";
 import { movableStages, POST_STAGES, postStage, stageLabel } from "@/lib/postRules";
 import { postPlatforms } from "@/lib/contentPlanning";
 
@@ -55,6 +56,7 @@ export default function BoardView({ posts, isAdmin, clientMap = {}, onMove, onOp
                         <span className="min-w-0 font-semibold break-words">{post.title || "Untitled post"}</span>
                         <LateBadge reason={post.late} />
                       </span>
+                      <ClientChangesBadge post={post} className="mt-1" />
                       <span className="mt-0.5 block truncate text-muted-foreground">
                         {postPlatforms(post).map((value) => PLATFORM_MAP[value]?.label || value).join(", ")}
                       </span>
