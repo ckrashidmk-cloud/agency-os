@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   approvalLogError,
+  approvedBy,
+  duplicatePostValues,
   changesClientView,
   isClientApproved,
   needsClientResend,
@@ -379,5 +381,28 @@ describe("client-approved posts", () => {
     expect(needsClientResend(approvedByClient, { internal_notes: "x" })).toBe(false);
     expect(needsClientResend(approvedByClient, { caption: "New", workflow_stage: "client_approval" })).toBe(false);
     expect(needsClientResend({ ...approvedByClient, client_decision: "" }, { caption: "New" })).toBe(false);
+  });
+});
+
+describe("who approved a post", () => {
+  it("credits the client only for their own approval", () => {
+    expect(approvedBy({ workflow_stage: "approved", client_decision: "approved" })).toBe("client");
+    expect(approvedBy({ workflow_stage: "scheduled", client_decision: "approved" })).toBe("client");
+    expect(approvedBy({ workflow_stage: "published", status: "published", client_decision: "approved" })).toBe("client");
+    expect(approvedBy({ workflow_stage: "approved" })).toBe("agency");
+    expect(approvedBy({ workflow_stage: "approved", client_decision: "changes_requested" })).toBe("agency");
+    expect(approvedBy({ workflow_stage: "revisions", client_decision: "approved" })).toBeNull();
+    expect(approvedBy({ workflow_stage: "client_approval" })).toBeNull();
+  });
+});
+
+describe("duplicatePostValues", () => {
+  it("starts a planned draft without identity, history or the client's decision", () => {
+    const copy = duplicatePostValues({
+      id: "p1", title: "Reel", caption: "Hi", client_id: "c1", workflow_stage: "approved", status: "scheduled",
+      created_by: "u1", batch_id: "b1", client_feedback: "ok", client_decision: "approved", client_decision_comment: "Nice",
+      client_decided_at: "2027-01-01", client_decided_by: "x", client_decided_by_name: "Priya", client_previous_comment: "Earlier",
+    });
+    expect(copy).toEqual({ title: "Copy of Reel", caption: "Hi", client_id: "c1", workflow_stage: "planned", status: "draft", client_feedback: "" });
   });
 });

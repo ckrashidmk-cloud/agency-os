@@ -34,6 +34,7 @@ import LateBadge from "@/components/content/LateBadge";
 import {
   approvalLogError,
   filterByAssignment,
+  duplicatePostValues,
   isClientApproved,
   isContentLocked,
   isMediaLocked,
@@ -321,19 +322,7 @@ export default function ContentCalendar() {
 
   const openDuplicatePost = (post) => {
     resetPostDrafts();
-    const {
-      id: _id, created_date: _created, updated_date: _updated, batch_id: _batch, batch_created_at: _batchAt,
-      published_at: _published, created_by: _createdBy, media_assets: _media, assigned_to_name: _assignee,
-      client_decision: _decision, client_decision_comment: _comment, client_decided_at: _decidedAt,
-      client_decided_by: _decidedBy, client_decided_by_name: _decidedByName, late: _late, ...rest
-    } = post;
-    setDuplicateSource({
-      ...rest,
-      title: `Copy of ${post.title || "post"}`,
-      client_feedback: "",
-      workflow_stage: "planned",
-      status: "draft",
-    });
+    setDuplicateSource(duplicatePostValues(post));
     setEditingPost(null);
     setPresetDate(null);
     setSelectedPostAssets([]);

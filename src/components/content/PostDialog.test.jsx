@@ -105,6 +105,23 @@ describe("PostDialog client decision", () => {
     expect(note).toHaveTextContent("Use the blue logo");
   });
 
+  it("says the agency approved it when the client did not", () => {
+    renderDialog({ ...base, workflow_stage: "approved", status: "client_review" }, { isAdmin: true });
+    const note = screen.getByRole("note", { name: "Client decision" });
+    expect(note).toHaveTextContent("Approved by the agency");
+    expect(note).not.toHaveTextContent("by the client");
+  });
+
+  it("keeps the client's earlier comment visible after a reopen", () => {
+    renderDialog({ ...base, workflow_stage: "revisions", status: "needs_edit", client_previous_comment: "Perfect" }, { isAdmin: true });
+    expect(screen.getByRole("note", { name: "Client decision" })).toHaveTextContent("Earlier client comment: “Perfect”");
+  });
+
+  it("shows nothing for a post in production with no client history", () => {
+    renderDialog({ ...base, workflow_stage: "writing", status: "draft" });
+    expect(screen.queryByRole("note", { name: "Client decision" })).toBeNull();
+  });
+
   it("shows the client's approval", () => {
     renderDialog({ ...base, workflow_stage: "approved", status: "client_review", client_decision: "approved", client_decided_by_name: "Priya" }, { isAdmin: true });
     expect(screen.getByRole("note", { name: "Client decision" })).toHaveTextContent("Approved by the client by Priya");

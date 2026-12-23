@@ -193,6 +193,36 @@ export function clientDecision(post) {
   };
 }
 
+/**
+ * Who approved this post: "client" (in the portal), "agency" (an admin), or null
+ * when it is not approved, scheduled or published.
+ */
+export function approvedBy(post) {
+  const done = ["approved", "scheduled", "published"].includes(postStage(post)) || post?.status === "published";
+  if (!done) return null;
+  return post?.client_decision === "approved" ? "client" : "agency";
+}
+
+// Fields a copy must not carry over: identity, history and the client's decision.
+const NOT_COPIED = [
+  "id", "created_date", "updated_date", "batch_id", "batch_created_at", "published_at", "created_by",
+  "media_assets", "assigned_to_name", "late",
+  "client_decision", "client_decision_comment", "client_decided_at", "client_decided_by",
+  "client_decided_by_name", "client_previous_comment",
+];
+
+/** Starting values for "Duplicate post": a fresh planned draft. */
+export function duplicatePostValues(post) {
+  const copy = Object.fromEntries(Object.entries(post || {}).filter(([key]) => !NOT_COPIED.includes(key)));
+  return {
+    ...copy,
+    title: `Copy of ${post?.title || "post"}`,
+    client_feedback: "",
+    workflow_stage: "planned",
+    status: "draft",
+  };
+}
+
 /** Can an admin reopen this post for changes? */
 export function canReopen(post, isAdmin) {
   return Boolean(isAdmin && post?.id && isContentLocked(post));

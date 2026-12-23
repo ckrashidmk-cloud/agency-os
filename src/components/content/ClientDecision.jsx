@@ -1,6 +1,6 @@
 import React from "react";
 import { formatDate } from "@/lib/format";
-import { clientDecision, clientRequestedChanges } from "@/lib/postRules";
+import { approvedBy, clientDecision, clientRequestedChanges } from "@/lib/postRules";
 
 /** Amber label for posts the client sent back from the portal. */
 export function ClientChangesBadge({ post, className = "" }) {
@@ -12,10 +12,22 @@ export function ClientChangesBadge({ post, className = "" }) {
   );
 }
 
-/** The client's latest portal decision and comment, shown on the post. */
+const neutral = "border-border bg-muted text-foreground";
+
+/** Who approved the post, the client's latest decision and comment, and any earlier comment. */
 export function ClientDecisionNote({ post }) {
   const decision = clientDecision(post);
-  if (!decision) return null;
+  const previous = post?.client_previous_comment || "";
+  const byAgency = approvedBy(post) === "agency";
+  if (!decision || byAgency) {
+    if (!byAgency && !previous) return null;
+    return (
+      <div role="note" aria-label="Client decision" className={`rounded-lg border p-2 text-sm ${neutral}`}>
+        {byAgency && <p className="font-medium">Approved by the agency</p>}
+        {previous && <p className={byAgency ? "mt-1" : ""}><span className="font-medium">Earlier client comment:</span> “{previous}”</p>}
+      </div>
+    );
+  }
   const approved = decision.decision === "approved";
   const who = decision.by ? ` by ${decision.by}` : "";
   const when = decision.at ? ` on ${formatDate(String(decision.at).slice(0, 10))}` : "";
