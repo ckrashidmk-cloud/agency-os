@@ -3,6 +3,7 @@ import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar
 import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConflictError } from "@/lib/unsavedChanges";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 
 import { useToast } from "@/components/ui/use-toast";
 import PageHeader from "@/components/PageHeader";
@@ -74,7 +75,6 @@ function saveCustomPresets(presets) {
 }
 
 const DEFAULT_FORM = {
-  workspace_name: "",
   logo_url: "",
   favicon_url: "",
   collapsed_logo_url: "",
@@ -91,7 +91,6 @@ const DEFAULT_FORM = {
 
 const FORM_KEYS = Object.keys(DEFAULT_FORM);
 const FIELD_LABELS = {
-  workspace_name: "Workspace name",
   logo_url: "Logo",
   favicon_url: "Favicon",
   collapsed_logo_url: "Collapsed logo",
@@ -110,7 +109,6 @@ const FIELD_LABELS = {
 function brandingFromSettings(s) {
   if (!s) return DEFAULT_FORM;
   return {
-    workspace_name: s.workspace_name || "",
     logo_url: s.logo_url || "",
     favicon_url: s.favicon_url || "",
     collapsed_logo_url: s.collapsed_logo_url || "",
@@ -126,11 +124,34 @@ function brandingFromSettings(s) {
   };
 }
 
+/** The favicon at the sizes browsers really use, in a mock browser tab. */
+function FaviconPreview({ url, name }) {
+  return (
+    <div className="space-y-2 rounded-lg border bg-muted/30 p-3" aria-label="Favicon preview" role="group">
+      <p className="text-xs font-medium text-muted-foreground">Preview at real size</p>
+      <div className="flex max-w-full items-center gap-2 overflow-hidden rounded-t-lg border border-b-0 bg-background px-3 py-2 shadow-sm">
+        {url
+          ? <img src={url} alt="Favicon at 16 px" width={16} height={16} className="h-4 w-4 shrink-0 object-contain" />
+          : <span className="h-4 w-4 shrink-0 rounded-sm bg-muted" aria-label="No favicon yet" role="img" />}
+        <span className="truncate text-xs">{name}</span>
+      </div>
+      {url && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <img src={url} alt="Favicon at 32 px" width={32} height={32} className="h-8 w-8 shrink-0 object-contain" />
+          <span>32 px, used on some screens and shortcuts</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BrandingSettings() {
   const { toast } = useToast();
   const [form, setForm] = useState(DEFAULT_FORM);
   // The values as last loaded or saved; only differences from these are saved.
   const [baseline, setBaseline] = useState(DEFAULT_FORM);
+  // Shown here, but edited only in Settings > Business details.
+  const [workspaceName, setWorkspaceName] = useState("");
   const [saveError, setSaveError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -146,6 +167,7 @@ export default function BrandingSettings() {
         const s = await loadWorkspaceSettings();
         if (s) {
           const loaded = brandingFromSettings(s);
+          setWorkspaceName(s.workspace_name || "");
           setForm(loaded);
           setBaseline(loaded);
           // Preview the form values, including defaults for any colours not saved yet
@@ -294,19 +316,45 @@ export default function BrandingSettings() {
         {/* ── Brand Identity ── */}
         <TabsContent value="brand" className="space-y-6">
           <div className="space-y-6 rounded-xl border bg-card p-6">
-            <div className="space-y-2">
-              <Label>Workspace Name</Label>
-              <Input
-                value={form.workspace_name}
-                onChange={(e) => set("workspace_name", e.target.value)}
-                placeholder="Your Agency Name"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Workspace name</p>
+                <p className="text-sm text-muted-foreground" data-testid="branding-workspace-name">{workspaceName || "Agency OS"}</p>
+              </div>
+              <Link to="/settings/business" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">Change it in Business details</Link>
             </div>
             <div className="grid gap-6 sm:grid-cols-2">
-              <LogoUploader label="Main Logo" value={form.logo_url} onChange={(v) => set("logo_url", v)} />
-              <LogoUploader label="Favicon" value={form.favicon_url} onChange={(v) => set("favicon_url", v)} />
-              <LogoUploader label="Collapsed Sidebar Logo" value={form.collapsed_logo_url} onChange={(v) => set("collapsed_logo_url", v)} />
-              <LogoUploader label="Login Background Image" value={form.login_bg_url} onChange={(v) => set("login_bg_url", v)} aspect="wide" />
+              <LogoUploader
+                label="Main Logo"
+                value={form.logo_url}
+                onChange={(v) => set("logo_url", v)}
+                hint="Best: PNG or SVG with a transparent background, at least 400 × 120 px."
+                accept="image/png,image/svg+xml,image/webp,image/jpeg"
+              />
+              <LogoUploader
+                label="Favicon"
+                value={form.favicon_url}
+                onChange={(v) => set("favicon_url", v)}
+                hint="Best: square PNG or ICO, 512 × 512 px. Browsers show it at 16 or 32 px."
+                accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,.ico"
+              >
+                <FaviconPreview url={form.favicon_url} name={workspaceName || "Agency OS"} />
+              </LogoUploader>
+              <LogoUploader
+                label="Collapsed Sidebar Logo"
+                value={form.collapsed_logo_url}
+                onChange={(v) => set("collapsed_logo_url", v)}
+                hint="Best: square PNG or SVG, at least 128 × 128 px."
+                accept="image/png,image/svg+xml,image/webp"
+              />
+              <LogoUploader
+                label="Login Background Image"
+                value={form.login_bg_url}
+                onChange={(v) => set("login_bg_url", v)}
+                aspect="wide"
+                hint="Best: JPG or WebP, 1920 × 1080 px, under 1 MB."
+                accept="image/jpeg,image/webp,image/png"
+              />
             </div>
           </div>
         </TabsContent>
@@ -488,7 +536,7 @@ export default function BrandingSettings() {
               <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: form.accent_hex, color: form.text_hex }}>Badge</span>
               <div className="h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold" style={{ backgroundColor: form.secondary_hex, color: form.text_hex, border: "1px solid " + form.accent_hex }}>A</div>
               <span className="text-sm" style={{ color: form.text_hex, fontFamily: form.font_family !== "system" ? form.font_family : undefined }}>
-                {form.workspace_name || "Agency OS"} — Sample Text
+                {workspaceName || "Agency OS"} — Sample Text
               </span>
             </div>
           </div>

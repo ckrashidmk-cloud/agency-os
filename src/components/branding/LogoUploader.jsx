@@ -1,29 +1,31 @@
 import { db } from "@/lib/dataClient";
 
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Upload, Trash2, ImageIcon } from "lucide-react";
-
-
-
 
 /**
  * LogoUploader
  * Props:
  *   label      – field label shown above the drop zone
  *   value      – current URL (string)
- *   onChange   – callback(newUrl: string)
+ *   onChange   – callback(newUrl: string); "" removes the image
  *   aspect     – "square" (default) | "wide"  controls preview dimensions
+ *   hint       – best size and file type, shown under the image
+ *   accept     – file types the picker offers (default: any image)
+ *   children   – extra preview shown under the buttons, for example the favicon at real size
  */
-export default function LogoUploader({ label, value, onChange, aspect = "square" }) {
+export default function LogoUploader({ label, value, onChange, aspect = "square", hint = "", accept = "image/*", children }) {
   const inputRef = useRef(null);
+  const hintId = useId();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
   const handleFile = async (file) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    // Some browsers give .ico files no type, so the name is checked too.
+    if (!file.type.startsWith("image/") && !/\.ico$/i.test(file.name || "")) {
       setError("Only image files are accepted.");
       return;
     }
@@ -37,24 +39,17 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
       setError("Upload failed. Please try again.");
     } finally {
       setUploading(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    handleFile(file);
+    handleFile(e.dataTransfer.files?.[0]);
   };
 
-  const handleChange = (e) => {
-    const file = e.target.files?.[0];
-    handleFile(file);
-  };
-
-  const previewClasses =
-    aspect === "wide"
-      ? "h-36 w-full"
-      : "h-36 w-full";
+  const pick = () => !uploading && inputRef.current?.click();
+  const name = label ?? "image";
 
   return (
     <div className="space-y-2">
@@ -65,43 +60,16 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
         onDragOver={(e) => e.preventDefault()}
         className={`relative flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed transition-colors
           ${value ? "border-primary/40 bg-primary/5" : "border-border bg-muted/30 hover:border-primary/50 hover:bg-muted/60"}
-          ${previewClasses} cursor-pointer group`}
-        onClick={() => !uploading && inputRef.current?.click()}
+          ${aspect === "wide" ? "h-36 w-full" : "h-36 w-full"} cursor-pointer group`}
+        onClick={pick}
         role="button"
         tabIndex={0}
-        onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
-        aria-label={`Upload ${label ?? "image"}`}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick())}
+        aria-label={value ? `Replace ${name}` : `Upload ${name}`}
+        aria-describedby={hint ? hintId : undefined}
       >
         {value ? (
-          <>
-            <img
-              src={value}
-              alt={label ?? "uploaded image"}
-              className="h-full w-full rounded-lg object-contain p-2"
-            />
-            {/* overlay on hover */}
-            <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-xl bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-              <Button
-                type="button"
-                size="icon"
-                variant="secondary"
-                onClick={(e) => { e.stopPropagation(); inputRef.current?.click(); }}
-                aria-label="Replace image"
-                disabled={uploading}
-              >
-                <Upload className="h-4 w-4" />
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                variant="destructive"
-                onClick={(e) => { e.stopPropagation(); onChange(""); }}
-                aria-label="Remove image"
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </div>
-          </>
+          <img src={value} alt={label ?? "uploaded image"} className="h-full w-full rounded-lg object-contain p-2" />
         ) : (
           <>
             {uploading ? (
@@ -116,14 +84,29 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
         )}
       </div>
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {hint && <p id={hintId} className="text-xs text-muted-foreground">{hint}</p>}
+
+      {/* Always visible, so they work by touch and keyboard, not only on hover. */}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" className="gap-2" onClick={pick} disabled={uploading} aria-label={value ? `Replace ${name}` : `Upload ${name}`}>
+          <Upload className="h-4 w-4" />{uploading ? "Uploading…" : value ? "Replace" : "Upload"}
+        </Button>
+        {value && (
+          <Button type="button" variant="outline" size="sm" className="gap-2 text-destructive hover:text-destructive" onClick={() => onChange("")} disabled={uploading} aria-label={`Remove ${name}`}>
+            <Trash2 className="h-4 w-4" />Remove
+          </Button>
+        )}
+      </div>
+
+      {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+      {children}
 
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={accept}
         className="hidden"
-        onChange={handleChange}
+        onChange={(e) => handleFile(e.target.files?.[0])}
         id={`logo-uploader-${(label ?? "").replace(/\s+/g, "-").toLowerCase()}`}
       />
     </div>

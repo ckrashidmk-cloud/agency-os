@@ -14,7 +14,7 @@ vi.mock("@/lib/workspaceSettingsService", () => ({
   loadWorkspaceSettings: mocks.load,
   saveWorkspaceSettings: mocks.save,
 }));
-vi.mock("@/components/branding/LogoUploader", () => ({ default: ({ label }) => <p>{label}</p> }));
+vi.mock("@/components/branding/LogoUploader", () => ({ default: ({ label, hint, children }) => <div><p>{label}</p><p>{hint}</p>{children}</div> }));
 vi.mock("@/components/branding/TerminologyEditor", () => ({ default: () => null }));
 vi.mock("@/components/branding/CustomFieldsManager", () => ({ default: () => null }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -86,5 +86,38 @@ describe("Branding saving", () => {
     await user.click(within(bar()).getByRole("button", { name: "Save" }));
     expect(await within(bar()).findByRole("alert")).toHaveTextContent("Network down");
     expect(screen.getByRole("button", { name: "Pick color for Primary Color" })).toHaveTextContent("#ef4444");
+  });
+});
+
+describe("Branding identity", () => {
+  beforeEach(() => {
+    mocks.load.mockReset();
+    mocks.load.mockResolvedValue({ ...STORED, favicon_url: "https://cdn.example/favicon.png" });
+  });
+
+  it("shows the workspace name with a link to Business details, not a second field", async () => {
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    expect(await screen.findByTestId("branding-workspace-name")).toHaveTextContent("Pumpkin");
+    expect(screen.getByRole("link", { name: "Change it in Business details" })).toHaveAttribute("href", "/settings/business");
+    expect(screen.queryByRole("textbox", { name: /workspace name/i })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Your Agency Name")).not.toBeInTheDocument();
+  });
+
+  it("gives each image its best size and file type", async () => {
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    expect(await screen.findByText(/PNG or SVG with a transparent background, at least 400 × 120 px/)).toBeInTheDocument();
+    expect(screen.getByText(/square PNG or ICO, 512 × 512 px/)).toBeInTheDocument();
+    expect(screen.getByText(/at least 128 × 128 px/)).toBeInTheDocument();
+    expect(screen.getByText(/1920 × 1080 px/)).toBeInTheDocument();
+  });
+
+  it("previews the favicon at 16 and 32 px in a browser tab", async () => {
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    const preview = await screen.findByRole("group", { name: "Favicon preview" });
+    const small = within(preview).getByAltText("Favicon at 16 px");
+    expect(small).toHaveAttribute("width", "16");
+    expect(small).toHaveAttribute("src", "https://cdn.example/favicon.png");
+    expect(within(preview).getByAltText("Favicon at 32 px")).toHaveAttribute("width", "32");
+    expect(within(preview).getByText("Pumpkin")).toBeInTheDocument();
   });
 });
