@@ -86,6 +86,7 @@ const AuthenticatedApp = () => (
           <Route path="/workflows/:id" element={<AdminRoute><FeatureRoute feature="workflows"><WorkflowBuilder /></FeatureRoute></AdminRoute>} />
           <Route path="/branding" element={<AdminRoute><FeatureRoute feature="branding"><BrandingSettings /></FeatureRoute></AdminRoute>} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/:section" element={<Settings />} />
           <Route path="/content-calendar" element={<FeatureRoute feature="content-calendar"><ContentCalendar /></FeatureRoute>} />
           <Route path="/services" element={<FeatureRoute feature="services"><Services /></FeatureRoute>} />
           <Route path="/targets" element={<FeatureRoute feature="targets"><Targets /></FeatureRoute>} />

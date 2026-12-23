@@ -1,19 +1,19 @@
 import { db } from "@/lib/dataClient";
 import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { resolveSettingsSection, settingsSection, visibleSettingsGroups } from "@/lib/settingsSections";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
 import { APP_MODULES, useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
-import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Mail, Plug, Save, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, Save, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
@@ -92,6 +92,56 @@ function SettingsCard({ title, description, children, icon: Icon }) {
   );
 }
 
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+/** The section list: a side list from md up, a dropdown on phones. */
+function SettingsNav({ groups, current, onChoose }) {
+  const currentLabel = settingsSection(current)?.label;
+  return (
+    <>
+      <div className="mb-4 md:hidden">
+        <label htmlFor="settings-section-select" className="sr-only">Settings section</label>
+        <Select value={current} onValueChange={onChoose}>
+          <SelectTrigger id="settings-section-select" aria-label="Settings section"><SelectValue>{currentLabel}</SelectValue></SelectTrigger>
+          <SelectContent>
+            {groups.map((group) => (
+              <SelectGroup key={group.label}>
+                <SelectLabel>{group.label}</SelectLabel>
+                {group.sections.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}
+              </SelectGroup>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <nav aria-label="Settings sections" className="hidden md:block">
+        <div className="sticky top-4 space-y-4">
+          {groups.map((group) => (
+            <div key={group.label} role="group" aria-labelledby={`settings-group-${slug(group.label)}`}>
+              <p id={`settings-group-${slug(group.label)}`} className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</p>
+              <ul className="space-y-0.5">
+                {group.sections.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      to={`/settings/${item.id}`}
+                      aria-current={item.id === current ? "page" : undefined}
+                      className={`block rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${item.id === current ? "bg-accent font-medium text-foreground" : "text-muted-foreground"}`}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
+    </>
+  );
+}
+
+// Sections edited through the shared workspace form and saved together.
+const WORKSPACE_FORM_SECTIONS = ["business", "region", "proposal-terms", "modules", "team-access"];
+
 function AdminShortcut({ to, children }) {
   return <Button asChild variant="outline" className="gap-2"><Link to={to}>{children}<ArrowUpRight className="h-4 w-4" /></Link></Button>;
 }
@@ -100,6 +150,12 @@ export default function Settings() {
   const { user } = useAuth();
   const isPreview = isDevelopmentAuthBypass;
   const isAdminUser = user?.role === "admin" && !isPreview;
+  const { section: requestedSection } = useParams();
+  const navigate = useNavigate();
+  const section = resolveSettingsSection(requestedSection, isAdminUser);
+  const currentMeta = settingsSection(section.id);
+  const groups = visibleSettingsGroups(isAdminUser);
+  const goTo = (id) => navigate(`/settings/${id}`);
   const { settings, loading, error, saveSettings, reloadSettings } = useWorkspaceSettings();
   const { toast } = useToast();
   const [form, setForm] = useState(DEFAULT_FORM);
@@ -307,51 +363,44 @@ export default function Settings() {
     }
   };
 
-  if (!user) {
-    return <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert">Sign in to manage your user settings.</div>;
-  }
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title={isAdminUser ? "Settings & Controls" : "User Settings"}
-        description={isAdminUser ? "Manage your account and organization-wide configuration." : "Manage your own profile, sign-in, and security settings."}
-        action={isAdminUser ? <Button onClick={() => handleSave()} disabled={isPreview || saving || loading || Boolean(error)} className="gap-2"><Save className="h-4 w-4" />{saving ? "Saving…" : "Save settings"}</Button> : null}
-      />
-
-      {isPreview && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">
-          Development preview: organization settings require an administrator, and User Settings require a real signed-in account. This preview identity is not an account; backend permissions remain unchanged.
-        </div>
-      )}
-
-      <Tabs defaultValue={isAdminUser ? "general" : "user-settings"} className="w-full">
-        <TabsList className="mb-2 h-auto flex-wrap justify-start">
-          <TabsTrigger value="user-settings"><Users className="mr-1 h-4 w-4" />User Settings</TabsTrigger>
-          {isAdminUser && <>
-            <TabsTrigger value="general">General</TabsTrigger>
-            <TabsTrigger value="modules">Modules</TabsTrigger>
-            <TabsTrigger value="access">Team access</TabsTrigger>
-            <TabsTrigger value="workflows">Workflows</TabsTrigger>
-            <TabsTrigger value="integrations">Integrations</TabsTrigger>
-            <TabsTrigger value="authentication"><Shield className="mr-1 h-4 w-4" />Authentication</TabsTrigger>
-            <TabsTrigger value="email"><Mail className="mr-1 h-4 w-4" />Email sending</TabsTrigger>
-          </>}
-        </TabsList>
-
-        <TabsContent value="user-settings" className="space-y-4">
-          <UserSettingsPanel />
-        </TabsContent>
-
-        {isAdminUser && <TabsContent value="general" className="space-y-4">
+  // Each section, by id. Workspace sections share one form (see handleSave).
+  const workspaceStatus = (<>
           {loading && <p className="text-sm text-muted-foreground" role="status">Loading workspace settings…</p>}
           {error && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert"><span className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</span><Button variant="outline" size="sm" onClick={reloadSettings}>Retry</Button></div>}
+  </>);
+  const SECTION_CONTENT = {
+    "profile": () => (
+      <>
+        <UserSettingsPanel section="profile" />
+      </>
+    ),
+    "security": () => (
+      <>
+        <UserSettingsPanel section="security" />
+      </>
+    ),
+    "business": () => (
+      <>
+        {workspaceStatus}
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Workspace details" description="These defaults are shared across the agency workspace." icon={Check}>
+          <SettingsCard title="Business details" description="How your agency appears in the app and on documents." icon={Check}>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label htmlFor="settings-workspace-name">Workspace name</Label><Input id="settings-workspace-name" value={form.workspace_name} onChange={(event) => update("workspace_name", event.target.value)} maxLength={100} /></div>
               <div className="grid gap-1.5"><Label htmlFor="settings-email">Agency contact email</Label><Input id="settings-email" type="email" value={form.agency_email} onChange={(event) => update("agency_email", event.target.value)} placeholder="hello@example.com" /></div>
               <div className="grid gap-1.5"><Label htmlFor="settings-phone">Agency contact phone</Label><Input id="settings-phone" type="tel" value={form.agency_phone} onChange={(event) => update("agency_phone", event.target.value)} placeholder="+1 555 0100" /></div>
+            </div>
+            <p className="mt-4 text-xs text-muted-foreground">Currency and date format apply to shared format helpers throughout the app. Custom branding and colors are managed separately.</p>
+            <div className="mt-4"><AdminShortcut to="/branding">Open branding & appearance</AdminShortcut></div>
+          </SettingsCard>
+          </fieldset>
+      </>
+    ),
+    "region": () => (
+      <>
+        {workspaceStatus}
+          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
+          <SettingsCard title="Region and currency" description="Language, dates, currency and time zone used across the app." icon={Check}>
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label>Default language</Label>
                 <Select value={form.default_language} onValueChange={(value) => update("default_language", value)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
@@ -383,44 +432,29 @@ export default function Settings() {
                 </p>
               </div>
               <div className="grid gap-1.5"><Label htmlFor="settings-timezone">Timezone</Label><Input id="settings-timezone" value={form.timezone} onChange={(event) => update("timezone", event.target.value)} placeholder="Asia/Kolkata" /></div>
-              <div className="grid gap-1.5"><Label>Default landing page</Label>
-                <Select value={form.default_landing_page} onValueChange={(value) => update("default_landing_page", value)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {APP_MODULES.filter((module) => module.key === "dashboard" || form.enabled_modules?.[module.key] !== false)
-                      .map((module) => <SelectItem key={module.path} value={module.path}>{module.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
             </div>
-            <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border p-3">
-              <div>
-                <p className="text-sm font-medium">Hide staff names in the customer portal</p>
-                <p className="text-xs text-muted-foreground">When enabled, customers see team designations only.</p>
-              </div>
-              <Switch
-                checked={Boolean(form.portal_hide_assignee_names)}
-                onCheckedChange={(checked) => update("portal_hide_assignee_names", checked)}
-                aria-label="Hide staff names in the customer portal"
-              />
-            </div>
-            <div className="mt-4 grid gap-1.5">
+            <p className="mt-4 text-xs text-muted-foreground">Currency and date format apply to shared format helpers throughout the app. Custom branding and colors are managed separately.</p>
+          </SettingsCard>
+          </fieldset>
+      </>
+    ),
+    "proposal-terms": () => (
+      <>
+        {workspaceStatus}
+          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
+          <SettingsCard title="Proposal terms" description="Default text for new proposals." icon={Check}>
+            <div className="grid gap-1.5">
               <Label htmlFor="settings-proposal-terms">Default proposal terms</Label>
               <Textarea id="settings-proposal-terms" rows={4} maxLength={5000} value={form.proposal_default_terms || ""} onChange={(event) => update("proposal_default_terms", event.target.value)} placeholder="For example: 50% advance, balance before final files. Prices valid for 15 days." />
               <p className="text-xs text-muted-foreground">Fills the Terms section of each new proposal. Existing proposals keep their own terms. Staff can read workspace settings, so keep prices and private notes out of this text.</p>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">Currency and date format apply to shared format helpers throughout the app. Custom branding and colors are managed separately.</p>
-            <div className="mt-4"><AdminShortcut to="/branding">Open branding & appearance</AdminShortcut></div>
-          </SettingsCard>
-          <SettingsCard title="Import legacy browser records" description="Safely copy records from this browser's former local data store. Existing server records are never overwritten." icon={AlertCircle}>
-            <p className="text-sm text-muted-foreground">Staff accounts must be recreated or reconciled through invitations. Browser-only attachment data is not copied by this record importer. The old local data remains untouched after import.</p>
-            {migrationResult && <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm" role="status">{migrationResult}</p>}
-            <Button className="mt-4" variant="outline" onClick={handleLegacyMigration} disabled={isPreview || migratingLegacyData}>{migratingLegacyData ? "Importing…" : "Import browser records"}</Button>
           </SettingsCard>
           </fieldset>
-        </TabsContent>}
-
-        {isAdminUser && <TabsContent value="modules" className="space-y-4">
+      </>
+    ),
+    "modules": () => (
+      <>
+        {workspaceStatus}
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
           <SettingsCard title="Application modules" description={`${enabledModuleCount} of ${APP_MODULES.length} modules enabled. Disabled modules disappear from navigation and their routes redirect to the dashboard.`} icon={Plug}>
             <div className="divide-y divide-border">
@@ -431,26 +465,23 @@ export default function Settings() {
                 </div>
               ))}
             </div>
+            <div className="mt-4 grid max-w-sm gap-1.5">
+              <Label>Default landing page</Label>
+                <Select value={form.default_landing_page} onValueChange={(value) => update("default_landing_page", value)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {APP_MODULES.filter((module) => module.key === "dashboard" || form.enabled_modules?.[module.key] !== false)
+                      .map((module) => <SelectItem key={module.path} value={module.path}>{module.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+            </div>
           </SettingsCard>
           <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Module switches control app navigation and page access. They are not a substitute for backend record-level authorization.</p>
           </fieldset>
-        </TabsContent>}
-
-        {isAdminUser && <TabsContent value="access" className="space-y-4">
-          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Role-based access" description="The account system supports administrators, standard users, and invite-only customer accounts." icon={ShieldCheck}>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4 text-emerald-700" />Administrator</div><p className="text-sm text-muted-foreground">Manages team invitations, workspace settings, workflows, and administrative actions enforced by server-side role checks and database policies.</p></div>
-              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Standard user</div><p className="text-sm text-muted-foreground">Uses assigned work and permitted modules. The app does not currently support custom role definitions or per-module role grants.</p></div>
-              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Customer</div><p className="text-sm text-muted-foreground">Uses a separate portal and can access only the Client record linked to the account, enforced by database row-level security.</p></div>
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2"><AdminShortcut to="/staff">Manage team members</AdminShortcut></div>
-            <p className="mt-4 text-xs text-muted-foreground">Data access is enforced by database row-level security. UI controls do not replace backend authorization.</p>
-          </SettingsCard>
-          </fieldset>
-        </TabsContent>}
-
-        {isAdminUser && <TabsContent value="workflows" className="space-y-4">
+      </>
+    ),
+    "workflows": () => (
+      <>
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
           <SettingsCard title="Workflow configuration" description="Workflows and their stages are stored as Workspace Workflow and WorkflowStage records." icon={GitBranch}>
             {workflowLoading ? <div className="py-8 text-center text-sm text-muted-foreground" role="status">Loading workflows…</div>
@@ -467,30 +498,39 @@ export default function Settings() {
             <div className="mt-4 flex flex-wrap gap-2"><AdminShortcut to="/workflows"><Workflow className="h-4 w-4" />Open workflow manager</AdminShortcut></div>
           </SettingsCard>
           </fieldset>
-        </TabsContent>}
-
-        {isAdminUser && <TabsContent value="integrations" className="space-y-4">
+      </>
+    ),
+    "team-access": () => (
+      <>
+        {workspaceStatus}
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
-          <SettingsCard title="Connected capabilities" description="Only integrations actually exposed by the current app runtime are listed as available." icon={Plug}>
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
-                <div><p className="font-medium">Supabase Storage</p><p className="text-sm text-muted-foreground">Task, content, and branding uploads are stored in the configured agency-assets bucket.</p></div>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Runtime capability</span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
-                <div><p className="font-medium">Social publishing, outbound email, and webhooks</p><p className="text-sm text-muted-foreground">No connection APIs or credential management are configured in this project.</p></div>
-                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Not configured</span>
-              </div>
+          <SettingsCard title="Role-based access" description="The account system supports administrators, standard users, and invite-only customer accounts." icon={ShieldCheck}>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4 text-emerald-700" />Administrator</div><p className="text-sm text-muted-foreground">Manages team invitations, workspace settings, workflows, and administrative actions enforced by server-side role checks and database policies.</p></div>
+              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Standard user</div><p className="text-sm text-muted-foreground">Uses assigned work and permitted modules. The app does not currently support custom role definitions or per-module role grants.</p></div>
+              <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-medium"><Users className="h-4 w-4 text-emerald-700" />Customer</div><p className="text-sm text-muted-foreground">Uses a separate portal and can access only the Client record linked to the account, enforced by database row-level security.</p></div>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">No credentials are collected or stored here. Add a server-side integration and secure credential store before enabling external connections.</p>
-          </SettingsCard>
-          <SettingsCard title="Notifications" description="No persistent notification delivery or user notification preference entity is configured." icon={AlertCircle}>
-            <p className="text-sm text-muted-foreground">Task assignment, due-date, approval, and client feedback notifications cannot be enabled until a notification service and delivery workflow are added.</p>
+            <div className="mt-4">
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">Hide staff names in the customer portal</p>
+                <p className="text-xs text-muted-foreground">When enabled, customers see team designations only.</p>
+              </div>
+              <Switch
+                checked={Boolean(form.portal_hide_assignee_names)}
+                onCheckedChange={(checked) => update("portal_hide_assignee_names", checked)}
+                aria-label="Hide staff names in the customer portal"
+              />
+            </div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2"><AdminShortcut to="/staff">Manage team members</AdminShortcut></div>
+            <p className="mt-4 text-xs text-muted-foreground">Data access is enforced by database row-level security. UI controls do not replace backend authorization.</p>
           </SettingsCard>
           </fieldset>
-        </TabsContent>}
-
-        {isAdminUser && <TabsContent value="authentication" className="space-y-4">
+      </>
+    ),
+    "sign-in": () => (
+      <>
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
           <SettingsCard title="Sign-in and account controls" description="These application-level controls are enforced by sign-in checks and database access policies. They do not change Supabase provider credentials." icon={Shield}>
             {!isSupabaseConfigured && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">Supabase is not configured. Authentication settings cannot be loaded or changed.</p>}
@@ -542,12 +582,84 @@ export default function Settings() {
             <p className="mt-2 text-xs text-muted-foreground">Configuration setup and deployment steps are documented in the project README. Bypass status is display-only and cannot be changed from this screen.</p>
           </SettingsCard>
           </fieldset>
-        </TabsContent>}
+      </>
+    ),
+    "email-sender": () => (
+      <>
+        <EmailSettingsPanel section="sender" />
+      </>
+    ),
+    "email-templates": () => (
+      <>
+        <EmailSettingsPanel section="templates" />
+      </>
+    ),
+    "email-activity": () => (
+      <>
+        <EmailSettingsPanel section="activity" />
+      </>
+    ),
+    "integrations": () => (
+      <>
+          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
+          <SettingsCard title="Connected capabilities" description="Only integrations actually exposed by the current app runtime are listed as available." icon={Plug}>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+                <div><p className="font-medium">Supabase Storage</p><p className="text-sm text-muted-foreground">Task, content, and branding uploads are stored in the configured agency-assets bucket.</p></div>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Runtime capability</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+                <div><p className="font-medium">Social publishing, outbound email, and webhooks</p><p className="text-sm text-muted-foreground">No connection APIs or credential management are configured in this project.</p></div>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Not configured</span>
+              </div>
+            </div>
+            <p className="mt-4 text-xs text-muted-foreground">No credentials are collected or stored here. Add a server-side integration and secure credential store before enabling external connections.</p>
+          </SettingsCard>
+          <SettingsCard title="Notifications" description="No persistent notification delivery or user notification preference entity is configured." icon={AlertCircle}>
+            <p className="text-sm text-muted-foreground">Task assignment, due-date, approval, and client feedback notifications cannot be enabled until a notification service and delivery workflow are added.</p>
+          </SettingsCard>
+          </fieldset>
+      </>
+    ),
+    "import": () => (
+      <>
+          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
+          <SettingsCard title="Import legacy browser records" description="Safely copy records from this browser's former local data store. Existing server records are never overwritten." icon={AlertCircle}>
+            <p className="text-sm text-muted-foreground">Staff accounts must be recreated or reconciled through invitations. Browser-only attachment data is not copied by this record importer. The old local data remains untouched after import.</p>
+            {migrationResult && <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm" role="status">{migrationResult}</p>}
+            <Button className="mt-4" variant="outline" onClick={handleLegacyMigration} disabled={isPreview || migratingLegacyData}>{migratingLegacyData ? "Importing…" : "Import browser records"}</Button>
+          </SettingsCard>
+          </fieldset>
+      </>
+    ),
+  };
 
-        {isAdminUser && <TabsContent value="email" className="space-y-4">
-          <EmailSettingsPanel />
-        </TabsContent>}
-      </Tabs>
+  if (user && section.redirect) return <Navigate to={`/settings/${section.id}`} replace />;
+
+  if (!user) {
+    return <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert">Sign in to manage your user settings.</div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={isAdminUser ? "Settings & Controls" : "User Settings"}
+        description={isAdminUser ? "Manage your account and organization-wide configuration." : "Manage your own profile, sign-in, and security settings."}
+        action={isAdminUser && WORKSPACE_FORM_SECTIONS.includes(section.id) ? <Button onClick={() => handleSave()} disabled={isPreview || saving || loading || Boolean(error)} className="gap-2"><Save className="h-4 w-4" />{saving ? "Saving…" : "Save settings"}</Button> : null}
+      />
+
+      {isPreview && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">
+          Development preview: organization settings require an administrator, and User Settings require a real signed-in account. This preview identity is not an account; backend permissions remain unchanged.
+        </div>
+      )}
+
+      <div className="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-6">
+        <SettingsNav groups={groups} current={section.id} onChoose={goTo} />
+        <div className="min-w-0 space-y-4" role="region" aria-label={currentMeta?.label}>
+          {SECTION_CONTENT[section.id]?.()}
+        </div>
+      </div>
       <Dialog open={confirmCurrencyOpen} onOpenChange={(open) => { if (!saving) setConfirmCurrencyOpen(open); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -55,7 +55,9 @@ function passwordStrength(password) {
   ].filter(Boolean).length;
 }
 
-export default function UserSettingsPanel() {
+/** section: "profile" or "security" shows only those cards; leave it out for all. */
+export default function UserSettingsPanel({ section } = {}) {
+  const show = (part) => !section || section === part;
   const { user, checkUserAuth, logout } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -320,10 +322,11 @@ export default function UserSettingsPanel() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="User Settings" description="Manage your own profile, sign-in email, password, and account security." action={null} />
+      {!section && <PageHeader title="User Settings" description="Manage your own profile, sign-in email, password, and account security." action={null} />}
       {preview && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Development preview: this page is for interface review only. Sign in with a real account to read or change personal settings.</div>}
       {loadError && !preview && <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" role="alert"><AlertCircle className="h-4 w-4 shrink-0" />{loadError}<Button variant="outline" size="sm" className="ml-auto" onClick={loadAccount}>Retry</Button></div>}
 
+      {show("profile") && <>
       <SettingsCard title="Account profile" description="Update your display name and profile photo. Your assigned role is controlled by the administrator system." icon={UserRound}>
         <div className="flex flex-wrap items-center gap-4">
           {profile?.avatar_url
@@ -371,7 +374,9 @@ export default function UserSettingsPanel() {
           </div>
         </form>
       </SettingsCard>
+      </>}
 
+      {show("security") && <>
       <SettingsCard title="Change email address" description="Supabase requires email verification before a new sign-in address becomes active." icon={Mail}>
         <form onSubmit={changeEmail} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -429,6 +434,7 @@ export default function UserSettingsPanel() {
             : <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No security activity is recorded for this account.</p>}
         </div>
       </SettingsCard>
+      </>}
     </div>
   );
 }

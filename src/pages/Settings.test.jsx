@@ -2,9 +2,10 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const mocks = vi.hoisted(() => ({
+  user: { id: "admin-1", role: "admin" },
   settings: {},
   saveSettings: vi.fn(),
   toast: vi.fn(),
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   records: { Invoice: [], Income: [], Project: [] },
 }));
 
-vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/lib/WorkspaceSettingsContext", async (importOriginal) => ({
   ...(await importOriginal()),
   useWorkspaceSettings: () => ({
@@ -29,8 +30,8 @@ vi.mock("@/lib/dataClient", () => ({ db: { entities: {
 vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: { getAdmin: async () => ({ settings: {}, providers: {} }) } }));
 vi.mock("@/lib/legacyDataMigration", () => ({ migrateLegacyBrowserRecords: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
-vi.mock("@/components/settings/UserSettingsPanel", () => ({ default: () => null }));
-vi.mock("@/components/settings/EmailSettingsPanel", () => ({ default: () => null }));
+vi.mock("@/components/settings/UserSettingsPanel", () => ({ default: ({ section }) => <p>Account panel: {section}</p> }));
+vi.mock("@/components/settings/EmailSettingsPanel", () => ({ default: ({ section }) => <p>Email panel: {section}</p> }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 
 import Settings from "./Settings";
@@ -41,8 +42,15 @@ const SETTINGS = {
   default_landing_page: "/", portal_hide_assignee_names: false, enabled_modules: {},
 };
 
-function renderSettings() {
-  return render(<MemoryRouter><Settings /></MemoryRouter>);
+function renderSettings(path = "/settings/region") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/:section" element={<Settings />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 }
 
 async function choose(user, comboName, optionName) {
@@ -50,8 +58,56 @@ async function choose(user, comboName, optionName) {
   await user.click(await screen.findByRole("option", { name: optionName }));
 }
 
+describe("Settings sections", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.settings = { ...SETTINGS };
+  });
+
+  it("opens Business details for admins at /settings, with the grouped side list", async () => {
+    renderSettings("/settings");
+    expect(await screen.findByRole("heading", { name: "Business details", level: 2 })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    for (const group of ["My account", "Agency", "App", "Access", "Email", "Advanced"]) {
+      expect(within(nav).getByRole("group", { name: group })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole("link", { name: "Business details" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Templates" })).toHaveAttribute("href", "/settings/email-templates");
+    expect(screen.getByRole("combobox", { name: "Settings section" })).toBeInTheDocument();
+  });
+
+  it("each section has its own address, so a refresh keeps the place", async () => {
+    renderSettings("/settings/email-activity");
+    expect(await screen.findByText("Email panel: activity")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("old tab names still open the right section", async () => {
+    renderSettings("/settings/general");
+    expect(await screen.findByRole("link", { name: "Business details" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("the phone dropdown moves between sections", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await choose(user, "Settings section", "Security");
+    expect(await screen.findByText("Account panel: security")).toBeInTheDocument();
+  });
+
+  it("staff see only My account, and admin sections send them to Profile", async () => {
+    mocks.user = { id: "staff-1", role: "staff" };
+    renderSettings("/settings/business");
+    expect(await screen.findByText("Account panel: profile")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("group", { name: "My account" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("group", { name: "Agency" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Workspace name")).not.toBeInTheDocument();
+  });
+});
+
 describe("Settings > General currency", () => {
   beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
     mocks.settings = { ...SETTINGS };
     mocks.saveSettings.mockReset();
     mocks.saveSettings.mockResolvedValue({});
