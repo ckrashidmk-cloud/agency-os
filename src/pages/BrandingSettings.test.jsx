@@ -121,3 +121,58 @@ describe("Branding identity", () => {
     expect(within(preview).getByText("Pumpkin")).toBeInTheDocument();
   });
 });
+
+describe("Branding theme", () => {
+  beforeEach(() => {
+    mocks.load.mockReset();
+    mocks.load.mockResolvedValue({ ...STORED, primary_hex: "#2fd16b", accent_hex: "#2a2a2a", sidebar_text_hex: "#e5e5e5" });
+  });
+
+  async function openTheme(user) {
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+  }
+
+  it("previews the sidebar, a button, a card and a label", async () => {
+    const user = userEvent.setup();
+    await openTheme(user);
+    const preview = screen.getByRole("group", { name: "Theme preview" });
+    expect(within(preview).getByText("Dashboard")).toHaveClass("bg-sidebar-accent");
+    expect(within(preview).getByText("Button")).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(within(preview).getByText("Card title").closest(".bg-card")).not.toBeNull();
+    expect(within(preview).getByText("Label")).toHaveClass("bg-accent");
+    expect(screen.getByText("All text in these colours is easy to read.")).toBeInTheDocument();
+  });
+
+  it("warns when text will be hard to read", async () => {
+    const user = userEvent.setup();
+    await openTheme(user);
+    await user.click(screen.getByRole("button", { name: "Pick color for Accent Color" }));
+    await user.click(await screen.findByRole("button", { name: "Select colour #ffffff" }));
+    expect(await screen.findByText("Some text will be hard to read")).toBeInTheDocument();
+    expect(screen.getByText(/Text on labels: contrast 1:1, needs at least 4.5:1/)).toBeInTheDocument();
+  });
+
+  it("Reset to last saved puts the saved theme back", async () => {
+    const user = userEvent.setup();
+    await openTheme(user);
+    const reset = screen.getByRole("button", { name: "Reset to last saved" });
+    expect(reset).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Pick color for Primary Color" }));
+    await user.click(await screen.findByRole("button", { name: "Select colour #ef4444" }));
+    await user.keyboard("{Escape}");
+    expect(reset).toBeEnabled();
+    expect(bar()).toBeInTheDocument();
+    await user.click(reset);
+    expect(screen.getByRole("button", { name: "Pick color for Primary Color" })).toHaveTextContent("#2fd16b");
+    expect(bar()).not.toBeInTheDocument();
+  });
+
+  it("says custom presets are saved only in this browser", async () => {
+    const user = userEvent.setup();
+    await openTheme(user);
+    expect(screen.getByText(/Custom presets are saved only in this browser/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Save Current Colors as Preset/ }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Saved only in this browser");
+  });
+});

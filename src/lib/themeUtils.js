@@ -241,3 +241,42 @@ export function updateFavicon(faviconUrl) {
 export function updateTitle(workspaceName) {
   if (workspaceName) document.title = workspaceName;
 }
+// The page and card backgrounds the stylesheet uses in dark mode (index.css: 0 0% 7% and 0 0% 12%).
+const DARK_BACKGROUND = [0.07, 0.07, 0.07];
+const DARK_CARD = [0.12, 0.12, 0.12];
+const hslPartsToRgb = (parts) => {
+  const [h, s, l] = parts.split(" ").map((part) => parseFloat(part));
+  return hslToRgb(h, s / 100, l / 100);
+};
+
+/**
+ * Text and background pairs below the 4.5:1 contrast minimum for normal text, using
+ * the same colour rules as applyTheme.
+ * @returns {{ label: string, ratio: number }[]}
+ */
+export function themeContrastIssues(settings) {
+  const isDark = settings.theme_mode !== "light";
+  const text = hexToRgb(settings.text_hex);
+  const secondary = hexToRgb(settings.secondary_hex);
+  const accent = hexToRgb(settings.accent_hex);
+  const primary = hexToRgb(settings.primary_hex);
+  const sidebarText = hexToRgb(settings.sidebar_text_hex) || text;
+  const background = isDark ? DARK_BACKGROUND : secondary;
+  const card = isDark ? DARK_CARD : secondary;
+
+  const pairs = [
+    ["Text on the page", text, background],
+    ["Text on cards", text, card],
+    ["Sidebar text", sidebarText, secondary],
+    ["Sidebar text on the selected item", sidebarText, accent],
+    ["Text on labels", text, accent],
+    ["Button text", primary && hslPartsToRgb(readableForeground(settings.primary_hex)), primary],
+  ];
+  // In light mode brand-coloured text is darkened automatically; in dark mode it is not.
+  if (isDark) pairs.push(["Brand-coloured text and links", primary, background]);
+
+  return pairs
+    .filter(([, foreground, back]) => foreground && back)
+    .map(([label, foreground, back]) => ({ label, ratio: Math.round(contrastRatio(foreground, back) * 10) / 10 }))
+    .filter((pair) => pair.ratio < 4.5);
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { brandTextOnLight, contrastRatio, readableForeground } from "./themeUtils";
+import { brandTextOnLight, contrastRatio, readableForeground, themeContrastIssues } from "./themeUtils";
 
 const hslToRgb = (hsl) => {
   const [h, s, l] = hsl.split(" ").map((part) => parseFloat(part));
@@ -25,5 +25,25 @@ describe("brand colour contrast", () => {
     expect(brandTextOnLight("#00CC33").startsWith("135 100%")).toBe(true);
     // Already dark enough: unchanged.
     expect(brandTextOnLight("#1E3A8A")).toBe("224 64% 33%");
+  });
+});
+
+
+describe("theme contrast check", () => {
+  const readable = { theme_mode: "dark", primary_hex: "#2fd16b", secondary_hex: "#111111", accent_hex: "#2a2a2a", text_hex: "#f5f5f5", sidebar_text_hex: "#e5e5e5" };
+
+  it("finds nothing wrong with a readable theme", () => {
+    expect(themeContrastIssues(readable)).toEqual([]);
+  });
+
+  it("names each pair that is hard to read, with its ratio", () => {
+    const issues = themeContrastIssues({ ...readable, sidebar_text_hex: "#333333", accent_hex: "#d4d4d4" });
+    expect(issues.map((issue) => issue.label)).toEqual(expect.arrayContaining(["Sidebar text", "Text on labels"]));
+    expect(issues.every((issue) => issue.ratio < 4.5)).toBe(true);
+  });
+
+  it("checks light mode against the secondary colour as the page background", () => {
+    const light = { theme_mode: "light", primary_hex: "#2fd16b", secondary_hex: "#ffffff", accent_hex: "#f1f1f1", text_hex: "#bbbbbb", sidebar_text_hex: "#111111" };
+    expect(themeContrastIssues(light).map((issue) => issue.label)).toEqual(expect.arrayContaining(["Text on the page", "Text on cards"]));
   });
 });

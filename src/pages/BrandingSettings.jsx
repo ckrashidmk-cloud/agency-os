@@ -11,7 +11,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   Select,
   SelectTrigger,
@@ -23,8 +23,8 @@ import LogoUploader from "@/components/branding/LogoUploader";
 import ColorPicker from "@/components/branding/ColorPicker";
 import TerminologyEditor from "@/components/branding/TerminologyEditor";
 import CustomFieldsManager from "@/components/branding/CustomFieldsManager";
-import { Moon, Sun, Plus, Trash2, Download } from "lucide-react";
-import { applyTheme, loadFont } from "@/lib/themeUtils";
+import { Moon, Sun, Plus, Trash2, Download, RotateCcw, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { applyTheme, loadFont, themeContrastIssues } from "@/lib/themeUtils";
 
 
 
@@ -122,6 +122,59 @@ function brandingFromSettings(s) {
     border_radius: s.border_radius || DEFAULT_FORM.border_radius,
     theme_mode: s.theme_mode || DEFAULT_FORM.theme_mode,
   };
+}
+
+// The fields the Theme tab edits; "Reset to last saved" puts only these back.
+const THEME_KEYS = ["primary_hex", "secondary_hex", "accent_hex", "text_hex", "sidebar_text_hex", "font_family", "border_radius", "theme_mode"];
+
+/**
+ * A small copy of the app in the colours being edited. applyTheme has already set them
+ * on the page, so the app's own colour classes show exactly what will be saved.
+ */
+function ThemePreview({ name }) {
+  return (
+    <div role="group" aria-label="Theme preview" className="overflow-hidden rounded-xl border">
+      <div className="flex min-h-[13rem]">
+        <div className="w-36 shrink-0 space-y-1 bg-sidebar p-3 text-sidebar-foreground max-sm:w-28">
+          <p className="mb-3 truncate text-sm font-semibold">{name}</p>
+          <p className="rounded-md bg-sidebar-accent px-2 py-1.5 text-xs font-medium text-sidebar-accent-foreground">Dashboard</p>
+          <p className="px-2 py-1.5 text-xs">Tasks</p>
+          <p className="px-2 py-1.5 text-xs">Clients</p>
+        </div>
+        <div className="min-w-0 flex-1 space-y-3 bg-background p-4 text-foreground">
+          <p className="text-sm font-semibold">Page title</p>
+          <div className="space-y-2 rounded-[var(--radius)] border bg-card p-3 text-card-foreground shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium">Card title</p>
+              <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">Label</span>
+            </div>
+            <p className="text-xs text-muted-foreground">Supporting text in a card.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex h-8 items-center rounded-[var(--radius)] bg-primary px-3 text-xs font-medium text-primary-foreground">Button</span>
+              <span className="text-xs font-medium text-primary underline">A link</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Says which text and background pairs are hard to read. */
+function ContrastNotice({ form }) {
+  const issues = themeContrastIssues(form);
+  if (!issues.length) {
+    return <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><CheckCircle2 className="h-4 w-4 text-emerald-600" />All text in these colours is easy to read.</p>;
+  }
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">
+      <p className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4 shrink-0" />Some text will be hard to read</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-6">
+        {issues.map((issue) => <li key={issue.label}>{issue.label}: contrast {issue.ratio}:1, needs at least 4.5:1</li>)}
+      </ul>
+      <p className="mt-1 text-xs">You can still save; try a darker or lighter colour for these.</p>
+    </div>
+  );
 }
 
 /** The favicon at the sizes browsers really use, in a mock browser tab. */
@@ -233,6 +286,12 @@ export default function BrandingSettings() {
   };
 
   const dirty = hasChanges(form, baseline, FORM_KEYS);
+  const themeChanged = hasChanges(form, baseline, THEME_KEYS);
+  const resetTheme = () => {
+    const next = { ...form, ...Object.fromEntries(THEME_KEYS.map((key) => [key, baseline[key]])) };
+    setForm(next);
+    applyTheme(next);
+  };
   const discard = () => {
     setForm(baseline);
     applyTheme(baseline);
@@ -362,6 +421,18 @@ export default function BrandingSettings() {
         {/* ── Theme & Colors ── */}
         <TabsContent value="theme" className="space-y-6">
 
+          {/* Live preview, contrast and reset */}
+          <div className="space-y-3 rounded-xl border bg-card p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Label className="text-base font-semibold">Live preview</Label>
+              <Button type="button" variant="outline" size="sm" className="gap-2" onClick={resetTheme} disabled={!themeChanged}>
+                <RotateCcw className="h-4 w-4" />Reset to last saved
+              </Button>
+            </div>
+            <ThemePreview name={workspaceName || "Agency OS"} />
+            <ContrastNotice form={form} />
+          </div>
+
           {/* Theme Mode */}
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <Label className="text-base font-semibold">Theme Mode</Label>
@@ -483,12 +554,13 @@ export default function BrandingSettings() {
             >
               <Plus className="h-4 w-4" /> Save Current Colors as Preset
             </button>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Custom presets are saved only in this browser. They won't appear on other devices or for other admins.</p>
           </div>
 
           {/* Color Pickers */}
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <Label className="text-base font-semibold">Custom Colors</Label>
-            <p className="text-xs text-muted-foreground -mt-1">Changes preview instantly. Click "Save Changes" to persist.</p>
+            <p className="text-xs text-muted-foreground -mt-1">Changes show straight away. Use Save in the bar at the bottom to keep them.</p>
             <div className="grid gap-4 sm:grid-cols-3">
               <ColorPicker label="Primary Color" value={form.primary_hex} onChange={(v) => set("primary_hex", v)} />
               <ColorPicker label="Secondary Color" value={form.secondary_hex} onChange={(v) => set("secondary_hex", v)} />
@@ -527,20 +599,6 @@ export default function BrandingSettings() {
             </div>
           </div>
 
-          {/* Live preview strip */}
-          <div className="rounded-xl border bg-card p-6 space-y-3">
-            <Label className="text-base font-semibold">Live Preview</Label>
-            <div className="flex flex-wrap gap-3 items-center">
-              <button className="rounded-lg px-4 py-2 text-sm font-medium shadow-sm" style={{ backgroundColor: form.primary_hex, color: form.theme_mode === "dark" ? "#111" : "#fff" }}>Primary Button</button>
-              <button className="rounded-lg border px-4 py-2 text-sm font-medium" style={{ borderColor: form.primary_hex, color: form.primary_hex }}>Outline Button</button>
-              <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: form.accent_hex, color: form.text_hex }}>Badge</span>
-              <div className="h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold" style={{ backgroundColor: form.secondary_hex, color: form.text_hex, border: "1px solid " + form.accent_hex }}>A</div>
-              <span className="text-sm" style={{ color: form.text_hex, fontFamily: form.font_family !== "system" ? form.font_family : undefined }}>
-                {workspaceName || "Agency OS"} — Sample Text
-              </span>
-            </div>
-          </div>
-
         </TabsContent>
 
         {/* ── Terminology ── */}
@@ -561,6 +619,7 @@ export default function BrandingSettings() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Save Color Preset</DialogTitle>
+            <DialogDescription>Saved only in this browser. It won't appear on other devices or for other admins.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
