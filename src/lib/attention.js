@@ -4,6 +4,8 @@ import { isBefore, parseISO, startOfDay } from "date-fns";
 import { taskNeedsClient } from "@/lib/taskClient";
 import { isAssignedTo, postStage } from "@/lib/postRules";
 import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
+import { effectiveStatus, isRealProposal, needsFollowUp } from "@/lib/proposals";
+import { localDateString } from "@/lib/income";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -30,7 +32,8 @@ export function isAwaitingApproval(post) {
  * @param {object} input
  * @param {boolean} input.isAdmin
  * @param {string} input.userId
- * @param {Record<string, unknown[]|undefined>} input.lists tasks, posts, timeLogs, invitations.
+ * @param {Record<string, unknown[]|undefined>} input.lists tasks, posts, timeLogs, invitations, proposals.
+ *   proposals and invitations are checked for admins only.
  *   A list that is undefined could not be loaded; its item is reported in `unchecked`.
  * @returns {{ items: {key, count, label, to}[], unchecked: string[] }}
  *   `items` holds only checks with something to do.
@@ -69,6 +72,17 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       count: (invitations) => invitations.filter((invitation) => invitation.status === "expired").length,
       label: (count) => plural(count, "staff invitation has expired", "staff invitations have expired"),
       to: "/staff?invitations=expired",
+    }] : []),
+    ...(isAdmin && lists.proposals !== null ? [{
+      key: "proposal_follow_up", list: "proposals", what: "proposal follow-ups",
+      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && needsFollowUp(proposal, localDateString(now))).length,
+      label: (count) => plural(count, "proposal needs a follow-up", "proposals need a follow-up"),
+      to: "/proposals?filter=follow_up",
+    }, {
+      key: "proposal_expired", list: "proposals", what: "expired proposals",
+      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && effectiveStatus(proposal, localDateString(now)) === "expired").length,
+      label: (count) => plural(count, "proposal has expired", "proposals have expired"),
+      to: "/proposals?filter=expired",
     }] : []),
   ];
 

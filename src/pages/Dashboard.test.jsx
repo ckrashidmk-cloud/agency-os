@@ -15,6 +15,7 @@ vi.mock("@/lib/staffInvitationService", () => ({
   staffInvitationService: { list: () => (mocks.lists.Invitations || ok([]))() },
 }));
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: {}, isModuleEnabled: () => true }) }));
 vi.mock("@/hooks/useLookups", () => ({
   useLookups: () => ({ users: [], clients: [], projects: [], userMap: {}, clientMap: {}, projectMap: {} }),
 }));

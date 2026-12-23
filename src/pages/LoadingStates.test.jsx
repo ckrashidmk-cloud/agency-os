@@ -101,7 +101,7 @@ describe("pages never show 0 or an empty message before data has loaded", () => 
 
 describe("a failed load shows an error with Retry, not 0", () => {
   it("Dashboard: everything failed", async () => {
-    mocks.lists = { Project: fail, Task: fail, TimeLog: fail, Invoice: fail, User: fail, SocialPost: fail, Invitations: fail };
+    mocks.lists = { Project: fail, Task: fail, TimeLog: fail, Invoice: fail, User: fail, SocialPost: fail, Invitations: fail, Proposal: fail };
     renderPage(Dashboard);
     expect(await screen.findByText(/Couldn’t load the dashboard/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();

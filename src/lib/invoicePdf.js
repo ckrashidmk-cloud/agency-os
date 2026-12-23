@@ -1,26 +1,28 @@
-// Invoice PDFs. jsPDF's built-in fonts only print Latin-1 characters, so symbols
-// such as ₹ go missing. PDFs therefore show amounts with the currency code,
-// for example "INR 10,000.00", and use Latin digits and plain spaces throughout.
+// Invoice PDFs. They embed Noto Sans (see pdfAssets.js), so ₹ and other currency
+// symbols print. Amounts follow the workspace's "Show currency as" setting.
+// Load this module with import() when a PDF is made: it brings in jsPDF and the fonts.
 import { jsPDF } from "jspdf";
-import { formatDate } from "@/lib/format";
+import { currencyDisplay, formatCurrency, formatDate } from "@/lib/format";
 import { recordCurrency } from "@/lib/money";
+import { PDF_FONT, drawLogo, usePdfFont } from "@/lib/pdfAssets";
 
 const settingsWindow = typeof window === "undefined" ? undefined : window;
 const currentSettings = () => settingsWindow?.__AGENCY_OS_SETTINGS__ || {};
 
-/** "INR 1,00,000.00" / "AED 10,000.00": safe for jsPDF's built-in fonts. */
-export function pdfAmount(amount, currency) {
-  const value = amount == null || Number.isNaN(Number(amount)) ? 0 : Number(amount);
+/**
+ * "₹1,00,000.00" or, when the workspace shows codes, "INR 1,00,000.00". Latin digits
+ * and plain spaces only, so every character is in the embedded font.
+ */
+export function pdfAmount(amount, currency, display = currencyDisplay()) {
   const code = currency || currentSettings().default_currency || "INR";
   const locale = currentSettings().default_language || (code === "INR" ? "en-IN" : "en-US");
-  let number;
+  let text;
   try {
-    number = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2, numberingSystem: "latn" }).format(value);
+    text = formatCurrency(amount, code, { display, locale: `${locale}-u-nu-latn` });
   } catch {
-    number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    text = formatCurrency(amount, code, { display, locale: "en-US" });
   }
-  // Some locales group digits with narrow or non-breaking spaces, which the fonts cannot print.
-  return `${code} ${number.replace(/[\u00a0\u202f\u2009]/g, " ")}`;
+  return text.replace(/[\u00a0\u202f\u2009]/g, " ");
 }
 
 /** Agency details for the PDF header, from workspace settings. */
@@ -29,25 +31,28 @@ export function agencyDetails(settings = currentSettings()) {
     name: settings.workspace_name?.trim() || "Agency OS",
     email: settings.agency_email?.trim() || "",
     phone: settings.agency_phone?.trim() || "",
+    logoUrl: settings.logo_url || "",
   };
 }
 
 /** Build the invoice PDF. Returns the jsPDF document (the caller saves it). */
-export function buildInvoicePdf(invoice, client, agency = agencyDetails()) {
+export function buildInvoicePdf(invoice, client, agency = agencyDetails(), { logo = null, doc: given } = {}) {
   const currency = recordCurrency(invoice);
-  const doc = new jsPDF();
+  const doc = usePdfFont(given || new jsPDF());
   let y = 20;
 
-  // Agency, top left; "INVOICE" and its details, top right.
-  doc.setFontSize(14); doc.text(agency.name, 20, y);
+  // Logo and agency, top left; "INVOICE" and its details, top right.
+  const logoHeight = drawLogo(doc, logo, 20, 12);
+  if (logoHeight) y = 12 + logoHeight + 6;
+  doc.setFont(PDF_FONT, "bold"); doc.setFontSize(14); doc.text(agency.name, 20, y); doc.setFont(PDF_FONT, "normal");
   doc.setFontSize(10);
   let agencyY = y;
   if (agency.email) doc.text(agency.email, 20, (agencyY += 6));
   if (agency.phone) doc.text(agency.phone, 20, (agencyY += 5));
 
-  doc.setFontSize(20); doc.text("INVOICE", 190, y, { align: "right" });
+  doc.setFont(PDF_FONT, "bold"); doc.setFontSize(20); doc.text("INVOICE", 190, 20, { align: "right" }); doc.setFont(PDF_FONT, "normal");
   doc.setFontSize(10);
-  let metaY = y;
+  let metaY = 20;
   doc.text(String(invoice.invoice_number || ""), 190, (metaY += 8), { align: "right" });
   doc.text(`Issue date: ${formatDate(invoice.issue_date || invoice.created_date)}`, 190, (metaY += 6), { align: "right" });
   doc.text(`Due date: ${formatDate(invoice.due_date)}`, 190, (metaY += 6), { align: "right" });
@@ -75,7 +80,7 @@ export function buildInvoicePdf(invoice, client, agency = agencyDetails()) {
   });
   y += 4;
   doc.setLineWidth(0.5); doc.line(120, y, 190, y); y += 7;
-  doc.setFontSize(13); doc.text(`Total: ${pdfAmount(invoice.total_amount, currency)}`, 190, y, { align: "right" });
+  doc.setFont(PDF_FONT, "bold"); doc.setFontSize(13); doc.text(`Total: ${pdfAmount(invoice.total_amount, currency)}`, 190, y, { align: "right" }); doc.setFont(PDF_FONT, "normal");
   if (invoice.notes) {
     doc.setFontSize(10);
     doc.text(doc.splitTextToSize(String(invoice.notes), 170), 20, (y += 14));

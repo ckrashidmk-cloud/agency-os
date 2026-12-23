@@ -49,12 +49,12 @@ describe("needsAttention", () => {
   });
 
   it("returns no items when there is nothing to do", () => {
-    const result = needsAttention({ isAdmin: true, userId: "me", lists: { tasks: [], posts: [], timeLogs: [], invitations: [] }, now: NOW });
+    const result = needsAttention({ isAdmin: true, userId: "me", lists: { tasks: [], posts: [], timeLogs: [], invitations: [], proposals: [] }, now: NOW });
     expect(result).toEqual({ items: [], unchecked: [] });
   });
 
   it("reports lists that could not be loaded instead of counting them as 0", () => {
-    const result = needsAttention({ isAdmin: true, userId: "me", lists: { tasks: [], timeLogs: [], invitations: [] }, now: NOW });
+    const result = needsAttention({ isAdmin: true, userId: "me", lists: { tasks: [], timeLogs: [], invitations: [], proposals: [] }, now: NOW });
     expect(result.items).toEqual([]);
     expect(result.unchecked).toEqual(["posts waiting for approval"]);
   });

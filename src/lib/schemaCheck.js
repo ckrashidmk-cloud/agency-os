@@ -44,6 +44,10 @@ export const REQUIRED_SCHEMA = {
   "20270101000000_project_currency.sql": [
     "function:default_currency_for_client",
   ],
+  "20270102000000_proposal_numbers.sql": [
+    "table:agency_number_sequences",
+    "function:next_proposal_number",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

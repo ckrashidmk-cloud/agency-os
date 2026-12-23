@@ -12,7 +12,6 @@ import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
-import { buildInvoicePdf } from "@/lib/invoicePdf";
 import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { useToast } from "@/components/ui/use-toast";
@@ -138,10 +137,18 @@ export default function Invoices() {
     } catch (e) { console.error(e); }
   };
 
-  const exportPDF = (inv) => {
-    const client = clientMap[inv.client_id];
-    const doc = buildInvoicePdf(inv, client);
-    doc.save(`${inv.invoice_number}.pdf`);
+  const exportPDF = async (inv) => {
+    try {
+      // Loaded only now: jsPDF and the embedded font are large.
+      const [{ buildInvoicePdf, agencyDetails }, { loadLogo }] = await Promise.all([import("@/lib/invoicePdf"), import("@/lib/pdfAssets")]);
+      const agency = agencyDetails();
+      const logo = await loadLogo(agency.logoUrl);
+      if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
+      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo }).save(`${inv.invoice_number}.pdf`);
+    } catch (error) {
+      console.error("Invoice PDF error:", error);
+      toast({ title: "Could not make the PDF", description: error.message || "Please try again.", variant: "destructive" });
+    }
   };
 
   // Totals are in the workspace currency, from each invoice's base amount.

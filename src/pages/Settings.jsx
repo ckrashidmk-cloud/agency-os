@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
@@ -66,6 +67,7 @@ const DEFAULT_FORM = {
   currency_display: "symbol",
   default_landing_page: "/",
   portal_hide_assignee_names: false,
+  proposal_default_terms: "",
   enabled_modules: {},
 };
 const DEFAULT_AUTH_SETTINGS = {
@@ -271,6 +273,7 @@ export default function Settings() {
         currency_display: form.currency_display === "code" ? "code" : "symbol",
         default_landing_page: form.default_landing_page,
         portal_hide_assignee_names: form.portal_hide_assignee_names,
+        proposal_default_terms: String(form.proposal_default_terms || "").slice(0, 5000),
         enabled_modules: form.enabled_modules,
       });
       toast({ title: "Settings saved", description: "Workspace configuration has been updated." });
@@ -400,6 +403,11 @@ export default function Settings() {
                 onCheckedChange={(checked) => update("portal_hide_assignee_names", checked)}
                 aria-label="Hide staff names in the customer portal"
               />
+            </div>
+            <div className="mt-4 grid gap-1.5">
+              <Label htmlFor="settings-proposal-terms">Default proposal terms</Label>
+              <Textarea id="settings-proposal-terms" rows={4} maxLength={5000} value={form.proposal_default_terms || ""} onChange={(event) => update("proposal_default_terms", event.target.value)} placeholder="For example: 50% advance, balance before final files. Prices valid for 15 days." />
+              <p className="text-xs text-muted-foreground">Fills the Terms section of each new proposal. Existing proposals keep their own terms. Staff can read workspace settings, so keep prices and private notes out of this text.</p>
             </div>
             <p className="mt-4 text-xs text-muted-foreground">Currency and date format apply to shared format helpers throughout the app. Custom branding and colors are managed separately.</p>
             <div className="mt-4"><AdminShortcut to="/branding">Open branding & appearance</AdminShortcut></div>

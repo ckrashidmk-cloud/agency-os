@@ -23,6 +23,7 @@ import { endOfWeek, format } from "date-fns";
 import LateBadge from "@/components/content/LateBadge";
 import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib/postRules";
 import { isOverdueTask, needsAttention } from "@/lib/attention";
+import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 
 const ATTENTION_ICONS = {
@@ -104,6 +105,7 @@ function Panel({ title, action, loading, failed, empty, emptyText, className = "
 export default function Dashboard() {
   const { user } = useAuth();
   const lookups = useLookups();
+  const { isModuleEnabled } = useWorkspaceSettings();
   const isAdmin = user?.role === "admin";
   const [data, setData] = useState({
     projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], invitations: [], loaded: false, loadedKeys: [],
@@ -127,6 +129,7 @@ export default function Dashboard() {
           invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
           users: { label: "Team members", load: () => db.entities.User.list() },
           invitations: { label: "Staff invitations", load: () => staffInvitationService.list() },
+          ...(isModuleEnabled("proposals") ? { proposals: { label: "Proposals", load: () => db.entities.Proposal.list("-created_date", 500) } } : {}),
         } : {}),
       });
       // Keep previously loaded lists when a retry fails for one of them.
@@ -161,6 +164,8 @@ export default function Dashboard() {
       posts: listIfLoaded("posts"),
       timeLogs: listIfLoaded("timeLogs"),
       invitations: listIfLoaded("invitations"),
+      // null: the proposals module is off, so there is nothing to check.
+      proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },
   });
   const attentionSection = <NeedsAttention loading={loadingFirst} items={attention.items} unchecked={attention.unchecked} />;
