@@ -10,8 +10,14 @@ const mocks = vi.hoisted(() => ({ lists: {}, user: { id: "admin-1", role: "admin
 
 vi.mock("@/lib/dataClient", () => {
   const entity = (name) => ({
-    list: async () => { mocks.loaded.push(name); return mocks.lists[name] || []; },
-    filter: async () => ({ items: [] }),
+    list: async () => {
+      mocks.loaded.push(name);
+      const value = mocks.lists[name];
+      if (value instanceof Error) throw value;
+      return value || [];
+    },
+    filter: async () => ({ items: mocks.lists[`${name}:filter`] || [] }),
+    aggregate: async () => ({ rows: [] }),
     update: async (id, patch) => ({ id, ...patch }),
     create: async (data) => ({ id: "new", ...data }),
   });
@@ -29,6 +35,7 @@ vi.mock("@/components/income/IncomeDialog", () => ({ default: () => null }));
 vi.mock("@/components/expenses/ExpenseDialog", () => ({ default: () => null }));
 vi.mock("@/components/projects/ProjectDialog", () => ({ default: () => null }));
 vi.mock("@/components/projects/CustomerRequestsPanel", () => ({ default: () => null }));
+vi.mock("@/components/targets/TargetDialog", () => ({ default: () => null }));
 vi.mock("recharts", () => {
   const Pass = ({ children }) => <div>{children}</div>;
   return { ResponsiveContainer: Pass, BarChart: Pass, CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null, Legend: () => null, Bar: () => null };
@@ -38,6 +45,7 @@ import Invoices from "./Invoices";
 import Financials from "./Financials";
 import Dashboard from "./Dashboard";
 import Projects from "./Projects";
+import Targets from "./Targets";
 
 const thisMonth = new Date().toISOString().slice(0, 7);
 const day = `${thisMonth}-01`;
@@ -144,5 +152,49 @@ describe("Projects", () => {
     expect(within(unrated).getByRole("button", { name: "Add an exchange rate" })).toBeInTheDocument();
     const old = screen.getByText("Old site").closest("div.rounded-xl");
     expect(within(old).getAllByText("₹8,000.00").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Targets", () => {
+  const LINKED_INVOICE = { ...AED_RATED, id: "i-linked", invoice_number: "INV-5" };
+  const LISTS = () => ({
+    Invoice: [INR_PAID, LINKED_INVOICE, { ...AED_NO_RATE, status: "paid", paid_date: day }],
+    Income: [
+      { id: "in1", invoice_id: "i-linked", source: "invoice_payment", currency: "AED", amount: 1000, base_amount: 22500, exchange_rate: 22.5, base_currency: "INR", date_received: day },
+      { id: "in2", source: "cash", amount: 3000, date_received: day },
+      { id: "in3", source: "other", currency: "AED", amount: 50, date_received: day },
+    ],
+    "IncentiveTarget:filter": [{ id: "t1", target_type: "company", month: thisMonth, target_revenue: 100000 }],
+  });
+
+  it("counts the same income as Financials: paid invoices plus logged income, a linked invoice once", async () => {
+    mocks.lists = LISTS();
+    const targets = renderPage(Targets);
+    // 10,000 (INR invoice) + 22,500 (received for the linked AED invoice) + 3,000 (cash).
+    const revenue = (await screen.findByText("Company Revenue Target")).closest("div.rounded-xl");
+    expect(await within(revenue).findByText("₹35,500.00")).toBeInTheDocument();
+    expect(within(revenue).getByText("1 paid invoice in AED is not included: add an exchange rate.")).toBeInTheDocument();
+    expect(within(revenue).getByText("1 income entry in AED is not included: add an exchange rate.")).toBeInTheDocument();
+    expect(within(revenue).getByRole("link", { name: "Add exchange rates" })).toHaveAttribute("href", "/invoices?missing_rate=1");
+    targets.unmount();
+
+    mocks.lists = LISTS();
+    renderPage(Financials);
+    expect(await within(await stat(/^Income ·/)).findByText("₹35,500.00")).toBeInTheDocument();
+  });
+
+  it("says when logged income could not be loaded, instead of quietly showing less", async () => {
+    mocks.lists = { ...LISTS(), Income: new Error("network down") };
+    renderPage(Targets);
+    expect(await screen.findByText(/logged income could not be loaded, so this revenue may be too low/)).toBeInTheDocument();
+  });
+
+  it("staff load neither invoices nor income", async () => {
+    mocks.user = { id: "staff-1", role: "staff" };
+    mocks.lists = LISTS();
+    renderPage(Targets);
+    await screen.findAllByText(/target/i);
+    expect(mocks.loaded).not.toContain("Invoice");
+    expect(mocks.loaded).not.toContain("Income");
   });
 });

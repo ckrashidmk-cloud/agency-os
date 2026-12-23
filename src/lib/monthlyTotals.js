@@ -1,4 +1,4 @@
-import { sumInBase } from "@/lib/money";
+import { incomeItems, sumInBase } from "@/lib/money";
 
 /** "YYYY-MM" of a date string, or "" if it can't be read. */
 export function monthOf(value) {
@@ -25,6 +25,22 @@ export function paidInvoicesForMonth(invoices, month) {
  */
 export function paidInvoiceBaseForMonth(invoices, month) {
   return sumInBase(paidInvoicesForMonth(invoices, month), "total_amount");
+}
+
+/**
+ * Income for `month` ("YYYY-MM") in the workspace currency, as Financials counts it:
+ * paid invoices plus logged income. An invoice linked from an income entry is
+ * counted through that entry only. Records in another currency without a rate are
+ * left out and returned, for the page to name.
+ * @returns {{ total: number, missingInvoices: object[], missingIncome: object[] }}
+ */
+export function incomeForMonth(invoices, incomeEntries, month) {
+  const income = incomeItems((invoices || []).filter((invoice) => invoice.status === "paid"), incomeEntries || []);
+  return {
+    total: Math.round(income.items.filter((item) => monthOf(item.date) === month).reduce((sum, item) => sum + item.base, 0) * 100) / 100,
+    missingInvoices: income.missingInvoices.filter((invoice) => monthOf(invoice.paid_date || invoice.updated_date || invoice.created_date) === month),
+    missingIncome: income.missingIncome.filter((entry) => monthOf(entry.date_received) === month),
+  };
 }
 
 /** Total of paid invoices in `month`, in the workspace currency (see paidInvoiceBaseForMonth). */

@@ -31,6 +31,7 @@ import {
   loadCustomExpenseCategories,
 } from "@/lib/expenseCategories";
 import { incomeSourceLabel } from "@/lib/income";
+import { monthOf } from "@/lib/monthlyTotals";
 import { incomeItems, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
@@ -111,8 +112,9 @@ export default function Financials() {
   // An invoice linked from an income entry is counted through that entry only.
   // Records in another currency without a rate are left out and listed below.
   const income = incomeItems(invoices.filter((invoice) => invoice.status === "paid"), incomeEntries);
+  // Same month rule as Targets (incomeForMonth), so both pages agree.
   income.items.forEach(({ date, base }) => {
-    const m = date && months.find((month) => month.key === String(date).slice(0, 7));
+    const m = months.find((month) => month.key === monthOf(date));
     if (m) m.income += base;
   });
   const rateNotices = [

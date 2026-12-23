@@ -10,7 +10,7 @@ import { Plus, Trophy, TrendingUp, Award, Target as TargetIcon } from "lucide-re
 import { formatCurrency } from "@/lib/format";
 import TargetDialog from "@/components/targets/TargetDialog";
 import { readTarget } from "@/lib/recordFields";
-import { paidInvoiceBaseForMonth } from "@/lib/monthlyTotals";
+import { incomeForMonth } from "@/lib/monthlyTotals";
 import { missingRateNotices } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 
@@ -44,7 +44,8 @@ export default function Targets() {
   const [targets, setTargets] = useState([]);
   const [taskCounts, setTaskCounts] = useState({});
   const [companyRev, setCompanyRev] = useState(0);
-  const [revenueMissing, setRevenueMissing] = useState([]);
+  const [revenueMissing, setRevenueMissing] = useState({ missingInvoices: [], missingIncome: [] });
+  const [revenueUnloaded, setRevenueUnloaded] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
@@ -61,22 +62,26 @@ export default function Targets() {
   const load = async () => {
     setLoading(true);
     try {
-      const [targetRes, taskAgg, invoiceRows] = await Promise.all([
+      const [targetRes, taskAgg, invoiceRows, incomeRows] = await Promise.all([
         // Read every target, then match the month on either field name (month or the older period).
         db.entities.IncentiveTarget.filter({}, { limit: 1000 }),
         db.entities.Task.aggregate({ query: { status: "done" }, groupBy: "assigned_to", count: true }).catch(() => ({ rows: [] })),
         // Invoices are admin-only; staff never need company revenue.
-        isAdmin ? db.entities.Invoice.list().catch(() => []) : Promise.resolve([]),
+        isAdmin ? db.entities.Invoice.list().catch(() => null) : Promise.resolve([]),
+        // Logged income is admin-only too.
+        isAdmin ? db.entities.Income.list("-date_received", 1000).catch(() => null) : Promise.resolve([]),
       ]);
       setTargets((targetRes.items || []).map(readTarget).filter((t) => t.month === currentMonth));
       const counts = {};
       (taskAgg.rows || []).forEach((r) => { if (r.assigned_to) counts[r.assigned_to] = r.count; });
       setTaskCounts(counts);
-      // Only invoices paid this month count toward this month's company target.
-      // In the workspace currency; invoices in another currency without a rate are left out.
-      const revenue = paidInvoiceBaseForMonth(invoiceRows, currentMonth);
+      // This month's income, counted as Financials counts it: paid invoices plus
+      // logged income, a linked invoice only once, in the workspace currency.
+      // Records in another currency without a rate are left out and named.
+      const revenue = incomeForMonth(invoiceRows || [], incomeRows || [], currentMonth);
       setCompanyRev(revenue.total);
-      setRevenueMissing(revenue.missing);
+      setRevenueMissing(revenue);
+      setRevenueUnloaded([invoiceRows === null && "invoices", incomeRows === null && "logged income"].filter(Boolean));
     } catch (e) {
       console.error(e);
     } finally {
@@ -139,10 +144,21 @@ export default function Targets() {
             </div>
           </div>
           <MissingRateNotice
-            notices={missingRateNotices(revenueMissing, { one: "paid invoice", many: "paid invoices" })}
-            action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }}
+            notices={[
+              ...missingRateNotices(revenueMissing.missingInvoices, { one: "paid invoice", many: "paid invoices" }),
+              ...missingRateNotices(revenueMissing.missingIncome, { one: "income entry", many: "income entries" }),
+            ]}
+            action={revenueMissing.missingInvoices.length
+              ? { to: "/invoices?missing_rate=1", label: "Add exchange rates" }
+              : { to: "/financials", label: "Open income entries" }}
             className="mt-3"
           />
+          {revenueUnloaded.length > 0 && (
+            <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+              {`The ${revenueUnloaded.join(" and ")} could not be loaded, so this revenue may be too low.`}{" "}
+              <button type="button" className="font-medium underline" onClick={load}>Retry</button>
+            </p>
+          )}
           {companyTarget ? (
             <>
               <div className="relative h-6 w-full rounded-full bg-muted">

@@ -95,3 +95,25 @@ describe("changing the workspace currency", () => {
     expect(recordsWithOtherBase(records, "INR")).toEqual([]);
   });
 });
+
+describe("one month's income, the same on Financials and Targets", () => {
+  it("adds paid invoices and logged income, counts a linked invoice once, and names what is left out", async () => {
+    const { incomeForMonth } = await import("./monthlyTotals");
+    const invoices = [
+      { id: "i1", status: "paid", currency: "INR", total_amount: 10000, paid_date: "2026-12-05" },
+      { id: "i2", status: "paid", currency: "AED", total_amount: 1000, base_amount: 22700, base_currency: "INR", paid_date: "2026-12-06" },
+      { id: "i3", status: "paid", currency: "AED", total_amount: 500, paid_date: "2026-12-07" }, // no rate
+      { id: "i4", status: "sent", currency: "INR", total_amount: 9999, paid_date: "2026-12-08" }, // not paid
+      { id: "i5", status: "paid", currency: "INR", total_amount: 7000, paid_date: "2026-11-30" }, // other month
+    ];
+    const income = [
+      { id: "n1", invoice_id: "i2", currency: "AED", amount: 1000, base_amount: 22500, base_currency: "INR", date_received: "2026-12-09" },
+      { id: "n2", source: "cash", amount: 3000, date_received: "2026-12-10" }, // older entry, no currency
+      { id: "n3", source: "other", currency: "AED", amount: 200, date_received: "2026-12-11" }, // no rate
+    ];
+    const result = incomeForMonth(invoices, income, "2026-12");
+    expect(result.total).toBe(10000 + 22500 + 3000);
+    expect(result.missingInvoices.map((r) => r.id)).toEqual(["i3"]);
+    expect(result.missingIncome.map((r) => r.id)).toEqual(["n3"]);
+  });
+});

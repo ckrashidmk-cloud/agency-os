@@ -48,6 +48,11 @@ export const REQUIRED_SCHEMA = {
     "table:agency_number_sequences",
     "function:next_proposal_number",
   ],
+  // Replaces next_proposal_number(). The check sees only that the function exists,
+  // not which version it is, so it cannot tell whether this one was run.
+  "20270103000000_proposal_number_padding.sql": [
+    "function:next_proposal_number",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */
