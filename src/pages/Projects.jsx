@@ -68,12 +68,13 @@ export default function Projects() {
       <PageHeader
         title="Projects"
         description="Track project budgets, timelines, and progress"
-        action={<Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> New Project</Button>}
+        // Only admins can create projects (migration 20270105000000).
+        action={isAdmin ? <Button onClick={openNew}><Plus className="mr-2 h-4 w-4" /> New Project</Button> : null}
       />
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <CustomerRequestsPanel clients={lookups.clients} onProjectCreated={load} />
+      <CustomerRequestsPanel clients={lookups.clients} onProjectCreated={load} canCreateProject={isAdmin} />
 
       {loading ? (
         <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>

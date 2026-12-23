@@ -112,7 +112,8 @@ describe("new proposal", () => {
       items: [{ description: "Calendar design", quantity: 1, rate: 10000, amount: 10000 }],
     });
     expect(await screen.findByRole("heading", { name: "PRO-2026-001" })).toBeInTheDocument();
-  });
+  // Types a whole proposal; it takes about 11s alone and can pass 15s when the full suite runs.
+  }, 30000);
 
   it("saves a draft without a number before the numbering migration is run, and says so", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "not found" } });

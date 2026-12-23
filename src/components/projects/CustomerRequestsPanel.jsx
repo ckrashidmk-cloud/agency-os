@@ -29,7 +29,8 @@ function formatCurrency(amount, currency) {
   return formatAmount(amount, currency || "INR");
 }
 
-export default function CustomerRequestsPanel({ clients = [], onProjectCreated }) {
+/** canCreateProject: only admins can create projects, so staff do not get that button. */
+export default function CustomerRequestsPanel({ clients = [], onProjectCreated, canCreateProject = true }) {
   const { toast } = useToast();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -143,7 +144,7 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated }
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {["submitted", "quote_declined"].includes(job.status) && <Button type="button" size="sm" onClick={() => openQuote(job)}>{job.status === "submitted" ? "Prepare quote" : "Revise quote"}</Button>}
-                    {job.status === "quoted" && job.quote_decision === "accepted" && !job.project_id && (
+                    {canCreateProject && job.status === "quoted" && job.quote_decision === "accepted" && !job.project_id && (
                       <Button type="button" size="sm" variant="outline" onClick={() => createProject(job)} disabled={creatingProjectId === job.id}>
                         <FilePlus2 className="mr-2 h-4 w-4" aria-hidden="true" />
                         {creatingProjectId === job.id ? "Creating..." : "Create project"}
