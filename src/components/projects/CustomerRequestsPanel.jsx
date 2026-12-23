@@ -93,6 +93,8 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated }
           client_id: job.client_id,
           status: "planning",
           budget: job.quote_amount || job.budget_amount || undefined,
+          // The project keeps the customer job's (the client's) currency.
+          currency: job.currency || clients.find((item) => item.id === job.client_id)?.currency || undefined,
           start_date: "",
           end_date: job.deadline || "",
           description: job.description || "",

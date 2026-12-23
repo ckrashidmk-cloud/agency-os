@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   settings: {},
   saveSettings: vi.fn(),
   toast: vi.fn(),
+  // Records the currency-change check reads.
+  records: { Invoice: [], Income: [], Project: [] },
 }));
 
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
@@ -17,7 +19,13 @@ vi.mock("@/lib/WorkspaceSettingsContext", async (importOriginal) => ({
     settings: mocks.settings, loading: false, error: "", saveSettings: mocks.saveSettings, reloadSettings: vi.fn(),
   }),
 }));
-vi.mock("@/lib/dataClient", () => ({ db: { entities: { Workflow: { list: async () => [] }, WorkflowStage: { list: async () => [] } } } }));
+vi.mock("@/lib/dataClient", () => ({ db: { entities: {
+  Workflow: { list: async () => [] },
+  WorkflowStage: { list: async () => [] },
+  Invoice: { list: async () => mocks.records.Invoice },
+  Income: { list: async () => mocks.records.Income },
+  Project: { list: async () => mocks.records.Project },
+} } }));
 vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: { getAdmin: async () => ({ settings: {}, providers: {} }) } }));
 vi.mock("@/lib/legacyDataMigration", () => ({ migrateLegacyBrowserRecords: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
@@ -48,6 +56,7 @@ describe("Settings > General currency", () => {
     mocks.saveSettings.mockReset();
     mocks.saveSettings.mockResolvedValue({});
     mocks.toast.mockReset();
+    mocks.records = { Invoice: [], Income: [], Project: [] };
   });
 
   it("lists each currency as symbol, code and name", async () => {
@@ -105,5 +114,37 @@ describe("Settings > General currency", () => {
     await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
     expect(mocks.saveSettings.mock.calls[0][0]).toMatchObject({ default_currency: "USD", currency_display: "symbol" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("warns that stored base amounts are not converted", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await choose(user, "Default currency", "$ USD - US Dollar");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Stored exchange rates and base amounts are not converted either.");
+  });
+
+  it("blocks the change while records store base amounts in the current currency", async () => {
+    mocks.records = {
+      Invoice: [
+        { id: "i1", invoice_number: "INV-7", currency: "AED", total_amount: 1000, exchange_rate: 22.7, base_amount: 22700, base_currency: "INR" },
+        // No rate yet, and older records with no currency: these do not block.
+        { id: "i2", invoice_number: "INV-8", currency: "AED", total_amount: 500 },
+        { id: "i3", invoice_number: "INV-1", total_amount: 900 },
+      ],
+      Income: [],
+      Project: [{ id: "p1", name: "Dubai launch", currency: "AED", budget: 5000, base_amount: 113500, base_currency: "INR" }],
+    };
+    const user = userEvent.setup();
+    renderSettings();
+    await choose(user, "Default currency", "$ USD - US Dollar");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    const message = mocks.toast.mock.calls[0][0];
+    expect(message.title).toBe("The default currency cannot change yet");
+    expect(message.description).toContain("1 invoice (INV-7), 1 project (Dubai launch)");
+    expect(message.description).not.toContain("INV-8");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
   });
 });

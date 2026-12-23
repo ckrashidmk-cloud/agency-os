@@ -30,7 +30,9 @@ import {
   formatExpenseCategory,
   loadCustomExpenseCategories,
 } from "@/lib/expenseCategories";
-import { addIncomeToMonths, incomeSourceLabel } from "@/lib/income";
+import { incomeSourceLabel } from "@/lib/income";
+import { incomeItems, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
+import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -105,21 +107,30 @@ export default function Financials() {
     });
   }
 
-  addIncomeToMonths(months, invoices.filter((invoice) => invoice.status === "paid"), incomeEntries);
+  // Income in the workspace currency: paid invoices plus logged income, by base amount.
+  // An invoice linked from an income entry is counted through that entry only.
+  // Records in another currency without a rate are left out and listed below.
+  const income = incomeItems(invoices.filter((invoice) => invoice.status === "paid"), incomeEntries);
+  income.items.forEach(({ date, base }) => {
+    const m = date && months.find((month) => month.key === String(date).slice(0, 7));
+    if (m) m.income += base;
+  });
+  const rateNotices = [
+    ...missingRateNotices(income.missingInvoices, { one: "paid invoice", many: "paid invoices" }),
+    ...missingRateNotices(income.missingIncome, { one: "income entry", many: "income entries" }),
+  ];
 
   expenses.forEach((exp) => {
     if (exp.date_incurred) {
       const key = exp.date_incurred.slice(0, 7);
       const m = months.find((m) => m.key === key);
-      if (m) m.expenses += exp.amount || 0;
+      if (m) m.expenses += sumInBase([exp], "amount").total;
     }
   });
 
   const currentMonth = months[months.length - 1];
   const monthIncome = currentMonth.income;
-  const monthExpenses = expenses
-    .filter((e) => e.date_incurred && e.date_incurred.slice(0, 7) === currentMonth.key)
-    .reduce((s, e) => s + (e.amount || 0), 0);
+  const monthExpenses = currentMonth.expenses;
   const netProfit = monthIncome - monthExpenses;
 
   // Category breakdown (all expenses)
@@ -151,13 +162,13 @@ export default function Financials() {
       await db.entities.Income.create({ ...formData, logged_by: user?.id });
     }
     await load();
-    toast({ title: editingIncome?.id ? "Income updated" : "Income logged", description: `${formatCurrency(formData.amount)} on ${formatDate(formData.date_received)}.` });
+    toast({ title: editingIncome?.id ? "Income updated" : "Income logged", description: `${formatCurrency(formData.amount, recordCurrency(formData))} on ${formatDate(formData.date_received)}.` });
   };
 
   const deleteIncome = async (entry) => {
     if (deletingIncomeId) return;
     if (!(await confirmAction({
-      title: `Delete the income entry of ${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)}?`,
+      title: `Delete the income entry of ${formatCurrency(entry.amount, recordCurrency(entry))} on ${formatDate(entry.date_received)}?`,
       description: "It is removed from Financials and the totals. This cannot be undone.",
       confirmLabel: "Delete income",
       destructive: true,
@@ -166,7 +177,7 @@ export default function Financials() {
     try {
       await db.entities.Income.delete(entry.id);
       await load();
-      toast({ title: "Income deleted", description: `${formatCurrency(entry.amount)} on ${formatDate(entry.date_received)} was removed.` });
+      toast({ title: "Income deleted", description: `${formatCurrency(entry.amount, recordCurrency(entry))} on ${formatDate(entry.date_received)} was removed.` });
     } catch (error) {
       console.error("Income delete error:", error);
       toast({ title: "Could not delete income", description: error.message || "Please try again.", variant: "destructive" });
@@ -213,6 +224,15 @@ export default function Financials() {
         <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" {...statState("expenses")} />
         <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} {...statState("invoices", "income", "expenses")} />
       </SummaryRow>
+      {!firstLoad && (
+        <MissingRateNotice
+          notices={rateNotices}
+          action={income.missingInvoices.length
+            ? { to: "/invoices?missing_rate=1", label: "Add exchange rates" }
+            : { onClick: () => document.getElementById("recent-income")?.scrollIntoView({ behavior: "smooth" }), label: "Show income entries" }}
+          className="-mt-2 mb-6"
+        />
+      )}
 
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-xl border bg-card p-5 lg:col-span-2">
@@ -260,7 +280,7 @@ export default function Financials() {
         </div>
       </div>
 
-      <h3 className="mb-4 font-heading text-sm font-semibold">Recent Income</h3>
+      <h3 id="recent-income" className="mb-4 font-heading text-sm font-semibold">Recent Income</h3>
       {firstLoad ? (
         <ListSkeleton rows={3} label="Loading income" className="mb-6" />
       ) : !has("income") ? (
@@ -287,7 +307,10 @@ export default function Financials() {
                     <td className="px-4 py-3 text-muted-foreground">{formatDate(entry.date_received)}</td>
                     <td className="px-4 py-3 font-medium">{incomeSourceLabel(entry.source)}{linkedInvoice && <span className="block text-xs font-normal text-muted-foreground">{linkedInvoice.invoice_number || "Linked invoice"}</span>}</td>
                     <td className="px-4 py-3 text-muted-foreground">{entry.client_id ? clientName(entry.client_id) : "—"}</td>
-                    <td className="px-4 py-3 font-semibold">{formatCurrency(entry.amount)}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      {formatCurrency(entry.amount, recordCurrency(entry))}
+                      {income.missingIncome.includes(entry) && <span className="block text-xs font-normal text-amber-700 dark:text-amber-400">No exchange rate</span>}
+                    </td>
                     <td className="max-w-xs truncate px-4 py-3 text-muted-foreground" title={entry.note || ""}>{entry.note || "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{lookups.userMap[entry.logged_by]?.full_name || lookups.userMap[entry.logged_by]?.email || "—"}</td>
                     {isAdmin && (

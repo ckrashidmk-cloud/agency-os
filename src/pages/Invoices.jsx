@@ -1,5 +1,6 @@
 import { db } from "@/lib/dataClient";
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 
 import { useLookups } from "@/hooks/useLookups";
@@ -10,8 +11,11 @@ import InvoiceDialog from "@/components/invoices/InvoiceDialog";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee } from "lucide-react";
-import { jsPDF } from "jspdf";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { buildInvoicePdf } from "@/lib/invoicePdf";
+import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
+import MissingRateNotice from "@/components/MissingRateNotice";
+import { useToast } from "@/components/ui/use-toast";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
@@ -29,6 +33,15 @@ export default function Invoices() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [paying, setPaying] = useState(null);
+  const { toast } = useToast();
+  // ?missing_rate=1 (from the totals notices) lists only invoices left out of totals.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const missingOnly = searchParams.get("missing_rate") === "1";
+  const showMissingOnly = (on) => setSearchParams((params) => {
+    const next = new URLSearchParams(params);
+    if (on) next.set("missing_rate", "1"); else next.delete("missing_rate");
+    return next;
+  }, { replace: true });
 
   const load = async () => {
     setLoading(true);
@@ -110,6 +123,12 @@ export default function Invoices() {
   };
 
   const markPaid = async (inv) => {
+    // A paid invoice in another currency needs its rate, so totals can count it.
+    if (isForeignCurrency(inv) && baseAmountOf(inv, "total_amount") == null) {
+      toast({ title: "Add an exchange rate first", description: `${inv.invoice_number} is in ${recordCurrency(inv)}. Add its rate, then mark it paid.` });
+      openEdit({ ...inv, status: "paid" });
+      return;
+    }
     try {
       await db.entities.Invoice.update(inv.id, {
         status: "paid",
@@ -121,41 +140,19 @@ export default function Invoices() {
 
   const exportPDF = (inv) => {
     const client = clientMap[inv.client_id];
-    const doc = new jsPDF();
-    let y = 20;
-    doc.setFontSize(20); doc.text("INVOICE", 20, y);
-    doc.setFontSize(10);
-    doc.text(inv.invoice_number, 20, (y += 8));
-    doc.text(`Status: ${(inv.status || "").toUpperCase()}`, 20, (y += 6));
-    doc.text(`Due: ${formatDate(inv.due_date)}`, 20, (y += 6));
-    y += 6;
-    doc.setFontSize(12); doc.text("Bill To:", 20, (y += 4));
-    doc.setFontSize(10);
-    doc.text(client?.company_name || "No client selected", 20, (y += 6));
-    if (client?.contact_person) doc.text(client.contact_person, 20, (y += 5));
-    if (client?.email) doc.text(client.email, 20, (y += 5));
-    y += 6;
-    doc.setFontSize(11);
-    doc.text("Description", 20, y); doc.text("Qty", 130, y); doc.text("Rate", 150, y); doc.text("Amount", 175, y);
-    y += 4;
-    doc.setLineWidth(0.5); doc.line(20, y, 190, y); y += 6;
-    doc.setFontSize(10);
-    (inv.items || []).forEach((it) => {
-      doc.text(String(it.description || "").slice(0, 50), 20, y);
-      doc.text(String(it.quantity ?? ""), 130, y);
-      doc.text(formatCurrency(it.rate), 150, y);
-      doc.text(formatCurrency(it.amount), 175, y);
-      y += 6;
-    });
-    y += 4;
-    doc.setLineWidth(0.5); doc.line(140, y, 190, y); y += 6;
-    doc.setFontSize(13); doc.text(`Total: ${formatCurrency(inv.total_amount)}`, 150, y);
+    const doc = buildInvoicePdf(inv, client);
     doc.save(`${inv.invoice_number}.pdf`);
   };
 
-  const totalPaid = invoices.filter((i) => i.status === "paid").reduce((s, i) => s + (i.total_amount || 0), 0);
-  const totalPending = invoices.filter((i) => i.status === "sent" || i.status === "overdue").reduce((s, i) => s + (i.total_amount || 0), 0);
-  const totalDraft = invoices.filter((i) => i.status === "draft").reduce((s, i) => s + (i.total_amount || 0), 0);
+  // Totals are in the workspace currency, from each invoice's base amount.
+  // Invoices in another currency without a rate are left out, and said so.
+  const paid = sumInBase(invoices.filter((i) => i.status === "paid"), "total_amount");
+  const pending = sumInBase(invoices.filter((i) => i.status === "sent" || i.status === "overdue"), "total_amount");
+  const draft = sumInBase(invoices.filter((i) => i.status === "draft"), "total_amount");
+  const leftOut = [...paid.missing, ...pending.missing, ...draft.missing];
+  const leftOutIds = new Set(leftOut.map((inv) => inv.id));
+  const notices = missingRateNotices(leftOut, { one: "invoice", many: "invoices" });
+  const shownInvoices = missingOnly ? invoices.filter((inv) => leftOutIds.has(inv.id)) : invoices;
 
   return (
     <div>
@@ -171,10 +168,21 @@ export default function Invoices() {
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
       <SummaryRow label="Invoice summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Invoices" value={invoices.length} icon={Receipt} loading={!invoicesLoaded} />
-        <StatCard label="Collected" value={formatCurrency(totalPaid)} icon={IndianRupee} tone="success" loading={!invoicesLoaded} />
-        <StatCard label="Outstanding" value={formatCurrency(totalPending)} icon={Clock} tone="warning" loading={!invoicesLoaded} />
-        <StatCard label="Draft" value={formatCurrency(totalDraft)} icon={Receipt} loading={!invoicesLoaded} />
+        <StatCard label="Collected" value={formatCurrency(paid.total)} icon={IndianRupee} tone="success" loading={!invoicesLoaded} />
+        <StatCard label="Outstanding" value={formatCurrency(pending.total)} icon={Clock} tone="warning" loading={!invoicesLoaded} />
+        <StatCard label="Draft" value={formatCurrency(draft.total)} icon={Receipt} loading={!invoicesLoaded} />
       </SummaryRow>
+      {invoicesLoaded && (
+        <MissingRateNotice
+          notices={notices}
+          action={missingOnly
+            ? { label: "Show all invoices", onClick: () => showMissingOnly(false) }
+            : { label: "Show them", onClick: () => showMissingOnly(true) }}
+        />
+      )}
+      {invoicesLoaded && missingOnly && !notices.length && (
+        <p className="mb-4 text-sm text-muted-foreground">Every invoice has the rate it needs. <button type="button" className="underline" onClick={() => showMissingOnly(false)}>Show all invoices</button></p>
+      )}
 
       {!invoicesLoaded ? (
         <ListSkeleton rows={5} label="Loading invoices" />
@@ -192,11 +200,14 @@ export default function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {invoices.map((inv) => (
+              {shownInvoices.map((inv) => (
                 <tr key={inv.id} className="border-t">
                   <td className="cursor-pointer px-4 py-3 font-medium hover:text-primary" onClick={() => openEdit(inv)}>{inv.invoice_number}</td>
                   <td className="px-4 py-3 text-muted-foreground">{clientMap[inv.client_id]?.company_name || "No client"}</td>
-                  <td className="px-4 py-3 font-semibold">{formatCurrency(inv.total_amount)}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatCurrency(inv.total_amount, recordCurrency(inv))}
+                    {leftOutIds.has(inv.id) && <span className="block text-xs font-normal text-amber-700 dark:text-amber-400">No exchange rate</span>}
+                  </td>
                   <td className="px-4 py-3"><StatusBadge status={inv.status} /></td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(inv.due_date)}</td>
                   <td className="px-4 py-3">

@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { db } from "@/lib/dataClient";
 import { currencyLabel } from "@/lib/format";
+import { currencyForClient, recordCurrency } from "@/lib/money";
 import { readProposal } from "@/lib/recordFields";
 
 const STATUSES = ["draft", "sent", "approved", "rejected"];
@@ -41,6 +42,9 @@ export default function ProposalDialog({ open, onOpenChange, proposal, lookups, 
   // Keep a saved status (e.g. "converted") selectable even though it is not offered for new proposals.
   const statuses = form.status && !STATUSES.includes(form.status) ? [...STATUSES, form.status] : STATUSES;
   const canSave = form.title.trim() && form.client_id && !saving;
+  // A saved proposal keeps its currency (older ones without one use the workspace's);
+  // a new one takes the chosen client's.
+  const currency = proposal?.id ? recordCurrency(proposal) : currencyForClient(clientList.find((c) => c.id === form.client_id));
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -56,6 +60,7 @@ export default function ProposalDialog({ open, onOpenChange, proposal, lookups, 
       value,
       valid_until: form.valid_until || null,
       scope: form.scope,
+      ...(proposal?.id ? {} : { currency }),
     };
     setSaving(true);
     setError("");
@@ -102,7 +107,7 @@ export default function ProposalDialog({ open, onOpenChange, proposal, lookups, 
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="proposal-value">Value ({currencyLabel()})</Label>
+              <Label htmlFor="proposal-value">Value ({currencyLabel(currency)})</Label>
               <Input id="proposal-value" type="number" min="0" step="any" value={form.value} onChange={(e) => set("value", e.target.value)} placeholder="5000" />
             </div>
             <div className="grid gap-1.5">

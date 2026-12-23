@@ -21,6 +21,31 @@ import EmailSettingsPanel from "@/components/settings/EmailSettingsPanel";
 import { withTimeout } from "@/lib/withTimeout";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { currencyOptionLabel, currencySymbol, formatCurrency } from "@/lib/format";
+import { recordsWithOtherBase } from "@/lib/money";
+
+// Records that can store a base amount in the workspace currency.
+const BASE_AMOUNT_ENTITIES = [
+  { entity: "Invoice", one: "invoice", many: "invoices", name: (r) => r.invoice_number },
+  { entity: "Income", one: "income entry", many: "income entries", name: (r) => r.date_received },
+  { entity: "Project", one: "project", many: "projects", name: (r) => r.name },
+];
+
+/**
+ * Why the default currency cannot change to `next`, or "" when it can. Stored base
+ * amounts are not converted, so a change is blocked while any is in another currency.
+ */
+export async function currencyChangeBlocker(next, client = db) {
+  const lists = await Promise.all(BASE_AMOUNT_ENTITIES.map(({ entity }) => client.entities[entity].list("-created_date", 5000)));
+  const parts = [];
+  BASE_AMOUNT_ENTITIES.forEach((kind, index) => {
+    const blocking = recordsWithOtherBase(lists[index], next);
+    if (!blocking.length) return;
+    const names = blocking.slice(0, 3).map(kind.name).filter(Boolean).join(", ");
+    parts.push(`${blocking.length} ${blocking.length === 1 ? kind.one : kind.many}${names ? ` (${names}${blocking.length > 3 ? ", …" : ""})` : ""}`);
+  });
+  if (!parts.length) return "";
+  return `${parts.join(", ")} store amounts converted to the current currency. Those amounts are not converted, so the currency cannot change while they exist.`;
+}
 
 
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "CAD", "AUD", "AED", "SGD"];
@@ -212,8 +237,23 @@ export default function Settings() {
       toast({ title: "Check the timezone", description: "Enter a valid IANA timezone, such as Asia/Kolkata.", variant: "destructive" });
       return;
     }
-    // Changing the currency only relabels amounts, so ask first.
+    // Changing the currency only relabels amounts, so ask first; and stored base
+    // amounts are not converted, so refuse while any exist in the current currency.
     if (!currencyConfirmed && form.default_currency !== (settings.default_currency || "INR")) {
+      setSaving(true);
+      let blocker = "";
+      try {
+        blocker = await withTimeout(currencyChangeBlocker(form.default_currency), "The check took too long.", 15000);
+      } catch (error) {
+        console.error("Currency change check failed:", error);
+        blocker = "The invoices, income and projects could not be checked, so the currency was not changed. Please try again.";
+      } finally {
+        setSaving(false);
+      }
+      if (blocker) {
+        toast({ title: "The default currency cannot change yet", description: blocker, variant: "destructive" });
+        return;
+      }
       setConfirmCurrencyOpen(true);
       return;
     }
@@ -505,6 +545,7 @@ export default function Settings() {
           <DialogHeader>
             <DialogTitle>Change the default currency to {form.default_currency}?</DialogTitle>
             <DialogDescription>This changes the symbol only. Existing amounts are not converted.</DialogDescription>
+            <p className="text-sm text-muted-foreground">Stored exchange rates and base amounts are not converted either. Records in other currencies will need new rates before they count in totals.</p>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             {formatCurrency(PREVIEW_AMOUNT, settings.default_currency || "INR", { display: form.currency_display, locale: form.default_language })}

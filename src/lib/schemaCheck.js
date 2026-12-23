@@ -41,6 +41,9 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_enforce_client_approved_media",
     "trigger:agency_records_reset_client_decision_on_resubmit",
   ],
+  "20270101000000_project_currency.sql": [
+    "function:default_currency_for_client",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

@@ -1,0 +1,148 @@
+// Per-record currency on the money pages: each record shows in its own currency,
+// totals use base amounts in the workspace currency, and records without a rate
+// are left out with a notice.
+import React from "react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+const mocks = vi.hoisted(() => ({ lists: {}, user: { id: "admin-1", role: "admin" }, loaded: [] }));
+
+vi.mock("@/lib/dataClient", () => {
+  const entity = (name) => ({
+    list: async () => { mocks.loaded.push(name); return mocks.lists[name] || []; },
+    filter: async () => ({ items: [] }),
+    update: async (id, patch) => ({ id, ...patch }),
+    create: async (data) => ({ id: "new", ...data }),
+  });
+  return { db: { entities: new Proxy({}, { get: (_t, name) => entity(String(name)) }) } };
+});
+vi.mock("@/lib/staffInvitationService", () => ({ staffInvitationService: { list: async () => [], listMembers: async () => [] } }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock("@/hooks/useLookups", () => ({
+  useLookups: () => ({ users: [], clients: [], projects: [], userMap: {}, clientMap: {}, projectMap: {}, loaded: true }),
+}));
+vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: {}, isModuleEnabled: () => true }) }));
+vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/components/invoices/InvoiceDialog", () => ({ default: () => null }));
+vi.mock("@/components/income/IncomeDialog", () => ({ default: () => null }));
+vi.mock("@/components/expenses/ExpenseDialog", () => ({ default: () => null }));
+vi.mock("@/components/projects/ProjectDialog", () => ({ default: () => null }));
+vi.mock("@/components/projects/CustomerRequestsPanel", () => ({ default: () => null }));
+vi.mock("recharts", () => {
+  const Pass = ({ children }) => <div>{children}</div>;
+  return { ResponsiveContainer: Pass, BarChart: Pass, CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null, Legend: () => null, Bar: () => null };
+});
+
+import Invoices from "./Invoices";
+import Financials from "./Financials";
+import Dashboard from "./Dashboard";
+import Projects from "./Projects";
+
+const thisMonth = new Date().toISOString().slice(0, 7);
+const day = `${thisMonth}-01`;
+const renderPage = (Page, path = "/") => render(<MemoryRouter initialEntries={[path]}><Page /></MemoryRouter>);
+const stat = async (label) => (await screen.findAllByText(label))[0].closest("div.rounded-xl");
+
+const INR_PAID = { id: "i-inr", invoice_number: "INV-1", status: "paid", currency: "INR", total_amount: 10000, paid_date: day };
+const OLD_PAID = { id: "i-old", invoice_number: "INV-0", status: "paid", total_amount: 5000, paid_date: day }; // no currency
+const AED_RATED = { id: "i-aed", invoice_number: "INV-2", status: "paid", currency: "AED", total_amount: 1000, exchange_rate: 22.7, base_amount: 22700, base_currency: "INR", paid_date: day };
+const AED_NO_RATE = { id: "i-aed-x", invoice_number: "INV-3", status: "sent", currency: "AED", total_amount: 2000 };
+const AED_NO_RATE_2 = { ...AED_NO_RATE, id: "i-aed-y", invoice_number: "INV-4" };
+
+beforeEach(() => {
+  window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR" };
+  mocks.user = { id: "admin-1", role: "admin" };
+  mocks.lists = {};
+  mocks.loaded = [];
+});
+
+describe("Invoices", () => {
+  it("INR only and older records: totals as before, no notice", async () => {
+    mocks.lists = { Invoice: [INR_PAID, OLD_PAID] };
+    renderPage(Invoices);
+    expect(await within(await stat("Collected")).findByText("₹15,000.00")).toBeInTheDocument();
+    expect(screen.queryByText(/not included/)).not.toBeInTheDocument();
+  });
+
+  it("shows each invoice in its own currency, adds rated ones by base, leaves out unrated ones", async () => {
+    mocks.lists = { Invoice: [INR_PAID, AED_RATED, AED_NO_RATE, AED_NO_RATE_2] };
+    renderPage(Invoices);
+    expect(await within(await stat("Collected")).findByText("₹32,700.00")).toBeInTheDocument();
+    expect(await within(await stat("Outstanding")).findByText("₹0.00")).toBeInTheDocument();
+    expect(screen.getByText("2 invoices in AED are not included: add an exchange rate.")).toBeInTheDocument();
+    expect(screen.getAllByText(/AED\s?2,000\.00/)).toHaveLength(2);
+    expect(screen.getAllByText("No exchange rate")).toHaveLength(2);
+  });
+
+  it("the notice's link lists only the invoices left out", async () => {
+    mocks.lists = { Invoice: [INR_PAID, AED_NO_RATE] };
+    renderPage(Invoices, "/invoices?missing_rate=1");
+    expect(await screen.findByText("INV-3")).toBeInTheDocument();
+    expect(screen.queryByText("INV-1")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show all invoices" })).toBeInTheDocument();
+  });
+});
+
+describe("Financials", () => {
+  it("linked income replaces its invoice, by the amount received", async () => {
+    mocks.lists = {
+      Invoice: [AED_RATED, INR_PAID],
+      Income: [{ id: "in1", invoice_id: "i-aed", source: "invoice_payment", currency: "AED", amount: 1000, base_amount: 22500, exchange_rate: 22.5, base_currency: "INR", date_received: day }],
+    };
+    renderPage(Financials);
+    // 10,000 (INR invoice) + 22,500 (received for the AED invoice), not + 22,700 as well.
+    expect(await within(await stat(/^Income ·/)).findByText("₹32,500.00")).toBeInTheDocument();
+  });
+
+  it("leaves out income without a rate and says so, with a link", async () => {
+    mocks.lists = {
+      Invoice: [{ ...AED_NO_RATE, status: "paid", paid_date: day }],
+      Income: [{ id: "in2", source: "other", currency: "AED", amount: 300, date_received: day }],
+    };
+    renderPage(Financials);
+    expect(await within(await stat(/^Income ·/)).findByText("₹0.00")).toBeInTheDocument();
+    expect(screen.getByText("1 paid invoice in AED is not included: add an exchange rate.")).toBeInTheDocument();
+    expect(screen.getByText("1 income entry in AED is not included: add an exchange rate.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add exchange rates" })).toHaveAttribute("href", "/invoices?missing_rate=1");
+  });
+});
+
+describe("Dashboard", () => {
+  it("pending invoices use base amounts and name the ones left out", async () => {
+    mocks.lists = { Invoice: [{ ...AED_RATED, status: "sent" }, AED_NO_RATE] };
+    renderPage(Dashboard);
+    expect(await within(await stat("Pending Invoices")).findByText("₹22,700.00")).toBeInTheDocument();
+    expect(screen.getByText("1 invoice in AED is not included: add an exchange rate.")).toBeInTheDocument();
+  });
+
+  it("staff never load invoices or see financial totals", async () => {
+    mocks.user = { id: "staff-1", role: "staff" };
+    mocks.lists = { Invoice: [AED_NO_RATE] };
+    renderPage(Dashboard);
+    await screen.findAllByText(/My/);
+    expect(mocks.loaded).not.toContain("Invoice");
+    expect(screen.queryByText("Pending Invoices")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not included/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Projects", () => {
+  it("profit uses the budget's base amount, and asks for a rate when there is none", async () => {
+    mocks.lists = {
+      Project: [
+        { id: "p1", name: "Dubai launch", status: "active", currency: "AED", budget: 1000, exchange_rate: 22.7, base_amount: 22700, base_currency: "INR" },
+        { id: "p2", name: "Abu Dhabi", status: "active", currency: "AED", budget: 500 },
+        { id: "p3", name: "Old site", status: "active", budget: 8000 },
+      ],
+    };
+    renderPage(Projects);
+    const rated = (await screen.findByText("Dubai launch")).closest("div.rounded-xl");
+    expect(within(rated).getByText(/AED\s?1,000\.00/)).toBeInTheDocument();
+    expect(within(rated).getByText("₹22,700.00")).toBeInTheDocument();
+    const unrated = screen.getByText("Abu Dhabi").closest("div.rounded-xl");
+    expect(within(unrated).getByRole("button", { name: "Add an exchange rate" })).toBeInTheDocument();
+    const old = screen.getByText("Old site").closest("div.rounded-xl");
+    expect(within(old).getAllByText("₹8,000.00").length).toBeGreaterThan(0);
+  });
+});

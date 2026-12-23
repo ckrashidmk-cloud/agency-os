@@ -38,6 +38,8 @@ describe("ProposalDialog", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(Proposal.create).toHaveBeenCalledWith({
       title: "Q4 Retainer", client_id: "c1", status: "draft", value: 5000, valid_until: null, scope: "Social media for Q4",
+      // The client has no currency of its own, so the workspace currency is stored.
+      currency: "AED",
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

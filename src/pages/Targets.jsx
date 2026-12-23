@@ -10,7 +10,9 @@ import { Plus, Trophy, TrendingUp, Award, Target as TargetIcon } from "lucide-re
 import { formatCurrency } from "@/lib/format";
 import TargetDialog from "@/components/targets/TargetDialog";
 import { readTarget } from "@/lib/recordFields";
-import { paidInvoiceTotalForMonth } from "@/lib/monthlyTotals";
+import { paidInvoiceBaseForMonth } from "@/lib/monthlyTotals";
+import { missingRateNotices } from "@/lib/money";
+import MissingRateNotice from "@/components/MissingRateNotice";
 
 
 
@@ -42,6 +44,7 @@ export default function Targets() {
   const [targets, setTargets] = useState([]);
   const [taskCounts, setTaskCounts] = useState({});
   const [companyRev, setCompanyRev] = useState(0);
+  const [revenueMissing, setRevenueMissing] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
@@ -70,7 +73,10 @@ export default function Targets() {
       (taskAgg.rows || []).forEach((r) => { if (r.assigned_to) counts[r.assigned_to] = r.count; });
       setTaskCounts(counts);
       // Only invoices paid this month count toward this month's company target.
-      setCompanyRev(paidInvoiceTotalForMonth(invoiceRows, currentMonth));
+      // In the workspace currency; invoices in another currency without a rate are left out.
+      const revenue = paidInvoiceBaseForMonth(invoiceRows, currentMonth);
+      setCompanyRev(revenue.total);
+      setRevenueMissing(revenue.missing);
     } catch (e) {
       console.error(e);
     } finally {
@@ -132,6 +138,11 @@ export default function Targets() {
               <p className="text-sm text-muted-foreground">of {formatCurrency(companyTarget?.target_revenue || 0)}</p>
             </div>
           </div>
+          <MissingRateNotice
+            notices={missingRateNotices(revenueMissing, { one: "paid invoice", many: "paid invoices" })}
+            action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }}
+            className="mt-3"
+          />
           {companyTarget ? (
             <>
               <div className="relative h-6 w-full rounded-full bg-muted">

@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, FolderKanban } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { baseAmountOf, isForeignCurrency, recordCurrency } from "@/lib/money";
 import { calculateHourlyRate } from "@/lib/staffRates";
 
 
@@ -90,7 +91,10 @@ export default function Projects() {
               .filter((e) => e.project_id === p.id)
               .reduce((sum, e) => sum + (e.amount || 0), 0);
             const totalCost = laborCost + expenseCost;
-            const profit = (p.budget || 0) - totalCost;
+            // Costs are in the workspace currency, so profit uses the budget's base amount.
+            // A budget in another currency without a rate has no profit yet.
+            const baseBudget = baseAmountOf(p, "budget");
+            const profit = baseBudget == null ? null : baseBudget - totalCost;
             const isProfit = profit >= 0;
             return (
               <div key={p.id} className="cursor-pointer rounded-xl border p-5 hover:shadow-md" onClick={() => openEdit(p)}>
@@ -113,7 +117,7 @@ export default function Projects() {
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Budget: <span className="font-medium text-foreground">{formatCurrency(p.budget)}</span></span>
+                  <span>Budget: <span className="font-medium text-foreground">{formatCurrency(p.budget, recordCurrency(p))}</span>{isAdmin && isForeignCurrency(p) && baseBudget != null && <span className="block">≈ {formatCurrency(baseBudget)}</span>}</span>
                   <span>Due {formatDate(p.end_date)}</span>
                 </div>
                 {isAdmin && <div className="mt-2 space-y-1 border-t pt-2">
@@ -125,10 +129,17 @@ export default function Projects() {
                     <span className="text-muted-foreground">Expenses</span>
                     <span className="font-medium">{formatCurrency(expenseCost)}</span>
                   </div>
-                  <div className={`flex items-center justify-between rounded-md px-2 py-1 text-xs font-semibold ${isProfit ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-600 dark:text-rose-400"}`}>
+                  {profit == null ? (
+                    <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">
+                      Budget in {recordCurrency(p)}: profit is not shown.{" "}
+                      <button type="button" className="font-medium underline" onClick={(event) => { event.stopPropagation(); openEdit(p); }}>Add an exchange rate</button>
+                    </p>
+                  ) : (
+                  <div className={`flex items-center justify-between rounded-md px-2 py-1 text-xs font-semibold ${isProfit ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-rose-500/10 text-rose-700 dark:text-rose-400"}`}>
                     <span>{isProfit ? "Net Profit" : "Loss"}</span>
                     <span>{formatCurrency(Math.abs(profit))}</span>
                   </div>
+                  )}
                 </div>}
               </div>
             );

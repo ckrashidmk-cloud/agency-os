@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { recordCurrency } from "@/lib/money";
 import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useEffect, useState } from "react";
 
@@ -47,6 +48,8 @@ export default function Proposals() {
         client_id: p.client_id,
         description: p.scope || "",
         budget: p.value || 0,
+        // The project keeps the proposal's currency (older proposals: the workspace currency).
+        currency: recordCurrency(p),
         status: "active",
         start_date: new Date().toISOString().slice(0, 10),
       });

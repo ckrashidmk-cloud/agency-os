@@ -12,6 +12,8 @@ import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
+import { missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
+import MissingRateNotice from "@/components/MissingRateNotice";
 import {
   FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
   UserRoundX, Timer, MailWarning, ChevronRight,
@@ -168,7 +170,10 @@ export default function Dashboard() {
   const unbilled = data.timeLogs
     .filter((l) => l.is_billable)
     .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
-  const pendingAmount = pendingInvoices.reduce((s, i) => s + (i.total_amount || 0), 0);
+  // In the workspace currency; invoices in another currency without a rate are left out.
+  const pending = sumInBase(pendingInvoices, "total_amount");
+  const pendingAmount = pending.total;
+  const pendingNotices = missingRateNotices(pending.missing, { one: "invoice", many: "invoices" });
   const overdueTasks = data.tasks.filter((t) => isOverdueTask(t));
 
   // Staff currently working = time logs with start but no end today
@@ -232,6 +237,7 @@ export default function Dashboard() {
         <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" {...statState("timeLogs")} />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </SummaryRow>
+      <MissingRateNotice notices={pendingNotices} action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }} className="mt-3" />
 
       <section className="mt-6 rounded-xl border p-5" aria-labelledby="content-health-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -290,7 +296,7 @@ export default function Dashboard() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-sm font-semibold">{formatCurrency(inv.total_amount)}</span>
+                  <span className="text-sm font-semibold">{formatCurrency(inv.total_amount, recordCurrency(inv))}</span>
                   <StatusBadge status={inv.status} />
                 </div>
               </div>

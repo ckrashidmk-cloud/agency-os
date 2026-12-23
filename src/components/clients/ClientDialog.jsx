@@ -489,14 +489,15 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
             )}
           </div>
           <div className="grid gap-1.5">
-            <Label>Customer portal currency</Label>
+            <Label>Client currency</Label>
             <Select value={form.currency || "__default__"} onValueChange={(value) => set("currency", value)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__default__">Use workspace default</SelectItem>
+                <SelectItem value="__default__">Use workspace currency</SelectItem>
                 {CURRENCIES.map((currency) => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">New invoices, proposals, projects and income for this client use it. Existing records keep their own currency.</p>
           </div>
           </>)}
 

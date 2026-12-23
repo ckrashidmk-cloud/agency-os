@@ -112,7 +112,7 @@ describe("a failed load shows an error with Retry, not 0", () => {
     mocks.lists = { Project: ok([{ id: "p1", name: "Site", status: "active" }]), Invoice: fail };
     renderPage(Dashboard);
     const pending = (await screen.findAllByText("Pending Invoices"))[0].closest("div.rounded-xl");
-    expect(within(pending).getByText("Couldn’t load")).toBeInTheDocument();
+    expect(await within(pending).findByText("Couldn’t load")).toBeInTheDocument();
     expect(within(pending).queryByText(/0/)).not.toBeInTheDocument();
     expect(screen.getByText(/Pending Invoices couldn’t be loaded/)).toBeInTheDocument();
     expect(screen.queryByText("No pending invoices")).not.toBeInTheDocument();

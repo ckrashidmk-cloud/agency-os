@@ -8,7 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import ClientDialog from "@/components/clients/ClientDialog";
 import { Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
-import { formatCurrency } from "@/lib/format";
+import { currencyCode, currencyLabel, formatCurrency } from "@/lib/format";
+import { currencyForClient, exchangeFields } from "@/lib/money";
+import ExchangeRateFields from "@/components/ExchangeRateFields";
 
 const STATUSES = ["draft", "sent", "viewed", "paid", "overdue", "cancelled"];
 const BILLING_BASES = [
@@ -19,6 +21,8 @@ const BILLING_BASES = [
   { value: "other", label: "Other" },
 ];
 const NO_SELECTION = "__none__";
+// An invoice in another currency needs an exchange rate once it leaves draft.
+const NEEDS_RATE = ["sent", "viewed", "paid", "overdue"];
 const ADD_CLIENT = "__add_client__";
 
 const makeItem = (item = {}) => ({
@@ -55,6 +59,9 @@ export default function InvoiceDialog({
     due_date: "",
     items: [makeItem()],
     notes: "",
+    currency: "",
+    rate: "",
+    base: "",
   });
 
   useEffect(() => {
@@ -74,6 +81,10 @@ export default function InvoiceDialog({
       due_date: invoice.due_date || "",
       items: invoice.items?.length ? invoice.items.map(makeItem) : [makeItem({ description: invoice.notes, rate: invoice.total_amount })],
       notes: invoice.notes || "",
+      // Older invoices have no currency: they stay in the workspace currency and are not rewritten.
+      currency: invoice.currency || "",
+      rate: invoice.exchange_rate ? String(invoice.exchange_rate) : "",
+      base: invoice.base_amount ? String(invoice.base_amount) : "",
     } : {
       invoice_number: makeInvoiceNumber(),
       client_id: "",
@@ -85,6 +96,9 @@ export default function InvoiceDialog({
       due_date: "",
       items: [makeItem()],
       notes: "",
+      currency: currencyCode(),
+      rate: "",
+      base: "",
     });
   }, [invoice, open]);
 
@@ -98,6 +112,12 @@ export default function InvoiceDialog({
   const totalAmount = form.items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0);
 
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  // A saved invoice keeps its currency even if the client's changes later.
+  const isSaved = Boolean(invoice?.id);
+  const currency = form.currency || currencyCode();
+  const isForeign = currency !== currencyCode();
+  const rateMissing = isForeign && NEEDS_RATE.includes(form.status) && !(Number(form.rate) > 0);
+  const followClient = (clientId, current) => (isSaved ? current.currency : currencyForClient(localClients.find((client) => client.id === clientId)));
   const updateItem = (index, key, value) => {
     setForm((current) => ({
       ...current,
@@ -124,6 +144,7 @@ export default function InvoiceDialog({
       project_id: projectId,
       task_id: "",
       client_id: project?.client_id || current.client_id,
+      currency: followClient(project?.client_id || current.client_id, current),
       items: current.items.map((item, index) => index === 0 && !item.description && project
         ? { ...item, description: project.name }
         : item),
@@ -138,6 +159,7 @@ export default function InvoiceDialog({
       task_id: taskId,
       project_id: task?.project_id || "",
       client_id: project?.client_id || current.client_id,
+      currency: followClient(project?.client_id || current.client_id, current),
       items: current.items.map((item, index) => index === 0 && task
         ? { ...item, description: item.description || task.title }
         : item),
@@ -153,6 +175,7 @@ export default function InvoiceDialog({
     setForm((current) => ({
       ...current,
       client_id: clientId === NO_SELECTION ? "" : clientId,
+      currency: followClient(clientId === NO_SELECTION ? "" : clientId, current),
       project_id: current.project_id && projects.some((project) => project.id === current.project_id && project.client_id === selectedClient?.id)
         ? current.project_id
         : "",
@@ -164,7 +187,7 @@ export default function InvoiceDialog({
     if (!onCreateClient) throw new Error("Client creation is not available.");
     const client = await onCreateClient(clientData);
     setLocalClients((current) => [...current.filter((item) => item.id !== client.id), client]);
-    set("client_id", client.id);
+    setForm((current) => ({ ...current, client_id: client.id, currency: isSaved ? current.currency : currencyForClient(client) }));
   };
 
   const handleSave = async () => {
@@ -175,6 +198,11 @@ export default function InvoiceDialog({
       amount: Number(item.quantity || 0) * Number(item.rate || 0),
     }));
     if (!form.invoice_number.trim() || !items.length || items.some((item) => !item.description) || totalAmount <= 0 || saving) return;
+    if (rateMissing) {
+      toast({ title: "Add an exchange rate", description: `A ${form.status} invoice in ${currency} needs a rate to ${currencyCode()}. Save it as a draft to add the rate later.`, variant: "destructive" });
+      return;
+    }
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
 
     setSaving(true);
     try {
@@ -188,8 +216,13 @@ export default function InvoiceDialog({
         issue_date: form.issue_date || undefined,
         due_date: form.due_date || undefined,
         items,
-        total_amount: items.reduce((sum, item) => sum + item.amount, 0),
+        total_amount: total,
         notes: form.notes,
+        // New invoices store their currency; older ones without one are left as they are.
+        ...(form.currency ? { currency: form.currency } : {}),
+        ...(isForeign || invoice?.exchange_rate || invoice?.base_amount
+          ? exchangeFields({ currency, amount: total, rate: form.rate })
+          : {}),
       });
       onOpenChange(false);
     } catch (error) {
@@ -210,14 +243,14 @@ export default function InvoiceDialog({
               <div className="grid gap-1.5"><Label>Invoice # *</Label><Input value={form.invoice_number} onChange={(event) => set("invoice_number", event.target.value)} /></div>
               <div className="grid gap-1.5"><Label>Status</Label>
                 <Select value={form.status} onValueChange={(value) => set("status", value)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
                   <SelectContent>{STATUSES.map((status) => <SelectItem key={status} value={status}>{status.charAt(0).toUpperCase() + status.slice(1)}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
             <div className="grid gap-1.5"><Label>Client <span className="font-normal text-muted-foreground">(optional)</span></Label>
               <Select value={form.client_id || NO_SELECTION} onValueChange={handleClientChange}>
-                <SelectTrigger><SelectValue placeholder="No client selected" /></SelectTrigger>
+                <SelectTrigger aria-label="Client"><SelectValue placeholder="No client selected" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_SELECTION}>Create without a client</SelectItem>
                   {localClients.map((client) => (
@@ -278,15 +311,26 @@ export default function InvoiceDialog({
               </div>
               {form.items.map((item, index) => (
                 <div key={index} className="grid grid-cols-[minmax(0,1fr)_5rem_7rem_auto] items-end gap-2">
-                  <div className="grid gap-1"><Label className="text-xs">Description</Label><Input value={item.description} onChange={(event) => updateItem(index, "description", event.target.value)} placeholder={form.billing_basis === "hourly" ? "Work performed" : "Item description"} /></div>
-                  <div className="grid gap-1"><Label className="text-xs">{form.billing_basis === "hourly" ? "Hours" : "Qty"}</Label><Input type="number" min="0" step="0.25" value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} /></div>
-                  <div className="grid gap-1"><Label className="text-xs">Rate</Label><Input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => updateItem(index, "rate", event.target.value)} /></div>
+                  <div className="grid gap-1"><Label className="text-xs">Description</Label><Input aria-label={`Item ${index + 1} description`} value={item.description} onChange={(event) => updateItem(index, "description", event.target.value)} placeholder={form.billing_basis === "hourly" ? "Work performed" : "Item description"} /></div>
+                  <div className="grid gap-1"><Label className="text-xs">{form.billing_basis === "hourly" ? "Hours" : "Qty"}</Label><Input aria-label={`Item ${index + 1} ${form.billing_basis === "hourly" ? "hours" : "quantity"}`} type="number" min="0" step="0.25" value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} /></div>
+                  <div className="grid gap-1"><Label className="text-xs">Rate ({currencyLabel(currency)})</Label><Input aria-label={`Item ${index + 1} rate`} type="number" min="0" step="0.01" value={item.rate} onChange={(event) => updateItem(index, "rate", event.target.value)} /></div>
                   <Button type="button" size="icon" variant="ghost" aria-label="Remove line item" disabled={form.items.length === 1} onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
               ))}
-              <p className="text-right text-sm font-semibold">Total: {formatCurrency(totalAmount)}</p>
+              <p className="text-right text-sm font-semibold">Total: {formatCurrency(totalAmount, currency)}</p>
+              <p className="text-xs text-muted-foreground">
+                Currency: <strong>{currency}</strong>{isSaved ? " (kept from when this invoice was created)" : form.client_id ? " (from the client)" : " (workspace currency)"}
+              </p>
+              <ExchangeRateFields
+                currency={currency}
+                amount={totalAmount}
+                value={{ rate: form.rate, base: form.base }}
+                onChange={({ rate, base }) => setForm((current) => ({ ...current, rate, base }))}
+                required={NEEDS_RATE.includes(form.status)}
+              />
+              {rateMissing && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Add the exchange rate, or keep this invoice as a draft.</p>}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5"><Label>Issue Date</Label><Input type="date" value={form.issue_date} onChange={(event) => set("issue_date", event.target.value)} /></div>
@@ -296,7 +340,7 @@ export default function InvoiceDialog({
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-            <Button onClick={handleSave} disabled={saving || !form.invoice_number.trim() || totalAmount <= 0 || form.items.some((item) => !item.description.trim())}>
+            <Button onClick={handleSave} disabled={saving || rateMissing || !form.invoice_number.trim() || totalAmount <= 0 || form.items.some((item) => !item.description.trim())}>
               {saving ? "Saving…" : invoice ? "Save Changes" : "Create Invoice"}
             </Button>
           </DialogFooter>
