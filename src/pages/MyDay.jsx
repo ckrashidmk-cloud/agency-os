@@ -20,7 +20,7 @@ import {
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import LateBadge from "@/components/content/LateBadge";
 import { ClientChangesBadge } from "@/components/content/ClientDecision";
 import { PLATFORM_MAP } from "@/components/content/platforms";
@@ -184,6 +184,20 @@ export default function MyDay() {
     if (last === NOT_LISTED || lookups.clientMap[last]) setQuickClient((current) => current || last);
   }, [lookups.loaded, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ?quickadd=1[&client=<id>] (Clients page, the phone + button) focuses quick add with that client.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const quickTitleRef = useRef(null);
+  useEffect(() => {
+    if (searchParams.get("quickadd") !== "1" || !lookups.loaded) return;
+    const clientId = searchParams.get("client");
+    if (clientId && lookups.clientMap[clientId]) {
+      setQuickClient(clientId);
+      setQuickProject("");
+    }
+    quickTitleRef.current?.focus();
+    setSearchParams({}, { replace: true });
+  }, [searchParams, lookups.loaded]);
+
   const quickProjects = quickClient && quickClient !== NOT_LISTED
     ? lookups.projects.filter((project) => project.client_id === quickClient)
     : lookups.projects;
@@ -311,6 +325,7 @@ export default function MyDay() {
       >
         <div className="flex gap-2">
           <Input
+            ref={quickTitleRef}
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder="Quick add a task for today…"

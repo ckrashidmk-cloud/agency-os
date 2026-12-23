@@ -2,7 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 const TASK = { id: "t1", title: "Write launch post", status: "todo", priority: "high", project_id: "p1", workflow_id: "wf1", workflow_stage_id: "st1" };
 const JOB = { id: "j1", project_id: "p1", client_id: "c1" };
@@ -40,6 +40,7 @@ vi.mock("@/hooks/useLookups", () => ({
     userMap: Object.fromEntries(mocks.users.map((u) => [u.id, u])),
     clientMap: Object.fromEntries(mocks.clients.map((c) => [c.id, c])),
     projectMap: Object.fromEntries(mocks.projects.map((p) => [p.id, p])),
+    loaded: true,
   }),
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
@@ -136,6 +137,45 @@ describe("Tasks filter bar and view", () => {
     render(<Tasks />, { wrapper: MemoryRouter });
     expect(await screen.findByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("list", { name: "Board" })).not.toBeInTheDocument();
+  });
+});
+
+describe("New task from a link (?new=1&client=)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    mocks.clients = [{ id: "c1", company_name: "Acme" }];
+    mocks.projects = [];
+    mocks.dialogProps = null;
+  });
+
+  function LocationProbe() {
+    const location = useLocation();
+    return <output aria-label="location">{location.pathname}{location.search}</output>;
+  }
+  const renderAt = (path) => render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/tasks" element={<><Tasks /><LocationProbe /></>} />
+        <Route path="/my-day" element={<LocationProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  it("admins get New Task with the client filled in, and the link is cleared", async () => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.users = [];
+    renderAt("/tasks?new=1&client=c1");
+    await waitFor(() => expect(mocks.dialogProps?.open).toBe(true));
+    expect(mocks.dialogProps.task).toEqual({ client_id: "c1" });
+    expect(screen.getByRole("status", { name: "location" })).toHaveTextContent(/^\/tasks$/);
+  });
+
+  it("staff who cannot create team tasks are sent to My Day quick add with the client", async () => {
+    mocks.user = { id: "staff-1", role: "user" };
+    mocks.users = [];
+    renderAt("/tasks?new=1&client=c1");
+    await waitFor(() => expect(screen.getByRole("status", { name: "location" })).toHaveTextContent("/my-day?quickadd=1&client=c1"));
   });
 });
 

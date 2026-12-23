@@ -30,6 +30,7 @@ vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/hooks/useLookups", () => ({
   useLookups: () => ({ users: [], clients: [], projects: [], userMap: {}, clientMap: {}, projectMap: {} }),
 }));
+vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: {}, isModuleEnabled: () => true }) }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/components/clients/ClientDialog", () => ({ default: () => null }));
 vi.mock("@/components/clients/DeleteClientDialog", () => ({ default: () => null }));

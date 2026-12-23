@@ -68,6 +68,17 @@ describe("My Day quick add", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
+  it("?quickadd=1&client= focuses quick add with that client chosen", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/my-day?quickadd=1&client=c2"]}><MyDay /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByLabelText("Task title")).toHaveFocus());
+    expect(screen.getByRole("combobox", { name: "Client" })).toHaveTextContent("Beta");
+    await user.keyboard("Send proofs");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ title: "Send proofs", client_id: "c2" });
+  });
+
   it("requires a client", async () => {
     const user = userEvent.setup();
     renderMyDay();

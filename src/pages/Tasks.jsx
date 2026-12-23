@@ -1,7 +1,7 @@
 import { db } from "@/lib/dataClient";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAfter, isBefore, parseISO, startOfDay, addDays } from "date-fns";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
@@ -145,6 +145,8 @@ export default function Tasks() {
   };
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  // Values a new task starts with, for example the client from a Clients page link. Not an existing task.
+  const [newTaskDefaults, setNewTaskDefaults] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -159,7 +161,8 @@ export default function Tasks() {
   const [replaceExisting, setReplaceExisting] = useState(false);
   const uploadedFileUrls = useRef(new Map());
   const isAdmin = user?.role === "admin";
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   // Links from the Dashboard open the page filtered, for example ?filter=overdue&assignee=me.
   useEffect(() => {
@@ -332,8 +335,27 @@ export default function Tasks() {
 
   const openNew = () => {
     setEditing(null);
+    setNewTaskDefaults(null);
     setDialogOpen(true);
   };
+
+  // ?new=1[&client=<id>] (Clients page, the phone + button) opens New Task. Staff who cannot
+  // create team tasks get My Day's quick add instead, with the same client.
+  useEffect(() => {
+    if (searchParams.get("new") !== "1" || !lookups.loaded) return;
+    const clientId = searchParams.get("client") || "";
+    if (canManageTeamTasks) {
+      setEditing(null);
+      setNewTaskDefaults(clientId && lookups.clientMap[clientId] ? { client_id: clientId } : null);
+      setDialogOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      next.delete("client");
+      setSearchParams(next, { replace: true });
+    } else {
+      navigate(`/my-day?quickadd=1${clientId ? `&client=${encodeURIComponent(clientId)}` : ""}`, { replace: true });
+    }
+  }, [searchParams, lookups.loaded, canManageTeamTasks]);
   const openEdit = (task) => {
     setEditing(task);
     setDialogOpen(true);
@@ -893,8 +915,8 @@ export default function Tasks() {
 
       <TaskDialog
         open={dialogOpen}
-        onOpenChange={(nextOpen) => { setDialogOpen(nextOpen); if (!nextOpen) setEditing(null); }}
-        task={editing}
+        onOpenChange={(nextOpen) => { setDialogOpen(nextOpen); if (!nextOpen) { setEditing(null); setNewTaskDefaults(null); } }}
+        task={editing || newTaskDefaults}
         users={lookups.users || []}
         clients={lookups.clients || []}
         projects={lookups.projects || []}

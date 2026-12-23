@@ -557,6 +557,12 @@ export default function ContentCalendar() {
     }
   };
 
+  // ?client=<id> (Clients page "Open calendar") opens the calendar for that client.
+  const clientParam = searchParams.get("client");
+  useEffect(() => {
+    if (clientParam && lookups.clientMap[clientParam]) setSelectedClient(clientParam);
+  }, [clientParam, lookups.clientMap[clientParam]]);
+
   // ?stage=approval (Dashboard "Needs attention") opens the list of posts waiting for approval.
   const stageParam = searchParams.get("stage");
   useEffect(() => {

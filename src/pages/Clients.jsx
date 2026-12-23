@@ -14,8 +14,11 @@ import {
 } from "@/components/ui/select";
 import {
   Plus, Search, Briefcase, Mail, Phone, MessageCircle, Wallet,
-  Globe, Trash2, Building2,
+  Globe, Trash2, Building2, CalendarDays, ListPlus,
 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
+import { mailHref, phoneHref, websiteHref, websiteLabel, whatsappHref } from "@/lib/contactLinks";
 import { PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { formatCurrency } from "@/lib/format";
@@ -25,6 +28,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 
 const BUDGET_LABELS = { none: "", monthly: "Monthly", project: "Project", hourly: "Hourly" };
+// Clicks on these must not also open the client form behind them.
+const stop = (event) => event.stopPropagation();
+
+function ContactLink({ href, icon: Icon, label, children, external = false }) {
+  const content = <><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{children}</span></>;
+  if (!href) return <p className="flex min-h-6 items-center gap-1.5">{content}</p>;
+  return (
+    <a
+      href={href}
+      onClick={stop}
+      aria-label={label}
+      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      className="flex min-h-6 max-w-full items-center gap-1.5 rounded hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+    >
+      {content}
+    </a>
+  );
+}
 
 export default function Clients() {
   const { toast } = useToast();
@@ -32,6 +53,7 @@ export default function Clients() {
   // Only admins add clients (the database refuses staff).
   const isAdmin = user?.role === "admin";
   const lookups = useLookups();
+  const { isModuleEnabled } = useWorkspaceSettings();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -191,17 +213,18 @@ export default function Clients() {
           {filtered.map(c => {
             const projectCount = (lookups.projects || []).filter(p => p.client_id === c.id).length;
             const budgetLabel = BUDGET_LABELS[c.budget_type] ?? c.budget_type ?? "";
+            const name = c.company_name || c.name || "Unnamed";
             return (
               <div
                 key={c.id}
-                className="group relative cursor-pointer rounded-xl border bg-card p-5 transition-shadow hover:shadow-md"
+                className="group relative flex cursor-pointer flex-col rounded-xl border bg-card p-5 transition-shadow hover:shadow-md"
                 onClick={() => openEdit(c)}
               >
                 {/* Delete button on hover */}
                 <button
                   type="button"
                   onClick={(e) => askDelete(e, c)}
-                  aria-label={`Delete ${c.company_name || c.name || "client"}`}
+                  aria-label={`Delete ${name}`}
                   className="absolute top-3 right-3 flex md:hidden md:group-hover:flex md:group-focus-within:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
                   title="Delete client"
                 >
@@ -210,31 +233,36 @@ export default function Clients() {
 
                 {/* Header (phones leave room for the always-visible delete button) */}
                 <div className="flex items-start justify-between max-md:pr-8">
+                  {/* White, padded box: logos keep their shape and stay visible in dark mode. */}
                   {c.logo_url
-                    ? <img src={c.logo_url} alt={`${c.company_name || c.name} logo`} className="h-10 w-10 rounded-lg object-cover" />
-                    : <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><Briefcase className="h-5 w-5 text-primary" /></div>}
+                    ? <img src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />
+                    : <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10"><Briefcase className="h-5 w-5 text-primary" aria-hidden="true" /></div>}
                   <StatusBadge status={c.status} />
                 </div>
 
-                {/* Name */}
-                <h3 className="mt-3 font-heading font-semibold">{c.company_name || c.name || "Unnamed"}</h3>
+                {/* Name: also a button, so keyboard users can open the client */}
+                <h3 className="mt-3 font-heading font-semibold">
+                  <button type="button" onClick={(e) => { stop(e); openEdit(c); }} className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                    {name}
+                  </button>
+                </h3>
                 {c.contact_person && (
                   <p className="text-sm text-muted-foreground">{c.contact_person}</p>
                 )}
 
                 {/* Industry badge */}
                 {c.industry && (
-                  <span className="mt-2 inline-block rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                  <span className="mt-2 inline-block self-start rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-900 dark:text-primary">
                     {c.industry}
                   </span>
                 )}
 
-                {/* Contact info */}
-                <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-                  {c.email && <p className="flex items-center gap-1.5"><Mail className="h-3 w-3" /> {c.email}</p>}
-                  {c.phone && <p className="flex items-center gap-1.5"><Phone className="h-3 w-3" /> {c.phone}</p>}
-                  {c.whatsapp_number && <p className="flex items-center gap-1.5"><MessageCircle className="h-3 w-3" /> {c.whatsapp_number}</p>}
-                  {c.website && <p className="flex items-center gap-1.5"><Globe className="h-3 w-3" /> {c.website}</p>}
+                {/* Contact info: each opens email, the phone, WhatsApp or the website */}
+                <div className="mt-3 space-y-0.5 text-xs text-muted-foreground">
+                  {c.email && <ContactLink href={mailHref(c.email)} icon={Mail} label={`Email ${name} at ${c.email}`}>{c.email}</ContactLink>}
+                  {c.phone && <ContactLink href={phoneHref(c.phone)} icon={Phone} label={`Call ${name} on ${c.phone}`}>{c.phone}</ContactLink>}
+                  {c.whatsapp_number && <ContactLink href={whatsappHref(c.whatsapp_number)} icon={MessageCircle} label={`WhatsApp ${name} on ${c.whatsapp_number} (opens in a new tab)`} external>{c.whatsapp_number}</ContactLink>}
+                  {c.website && <ContactLink href={websiteHref(c.website)} icon={Globe} label={`Open ${name}'s website (opens in a new tab)`} external>{websiteLabel(c.website)}</ContactLink>}
                   {c.account_manager_id && <p>Account manager: {lookups.userMap[c.account_manager_id]?.full_name || lookups.userMap[c.account_manager_id]?.email || "Assigned"}</p>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -244,17 +272,39 @@ export default function Clients() {
                   ))}
                 </div>
 
+                {/* Quick actions */}
+                {(isModuleEnabled("tasks") || isModuleEnabled("content-calendar")) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {isModuleEnabled("tasks") && (
+                      <Button asChild size="sm" variant="outline" className="max-md:min-h-11">
+                        <Link to={`/tasks?new=1&client=${encodeURIComponent(c.id)}`} onClick={stop} aria-label={`New task for ${name}`}>
+                          <ListPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New task
+                        </Link>
+                      </Button>
+                    )}
+                    {isModuleEnabled("content-calendar") && (
+                      <Button asChild size="sm" variant="outline" className="max-md:min-h-11">
+                        <Link to={`/content-calendar?client=${encodeURIComponent(c.id)}`} onClick={stop} aria-label={`Open calendar for ${name}`}>
+                          <CalendarDays className="mr-1.5 h-4 w-4" aria-hidden="true" />Open calendar
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 {/* Footer — budget + projects */}
-                <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2 text-xs">
+                <div className="mt-auto pt-3">
+                <div className="flex items-center justify-between border-t border-border/50 pt-2 text-xs">
                   <span className="text-muted-foreground">{projectCount} project{projectCount !== 1 ? "s" : ""}</span>
                   {budgetLabel && c.budget_amount ? (
-                    <span className="flex items-center gap-1 font-medium text-emerald-500">
-                      <Wallet className="h-3 w-3" />
+                    <span className="flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                      <Wallet className="h-3 w-3" aria-hidden="true" />
                       {formatCurrency(c.budget_amount, c.currency || undefined, { maximumFractionDigits: 0 })} {budgetLabel}
                     </span>
                   ) : budgetLabel ? (
                     <span className="text-muted-foreground">{budgetLabel}</span>
                   ) : null}
+                </div>
                 </div>
               </div>
             );
