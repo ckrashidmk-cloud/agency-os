@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordEmailActivity } from "../_shared/emailActivity.ts";
 import { isAllowedApplicationOrigin, isLocalhostUrl, isValidApplicationUrl } from "../_shared/emailUrl.ts";
+import { invitationEmailHtml } from "../_shared/invitationEmail.ts";
 
 type RequestBody = {
   action?: "send" | "resend" | "list" | "accept" | "revoke";
@@ -45,16 +46,6 @@ function response(body: unknown, status = 200, origin: string | null = null) {
     status,
     headers: { ...corsHeaders(origin), "Content-Type": "application/json" },
   });
-}
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "\"": "&quot;",
-    "'": "&#39;",
-  })[character] || character);
 }
 
 function safeError(value: string) {
@@ -475,6 +466,11 @@ Deno.serve(async (request) => {
       const actionLink = linkData.properties.action_link;
       const organizationName = emailSettings.organization_name || "Agency OS";
       const text = `Hello ${fullName || "there"},\n\n${organizationName} invited you to the customer portal for ${companyName}.\nAccept your invitation: ${actionLink}\n\nThis invitation expires in ${expiryHours} hours.`;
+      const html = invitationEmailHtml({
+        intro: `Hello ${fullName || "there"},\n\n${organizationName} invited you to the customer portal for ${companyName}.`,
+        url: actionLink,
+        outro: `This invitation expires in ${expiryHours} hours.`,
+      });
       const emailResponse = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
@@ -483,7 +479,7 @@ Deno.serve(async (request) => {
           to: [email],
           subject: `Your ${organizationName} customer portal invitation`,
           text,
-          html: `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>`,
+          html,
         }),
         signal: AbortSignal.timeout(15000),
       });

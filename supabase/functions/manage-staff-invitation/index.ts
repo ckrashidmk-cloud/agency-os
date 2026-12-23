@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { recordEmailActivity } from "../_shared/emailActivity.ts";
 import { isAllowedApplicationOrigin, isLocalhostUrl, isValidApplicationUrl } from "../_shared/emailUrl.ts";
 import { activateStaffAccount } from "../_shared/staffActivation.ts";
+import { invitationEmailHtml, withoutLink } from "../_shared/invitationEmail.ts";
 
 type InvitationEmailConfiguration = {
   error: string | null;
@@ -659,7 +660,12 @@ Deno.serve(async (request) => {
         from: fromAddress,
         to: [invite.email],
         subject: safeEmailSubject(invitationSubject),
-        html: `<p>${escapeHtml(invitationText).replace(/\n/g, "<br>")}</p><p>You have been invited as ${escapeHtml(invite.role as string)}${invite.department ? ` in ${escapeHtml(invite.department as string)}` : ""}.</p><p>This invitation expires in ${resendExpiryHours} hours. If you were not expecting this email, you can ignore it.</p>`,
+        // The template's {{invitation_url}} becomes the button and fallback link in HTML.
+        html: invitationEmailHtml({
+          intro: withoutLink(invitationText, linkData.properties.action_link),
+          url: linkData.properties.action_link,
+          outro: `You have been invited as ${invite.role}${invite.department ? ` in ${invite.department}` : ""}.\n\nThis invitation expires in ${resendExpiryHours} hours. If you were not expecting this email, you can ignore it.`,
+        }),
         text: `${invitationText}\n\nRole: ${invite.role}${invite.department ? `\nDepartment: ${invite.department}` : ""}\n\nThis invitation expires in ${resendExpiryHours} hours.`,
       }),
       signal: AbortSignal.timeout(15000),
