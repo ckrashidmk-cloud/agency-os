@@ -1,22 +1,78 @@
-/** @typedef {Window & { __AGENCY_OS_SETTINGS__?: { default_currency?: string, default_language?: string, date_format?: string, timezone?: string } }} SettingsWindow */
+/** @typedef {{ default_currency?: string, currency_display?: string, default_language?: string, date_format?: string, timezone?: string }} AgencySettings */
+/** @typedef {Window & { __AGENCY_OS_SETTINGS__?: AgencySettings }} SettingsWindow */
 /** @type {SettingsWindow | undefined} */
 const settingsWindow = typeof window === "undefined" ? undefined : window;
 
-/** The workspace's currency code (e.g. "INR"), for form labels. */
+const currentSettings = () => settingsWindow?.__AGENCY_OS_SETTINGS__ || {};
+
+/** The workspace's currency code (e.g. "INR"). */
 export function currencyCode() {
-  return settingsWindow?.__AGENCY_OS_SETTINGS__?.default_currency || "INR";
+  return currentSettings().default_currency || "INR";
 }
 
-export function formatCurrency(amount) {
-  const value = amount == null || isNaN(amount) ? 0 : Number(amount);
-  const settings = settingsWindow?.__AGENCY_OS_SETTINGS__;
-  const currency = settings?.default_currency || "INR";
-  const locale = settings?.default_language || (currency === "INR" ? "en-IN" : "en-US");
+/** How amounts show their currency: "symbol" (₹, the default) or "code" (INR). */
+export function currencyDisplay() {
+  return currentSettings().currency_display === "code" ? "code" : "symbol";
+}
+
+/**
+ * The short symbol for a currency ("₹", "$", "€"), or the code when there is no
+ * distinct symbol: AED shows "AED".
+ */
+export function currencySymbol(code) {
+  if (!code) return "";
   try {
-    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+    const part = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" })
+      .formatToParts(0)
+      .find((item) => item.type === "currency");
+    return part?.value || code;
   } catch {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(value);
+    return code;
   }
+}
+
+/** "Indian Rupee", or the code when the browser does not know the name. */
+export function currencyName(code) {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "currency" }).of(code) || code;
+  } catch {
+    return code;
+  }
+}
+
+/** "₹ INR - Indian Rupee"; a currency without its own symbol shows "AED - United Arab Emirates Dirham". */
+export function currencyOptionLabel(code) {
+  const symbol = currencySymbol(code);
+  return `${symbol && symbol !== code ? `${symbol} ` : ""}${code} - ${currencyName(code)}`;
+}
+
+/** For form labels such as "Amount (₹)": the symbol or the code, as the workspace chooses. */
+export function currencyLabel(code = currencyCode(), display = currencyDisplay()) {
+  return display === "code" ? code : currencySymbol(code);
+}
+
+/**
+ * Formats an amount in the workspace currency, or in `code` when given (a client's or
+ * staff member's own currency). Amounts are never converted; only the symbol changes.
+ */
+export function formatCurrency(amount, code, { display = currencyDisplay(), maximumFractionDigits = 2, locale: localeOption } = {}) {
+  const value = amount == null || isNaN(amount) ? 0 : Number(amount);
+  const settings = currentSettings();
+  const currency = code || settings.default_currency || "INR";
+  const locale = localeOption || settings.default_language || (currency === "INR" ? "en-IN" : "en-US");
+  const currencyDisplayOption = display === "code" ? "code" : "narrowSymbol";
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: currencyDisplayOption, maximumFractionDigits }).format(value);
+  } catch {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits }).format(value);
+  }
+}
+
+/** Short chart-axis amounts such as "₹100k" or "INR 100k". */
+export function formatCurrencyThousands(amount, code = currencyCode(), display = currencyDisplay()) {
+  const label = currencyLabel(code, display);
+  const thousands = `${(Number(amount || 0) / 1000).toFixed(0)}k`;
+  return display === "code" || label.length > 1 ? `${label} ${thousands}` : `${label}${thousands}`;
 }
 
 export function formatDuration(minutes) {

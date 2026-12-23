@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { db } from "@/lib/dataClient";
-import { currencyCode } from "@/lib/format";
+import { currencyLabel } from "@/lib/format";
 import { readProposal } from "@/lib/recordFields";
 
 const STATUSES = ["draft", "sent", "approved", "rejected"];
@@ -102,7 +102,7 @@ export default function ProposalDialog({ open, onOpenChange, proposal, lookups, 
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="proposal-value">Value ({currencyCode()})</Label>
+              <Label htmlFor="proposal-value">Value ({currencyLabel()})</Label>
               <Input id="proposal-value" type="number" min="0" step="any" value={form.value} onChange={(e) => set("value", e.target.value)} placeholder="5000" />
             </div>
             <div className="grid gap-1.5">

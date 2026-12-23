@@ -13,11 +13,12 @@ import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from "@/components/ui/select";
 import {
-  Plus, Search, Briefcase, Mail, Phone, MessageCircle, DollarSign,
+  Plus, Search, Briefcase, Mail, Phone, MessageCircle, Wallet,
   Globe, Trash2, Building2,
 } from "lucide-react";
 import { PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
+import { formatCurrency } from "@/lib/format";
 
 
 
@@ -226,8 +227,8 @@ export default function Clients() {
                   <span className="text-muted-foreground">{projectCount} project{projectCount !== 1 ? "s" : ""}</span>
                   {budgetLabel && c.budget_amount ? (
                     <span className="flex items-center gap-1 font-medium text-emerald-500">
-                      <DollarSign className="h-3 w-3" />
-                      {Number(c.budget_amount).toLocaleString()} {budgetLabel}
+                      <Wallet className="h-3 w-3" />
+                      {formatCurrency(c.budget_amount, c.currency || undefined, { maximumFractionDigits: 0 })} {budgetLabel}
                     </span>
                   ) : budgetLabel ? (
                     <span className="text-muted-foreground">{budgetLabel}</span>

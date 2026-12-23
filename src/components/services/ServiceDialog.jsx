@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { db } from "@/lib/dataClient";
-import { currencyCode } from "@/lib/format";
+import { currencyLabel } from "@/lib/format";
 import { readService } from "@/lib/recordFields";
 
 const CATEGORIES = ["design", "development", "marketing", "social_media", "consulting", "other"];
@@ -101,7 +101,7 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved }) 
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="service-amount">
-              {form.pricing_type === "hourly" ? "Hourly Rate" : "Default Amount"} ({currencyCode()})
+              {form.pricing_type === "hourly" ? "Hourly Rate" : "Default Amount"} ({currencyLabel()})
             </Label>
             <Input id="service-amount" type="number" min="0" step="any" value={form.default_amount} onChange={(e) => set("default_amount", e.target.value)} placeholder={form.pricing_type === "hourly" ? "1500" : "25000"} />
           </div>

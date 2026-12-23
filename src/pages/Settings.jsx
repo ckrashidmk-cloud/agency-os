@@ -18,9 +18,12 @@ import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseCli
 import UserSettingsPanel from "@/components/settings/UserSettingsPanel";
 import EmailSettingsPanel from "@/components/settings/EmailSettingsPanel";
 import { withTimeout } from "@/lib/withTimeout";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { currencyOptionLabel, currencySymbol, formatCurrency } from "@/lib/format";
 
 
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "CAD", "AUD", "AED", "SGD"];
+const PREVIEW_AMOUNT = 100000;
 const LANGUAGES = [
   { value: "en-US", label: "English (United States)" },
   { value: "en-GB", label: "English (United Kingdom)" },
@@ -34,6 +37,7 @@ const DEFAULT_FORM = {
   date_format: "dd MMM yyyy",
   timezone: "Asia/Kolkata",
   default_currency: "INR",
+  currency_display: "symbol",
   default_landing_page: "/",
   portal_hide_assignee_names: false,
   enabled_modules: {},
@@ -72,6 +76,7 @@ export default function Settings() {
   const { toast } = useToast();
   const [form, setForm] = useState(DEFAULT_FORM);
   const [saving, setSaving] = useState(false);
+  const [confirmCurrencyOpen, setConfirmCurrencyOpen] = useState(false);
   const [workflows, setWorkflows] = useState([]);
   const [workflowLoading, setWorkflowLoading] = useState(true);
   const [workflowError, setWorkflowError] = useState("");
@@ -194,7 +199,7 @@ export default function Settings() {
     });
   };
 
-  const handleSave = async () => {
+  const handleSave = async ({ currencyConfirmed = false } = {}) => {
     if (saving) return;
     if (form.agency_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.agency_email)) {
       toast({ title: "Check the agency email", description: "Enter a valid email address.", variant: "destructive" });
@@ -206,6 +211,12 @@ export default function Settings() {
       toast({ title: "Check the timezone", description: "Enter a valid IANA timezone, such as Asia/Kolkata.", variant: "destructive" });
       return;
     }
+    // Changing the currency only relabels amounts, so ask first.
+    if (!currencyConfirmed && form.default_currency !== (settings.default_currency || "INR")) {
+      setConfirmCurrencyOpen(true);
+      return;
+    }
+    setConfirmCurrencyOpen(false);
     setSaving(true);
     try {
       await saveSettings({
@@ -216,6 +227,7 @@ export default function Settings() {
         date_format: form.date_format,
         timezone: form.timezone.trim() || "Asia/Kolkata",
         default_currency: form.default_currency,
+        currency_display: form.currency_display === "code" ? "code" : "symbol",
         default_landing_page: form.default_landing_page,
         portal_hide_assignee_names: form.portal_hide_assignee_names,
         enabled_modules: form.enabled_modules,
@@ -255,7 +267,7 @@ export default function Settings() {
       <PageHeader
         title={isAdminUser ? "Settings & Controls" : "User Settings"}
         description={isAdminUser ? "Manage your account and organization-wide configuration." : "Manage your own profile, sign-in, and security settings."}
-        action={isAdminUser ? <Button onClick={handleSave} disabled={isPreview || saving || loading || Boolean(error)} className="gap-2"><Save className="h-4 w-4" />{saving ? "Saving…" : "Save settings"}</Button> : null}
+        action={isAdminUser ? <Button onClick={() => handleSave()} disabled={isPreview || saving || loading || Boolean(error)} className="gap-2"><Save className="h-4 w-4" />{saving ? "Saving…" : "Save settings"}</Button> : null}
       />
 
       {isPreview && (
@@ -305,9 +317,21 @@ export default function Settings() {
               </div>
               <div className="grid gap-1.5"><Label>Default currency</Label>
                 <Select value={form.default_currency} onValueChange={(value) => update("default_currency", value)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{CURRENCIES.map((currency) => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
+                  <SelectTrigger aria-label="Default currency"><SelectValue /></SelectTrigger>
+                  <SelectContent>{[...new Set([...CURRENCIES, form.default_currency])].map((currency) => <SelectItem key={currency} value={currency}>{currencyOptionLabel(currency)}</SelectItem>)}</SelectContent>
                 </Select>
+              </div>
+              <div className="grid gap-1.5"><Label>Show currency as</Label>
+                <Select value={form.currency_display === "code" ? "code" : "symbol"} onValueChange={(value) => update("currency_display", value)}>
+                  <SelectTrigger aria-label="Show currency as"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="symbol">Symbol ({currencySymbol(form.default_currency)})</SelectItem>
+                    <SelectItem value="code">Code ({form.default_currency})</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  Preview: <span className="font-medium text-foreground" data-testid="currency-preview">{formatCurrency(PREVIEW_AMOUNT, form.default_currency, { display: form.currency_display, locale: form.default_language })}</span>
+                </p>
               </div>
               <div className="grid gap-1.5"><Label htmlFor="settings-timezone">Timezone</Label><Input id="settings-timezone" value={form.timezone} onChange={(event) => update("timezone", event.target.value)} placeholder="Asia/Kolkata" /></div>
               <div className="grid gap-1.5"><Label>Default landing page</Label>
@@ -470,6 +494,23 @@ export default function Settings() {
           <EmailSettingsPanel />
         </TabsContent>}
       </Tabs>
+      <Dialog open={confirmCurrencyOpen} onOpenChange={(open) => { if (!saving) setConfirmCurrencyOpen(open); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Change the default currency to {form.default_currency}?</DialogTitle>
+            <DialogDescription>This changes the symbol only. Existing amounts are not converted.</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {formatCurrency(PREVIEW_AMOUNT, settings.default_currency || "INR", { display: form.currency_display, locale: form.default_language })}
+            {" will show as "}
+            {formatCurrency(PREVIEW_AMOUNT, form.default_currency, { display: form.currency_display, locale: form.default_language })}.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmCurrencyOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={() => handleSave({ currencyConfirmed: true })} disabled={saving}>Change currency and save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

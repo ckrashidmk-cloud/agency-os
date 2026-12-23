@@ -27,7 +27,7 @@ describe("ServiceDialog", () => {
     await user.type(screen.getByLabelText("Name *"), "SEO Audit");
     await user.click(screen.getByRole("combobox", { name: "Pricing Type" }));
     await user.click(await screen.findByRole("option", { name: "Hourly rate" }));
-    await user.type(screen.getByLabelText("Hourly Rate (INR)"), "1500");
+    await user.type(screen.getByLabelText("Hourly Rate (₹)"), "1500");
     await user.click(screen.getByRole("button", { name: "Create Service" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -40,7 +40,7 @@ describe("ServiceDialog", () => {
   it("edits an older record saved as price/unit and writes the page's field names", async () => {
     const service = { id: "s1", name: "Logo", category: "design", price: 800, unit: "hour", is_active: false };
     const { user, onSaved } = setup({ service });
-    expect(screen.getByLabelText("Hourly Rate (INR)")).toHaveValue(800);
+    expect(screen.getByLabelText("Hourly Rate (₹)")).toHaveValue(800);
 
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

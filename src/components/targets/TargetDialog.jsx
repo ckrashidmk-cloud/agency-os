@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { db } from "@/lib/dataClient";
-import { currencyCode } from "@/lib/format";
+import { currencyLabel } from "@/lib/format";
 import { readTarget } from "@/lib/recordFields";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -75,7 +75,7 @@ export default function TargetDialog({ open, onOpenChange, onSaved, users = [], 
     }
   };
 
-  const currency = currencyCode();
+  const currency = currencyLabel();
   const title = isCompany
     ? (editTarget ? "Edit Company Target" : "Set Company Target")
     : (editTarget ? "Edit Staff Target" : "Set Staff Target");

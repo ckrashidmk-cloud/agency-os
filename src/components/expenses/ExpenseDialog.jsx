@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Plus, X } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
+import { currencyLabel } from "@/lib/format";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   formatExpenseCategory,
@@ -137,7 +138,7 @@ export default function ExpenseDialog({
         <div className="grid gap-4 py-2">
           <div className="grid gap-1.5"><Label>Description *</Label><Input value={form.description} onChange={(event) => set("description", event.target.value)} placeholder="AWS hosting — October" /></div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="grid gap-1.5"><Label>Amount (₹)</Label><Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => set("amount", event.target.value)} /></div>
+            <div className="grid gap-1.5"><Label>Amount ({currencyLabel()})</Label><Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => set("amount", event.target.value)} /></div>
             <div className="grid gap-1.5"><Label>Category</Label>
               <Select value={form.category} onValueChange={handleCategoryChange}>
                 <SelectTrigger><SelectValue /></SelectTrigger>

@@ -4,7 +4,7 @@ import { applyBranding, cacheBranding, resetBranding } from "@/lib/themeUtils";
 import { withTimeout } from "@/lib/withTimeout";
 import { loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
 
-/** @typedef {Window & { __AGENCY_OS_SETTINGS__?: { default_currency?: string, default_language?: string, date_format?: string, timezone?: string } }} SettingsWindow */
+/** @typedef {Window & { __AGENCY_OS_SETTINGS__?: { default_currency?: string, currency_display?: string, default_language?: string, date_format?: string, timezone?: string } }} SettingsWindow */
 /** @type {SettingsWindow} */
 const settingsWindow = window;
 
@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
   date_format: "dd MMM yyyy",
   timezone: "Asia/Kolkata",
   default_currency: "INR",
+  // How amounts show the currency: "symbol" (₹) or "code" (INR).
+  currency_display: "symbol",
   default_landing_page: "/",
   portal_hide_assignee_names: false,
   enabled_modules: DEFAULT_MODULES,

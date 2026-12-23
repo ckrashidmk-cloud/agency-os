@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
+import { currencyLabel, formatCurrency as formatAmount } from "@/lib/format";
 
 const LABELS = {
   draft: "Draft",
@@ -22,9 +23,10 @@ const LABELS = {
   reviewed: "Reviewed",
 };
 
+// Customer jobs keep the client's own currency.
 function formatCurrency(amount, currency) {
   if (amount === null || amount === undefined || amount === "") return "Not set";
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "INR", maximumFractionDigits: 2 }).format(Number(amount));
+  return formatAmount(amount, currency || "INR");
 }
 
 export default function CustomerRequestsPanel({ clients = [], onProjectCreated }) {
@@ -168,7 +170,7 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated }
             <form onSubmit={sendQuote} className="space-y-4">
               <p className="text-sm text-muted-foreground">{quoteJob.title}</p>
               <div className="space-y-2">
-                <Label htmlFor="customer-quote-amount">Quote amount ({quoteJob.currency || "INR"})</Label>
+                <Label htmlFor="customer-quote-amount">Quote amount ({currencyLabel(quoteJob.currency || "INR")})</Label>
                 <Input id="customer-quote-amount" type="number" min="0.01" step="0.01" value={quoteAmount} onChange={(event) => setQuoteAmount(event.target.value)} required />
               </div>
               <div className="space-y-2">

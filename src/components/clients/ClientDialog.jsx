@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { currencyCode, currencyLabel } from "@/lib/format";
 import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -475,7 +476,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               <div className="grid gap-1.5">
                 <Label>
                   {BUILT_IN_AMOUNT_LABELS[form.budget_type] || `${form.budget_type} Amount`}
-                  {form.currency && form.currency !== "__default__" ? ` (${form.currency})` : ""}
+                  {` (${currencyLabel(form.currency && form.currency !== "__default__" ? form.currency : currencyCode())})`}
                 </Label>
                 <Input
                   type="number"

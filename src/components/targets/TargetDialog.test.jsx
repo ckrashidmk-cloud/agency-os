@@ -29,9 +29,9 @@ describe("TargetDialog", () => {
     await user.click(screen.getByRole("combobox", { name: "Staff Member" }));
     await user.click(await screen.findByRole("option", { name: "Asha Nair" }));
     await user.type(screen.getByLabelText("Task Target (tasks completed) *"), "20");
-    await user.type(screen.getByLabelText("80% Reward (INR)"), "1000");
-    await user.type(screen.getByLabelText("100% Reward (INR)"), "2500");
-    await user.type(screen.getByLabelText("120% Reward (INR)"), "4000");
+    await user.type(screen.getByLabelText("80% Reward (₹)"), "1000");
+    await user.type(screen.getByLabelText("100% Reward (₹)"), "2500");
+    await user.type(screen.getByLabelText("120% Reward (₹)"), "4000");
     await user.click(screen.getByRole("button", { name: "Create Target" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -45,7 +45,7 @@ describe("TargetDialog", () => {
   it("creates a company revenue target", async () => {
     const { user, onSaved } = setup({ defaultType: "company" });
     expect(screen.queryByRole("combobox", { name: "Staff Member" })).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Revenue Target (INR) *"), "500000");
+    await user.type(screen.getByLabelText("Revenue Target (₹) *"), "500000");
     await user.click(screen.getByRole("button", { name: "Create Target" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -56,7 +56,7 @@ describe("TargetDialog", () => {
     const editTarget = { id: "t1", user_id: "u2", period: "2026-11", target_tasks: 10, bonus_80: 100, bonus_100: 200, bonus_120: 300 };
     const { user, onSaved } = setup({ editTarget, defaultType: "user" });
     expect(screen.getByLabelText("Month *")).toHaveValue("2026-11");
-    expect(screen.getByLabelText("100% Reward (INR)")).toHaveValue(200);
+    expect(screen.getByLabelText("100% Reward (₹)")).toHaveValue(200);
 
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

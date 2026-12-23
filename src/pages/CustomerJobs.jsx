@@ -4,6 +4,7 @@ import { FilePlus2, Paperclip, Plus, UploadCloud } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { useAuth } from "@/lib/AuthContext";
 import { useToast } from "@/components/ui/use-toast";
+import { currencyLabel, formatCurrency as formatAmount } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,7 +43,7 @@ function statusStyle(status) {
 
 function formatCurrency(value, currency) {
   if (value === "" || value === null || value === undefined) return null;
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "INR", maximumFractionDigits: 2 }).format(Number(value));
+  return formatAmount(value, currency || "INR");
 }
 
 export default function CustomerJobs() {
@@ -242,7 +243,7 @@ export default function CustomerJobs() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="job-budget">Optional budget ({currency})</Label>
+                <Label htmlFor="job-budget">Optional budget ({currencyLabel(currency)})</Label>
                 <Input id="job-budget" type="number" min="0" step="0.01" value={form.budget_amount} onChange={(event) => setForm({ ...form, budget_amount: event.target.value })} />
               </div>
             </div>

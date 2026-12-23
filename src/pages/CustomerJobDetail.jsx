@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { useToast } from "@/components/ui/use-toast";
+import { formatCurrency as formatAmount } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -63,7 +64,7 @@ function FileList({ files = [], title }) {
 
 function formatCurrency(value, currency) {
   if (value === null || value === undefined || value === "") return null;
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "INR", maximumFractionDigits: 2 }).format(Number(value));
+  return formatAmount(value, currency || "INR");
 }
 
 export default function CustomerJobDetail() {

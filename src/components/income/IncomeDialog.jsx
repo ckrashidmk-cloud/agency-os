@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
-import { formatCurrency } from "@/lib/format";
+import { currencyLabel, formatCurrency } from "@/lib/format";
 import { INCOME_SOURCES, localDateString, maxIncomeDate, validateIncome } from "@/lib/income";
 
 const NO_CLIENT = "__no_client__";
@@ -85,7 +85,7 @@ export default function IncomeDialog({ open, onOpenChange, income, clients = [],
         <DialogHeader><DialogTitle>{income ? "Edit Income" : "Log Income"}</DialogTitle></DialogHeader>
         <div className="grid gap-4 py-2">
           <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5"><Label htmlFor="income-amount">Amount (₹) *</Label><Input id="income-amount" type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => set("amount", event.target.value)} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="income-amount">Amount ({currencyLabel()}) *</Label><Input id="income-amount" type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => set("amount", event.target.value)} /></div>
             <div className="grid gap-1.5"><Label htmlFor="income-date">Date received *</Label><Input id="income-date" type="date" max={maxIncomeDate()} value={form.date_received} onChange={(event) => set("date_received", event.target.value)} /></div>
           </div>
           <div className="grid grid-cols-2 gap-3">
