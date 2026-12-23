@@ -45,5 +45,8 @@ describe("email settings status", () => {
     renderPanel();
     expect(await screen.findByText(/API key: OK/)).toBeInTheDocument();
     expect(screen.getByText("Domain verified: Missing or not verified")).toBeInTheDocument();
+    // The stored sender shows in the form, and loading is not counted as a change.
+    expect(screen.getByLabelText("Sender email address")).toHaveValue("hello@agency.example");
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).not.toBeInTheDocument();
   });
 });

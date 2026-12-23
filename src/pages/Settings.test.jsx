@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   reloadSettings: vi.fn(),
   auth: { getAdmin: vi.fn(), update: vi.fn() },
   email: { load: vi.fn() },
+  bank: { load: vi.fn(), save: vi.fn() },
   toast: vi.fn(),
   // Records the currency-change check reads.
   records: { Invoice: [], Income: [], Project: [] },
@@ -32,6 +33,7 @@ vi.mock("@/lib/dataClient", () => ({ db: { entities: {
 } } }));
 vi.mock("@/lib/authSettingsService", () => ({ authSettingsService: mocks.auth }));
 vi.mock("@/lib/emailSettingsService", () => ({ emailSettingsService: mocks.email }));
+vi.mock("@/lib/privateSettingsService", async (importOriginal) => ({ ...(await importOriginal()), privateSettingsService: mocks.bank }));
 vi.mock("@/lib/legacyDataMigration", () => ({ migrateLegacyBrowserRecords: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
 vi.mock("@/components/settings/UserSettingsPanel", () => ({ default: ({ section }) => <p>Account panel: {section}</p> }));
@@ -39,6 +41,7 @@ vi.mock("@/components/settings/EmailSettingsPanel", () => ({ default: ({ section
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 
 import Settings from "./Settings";
+import { EMPTY_BANK_FORM as EMPTY_BANK } from "@/lib/bankDetails";
 
 const SETTINGS = {
   workspace_name: "Pumpkin", agency_email: "", agency_phone: "", default_language: "en-US",
@@ -69,6 +72,10 @@ beforeEach(() => {
   mocks.reloadSettings.mockReset();
   mocks.email.load.mockReset();
   mocks.email.load.mockResolvedValue({ status: { configurationVerified: true } });
+  mocks.bank.load.mockReset();
+  mocks.bank.load.mockResolvedValue({ available: true, bank: { ...EMPTY_BANK } });
+  mocks.bank.save.mockReset();
+  mocks.bank.save.mockImplementation(async (bank) => bank);
 });
 
 describe("Settings sections", () => {
@@ -313,6 +320,13 @@ describe("Settings unsaved changes", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it("Sign-in shows the stored values, not the defaults, with no unsaved bar", async () => {
+    mocks.auth.getAdmin.mockResolvedValue({ settings: { staff_invitations_enabled: false }, providers: {} });
+    renderSettings("/settings/sign-in");
+    expect(await screen.findByRole("switch", { name: "Staff invitations" })).not.toBeChecked();
+    expect(bar()).not.toBeInTheDocument();
+  });
+
   it("Sign-in uses the same bar and sends the stored values with only the change", async () => {
     mocks.auth.getAdmin.mockResolvedValue({
       settings: { google_login_enabled: true, email_password_enabled: true, email_verification_required: true, staff_invitations_enabled: true },
@@ -428,5 +442,82 @@ describe("Settings plain words", () => {
     expect(await screen.findByText("The sign-in settings service is not set up on the server yet.")).toBeInTheDocument();
     expect(visibleText(container)).not.toMatch(TECHNICAL);
     expect([...container.querySelectorAll("details")].map((panel) => panel.textContent).join(" ")).toContain("manage-auth-settings is not deployed");
+  });
+});
+
+describe("Settings > Business details", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.settings = { ...SETTINGS };
+    mocks.saveSettings.mockReset();
+    mocks.saveSettings.mockResolvedValue({});
+  });
+  const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
+
+  it("saves the legal name, address, tax numbers and website, tidied", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await user.type(await screen.findByLabelText("Legal name"), "Pumpkin Media Pvt Ltd");
+    await user.type(screen.getByLabelText("Address"), "12 Park Street");
+    await user.type(screen.getByLabelText("GSTIN"), "32abcde1234f1z5");
+    await user.type(screen.getByLabelText("UAE TRN"), "100123456700003");
+    await user.type(screen.getByLabelText("Website"), "pumk.example");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({
+      legal_name: "Pumpkin Media Pvt Ltd", business_address: "12 Park Street", gstin: "32ABCDE1234F1Z5", uae_trn: "100123456700003", website: "pumk.example",
+    });
+    // Bank details were not changed, so they were not sent.
+    expect(mocks.bank.save).not.toHaveBeenCalled();
+  });
+
+  it("refuses a GSTIN that is not 15 characters, keeping what was typed", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    await user.type(await screen.findByLabelText("GSTIN"), "32ABC");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    expect(within(bar()).getByRole("alert")).toHaveTextContent("Check the GSTIN");
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("GSTIN")).toHaveValue("32ABC");
+  });
+
+  it("saves bank details to the admin-only record, not to workspace settings", async () => {
+    mocks.bank.load.mockResolvedValue({ available: true, bank: { ...EMPTY_BANK, uae_bank_name: "Emirates NBD" } });
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    const india = await screen.findByRole("group", { name: "India (INR invoices)" });
+    await user.type(within(india).getByLabelText("IFSC"), "hdfc0001234");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.bank.save).toHaveBeenCalledTimes(1));
+    // The stored values, with only this change, tidied.
+    expect(mocks.bank.save.mock.calls[0][0]).toMatchObject({ india_ifsc: "HDFC0001234", uae_bank_name: "Emirates NBD" });
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it("a failed bank save keeps what was typed and shows the error", async () => {
+    mocks.bank.save.mockRejectedValue(new Error("Bank details could not be saved. Try again."));
+    const user = userEvent.setup();
+    renderSettings("/settings/business");
+    const india = await screen.findByRole("group", { name: "India (INR invoices)" });
+    await user.type(within(india).getByLabelText("Bank"), "HDFC Bank");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    expect(await within(bar()).findByRole("alert")).toHaveTextContent("Bank details could not be saved");
+    expect(within(india).getByLabelText("Bank")).toHaveValue("HDFC Bank");
+  });
+
+  it("says bank details are not set up yet before the migration runs", async () => {
+    mocks.bank.load.mockResolvedValue({ available: false, bank: { ...EMPTY_BANK } });
+    renderSettings("/settings/business");
+    expect(await screen.findByText(/Bank details are not set up yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "India (INR invoices)" })).not.toBeInTheDocument();
+  });
+
+  it("staff never ask for bank details", async () => {
+    mocks.user = { id: "staff-1", role: "staff" };
+    renderSettings("/settings/business");
+    expect(await screen.findByText("Account panel: profile")).toBeInTheDocument();
+    expect(mocks.bank.load).not.toHaveBeenCalled();
+    expect(screen.queryByText("Bank details")).not.toBeInTheDocument();
   });
 });

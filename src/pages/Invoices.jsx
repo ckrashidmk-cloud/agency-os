@@ -12,6 +12,7 @@ import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { privateSettingsService } from "@/lib/privateSettingsService";
 import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { useToast } from "@/components/ui/use-toast";
@@ -142,9 +143,17 @@ export default function Invoices() {
       // Loaded only now: jsPDF and the embedded font are large.
       const [{ buildInvoicePdf, agencyDetails }, { loadLogo }] = await Promise.all([import("@/lib/invoicePdf"), import("@/lib/pdfAssets")]);
       const agency = agencyDetails();
-      const logo = await loadLogo(agency.logoUrl);
+      // Bank details are admin-only, so they are read only when a PDF is made.
+      const [logo, bank] = await Promise.all([
+        loadLogo(agency.logoUrl),
+        privateSettingsService.load().then((result) => result.bank).catch((error) => {
+          console.error("Bank details load failed:", error);
+          toast({ title: "Bank details left out", description: "They could not be loaded, so the PDF was made without them." });
+          return null;
+        }),
+      ]);
       if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
-      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo }).save(`${inv.invoice_number}.pdf`);
+      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo, bank }).save(`${inv.invoice_number}.pdf`);
     } catch (error) {
       console.error("Invoice PDF error:", error);
       toast({ title: "Could not make the PDF", description: error.message || "Please try again.", variant: "destructive" });

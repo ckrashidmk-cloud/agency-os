@@ -212,9 +212,11 @@ export default function EmailSettingsPanel({ section } = {}) {
       }
       setStatus(loadedStatus);
       // Keep anything edited here; take the stored value for the rest.
-      setSettings((current) => rebaseForm(current, savedRef.current, loadedSettings, SETTING_KEYS));
-      setSavedSettings(loadedSettings);
+      // Read the old values now: React may run the updater after the ref changes.
+      const previous = savedRef.current;
       savedRef.current = loadedSettings;
+      setSettings((current) => rebaseForm(current, previous, loadedSettings, SETTING_KEYS));
+      setSavedSettings(loadedSettings);
       setDomainInput(result.status?.senderDomain || "");
       setDomainDetails(result.status?.senderDomainRecords?.length
         ? { name: result.status.senderDomain, status: result.status.senderDomainStatus, records: result.status.senderDomainRecords }

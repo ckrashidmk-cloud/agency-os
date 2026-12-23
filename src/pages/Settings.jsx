@@ -19,6 +19,7 @@ import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldChec
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
 import { emailSettingsService } from "@/lib/emailSettingsService";
 import TechnicalDetails from "@/components/settings/TechnicalDetails";
+import { BANK_FIELDS, BANK_FORM_KEYS, BANK_FORM_LABELS, EMPTY_BANK_FORM, privateSettingsService } from "@/lib/privateSettingsService";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
 import UserSettingsPanel from "@/components/settings/UserSettingsPanel";
@@ -62,6 +63,11 @@ const LANGUAGES = [
 ];
 const DEFAULT_FORM = {
   workspace_name: "Agency OS",
+  legal_name: "",
+  business_address: "",
+  gstin: "",
+  uae_trn: "",
+  website: "",
   agency_email: "",
   agency_phone: "",
   default_language: "en-US",
@@ -77,6 +83,11 @@ const DEFAULT_FORM = {
 const FORM_KEYS = Object.keys(DEFAULT_FORM);
 const FIELD_LABELS = {
   workspace_name: "Workspace name",
+  legal_name: "Legal name",
+  business_address: "Address",
+  gstin: "GSTIN",
+  uae_trn: "UAE TRN",
+  website: "Website",
   agency_email: "Agency contact email",
   agency_phone: "Agency contact phone",
   default_language: "Default language",
@@ -95,6 +106,41 @@ const AUTH_LABELS = {
   email_verification_required: "Require verified email",
   staff_invitations_enabled: "Staff invitations",
 };
+// How each field is tidied before it is saved.
+const CLEAN = {
+  workspace_name: (value) => String(value || "").trim() || "Agency OS",
+  legal_name: (value) => String(value || "").trim(),
+  business_address: (value) => String(value || "").trim().slice(0, 500),
+  gstin: (value) => String(value || "").replace(/\s+/g, "").toUpperCase(),
+  uae_trn: (value) => String(value || "").replace(/\s+/g, ""),
+  website: (value) => String(value || "").trim(),
+  agency_email: (value) => String(value || "").trim(),
+  agency_phone: (value) => String(value || "").trim(),
+  timezone: (value) => String(value || "").trim() || "Asia/Kolkata",
+  currency_display: (value) => (value === "code" ? "code" : "symbol"),
+  proposal_default_terms: (value) => String(value || "").slice(0, 5000),
+};
+const CLEAN_BANK = Object.fromEntries(BANK_FORM_KEYS.map((key) => [key, /_(ifsc|iban|swift)$/.test(key)
+  ? (value) => String(value || "").replace(/\s+/g, "").toUpperCase()
+  : (value) => String(value || "").trim()]));
+
+/** A message for the first changed field that is not valid, or "". */
+function invalidField(changes) {
+  const checks = {
+    agency_email: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Check the agency email: enter a valid email address."],
+    gstin: [/^[0-9]{2}[A-Z0-9]{13}$/, "Check the GSTIN: it has 15 letters and digits, starting with 2 digits."],
+    uae_trn: [/^[0-9]{15}$/, "Check the UAE TRN: it has 15 digits."],
+    website: [/^(https?:\/\/)?[^\s/]+\.[^\s]+$/, "Check the website address, for example agency.com."],
+    india_ifsc: [/^[A-Z]{4}0[A-Z0-9]{6}$/, "Check the IFSC: 11 characters, such as HDFC0001234."],
+    uae_iban: [/^AE[0-9]{21}$/, "Check the IBAN: AE followed by 21 digits."],
+    uae_swift: [/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/, "Check the SWIFT / BIC code: 8 or 11 letters and digits."],
+  };
+  for (const [key, [pattern, message]] of Object.entries(checks)) {
+    if (changes[key] && !pattern.test(changes[key])) return message;
+  }
+  return "";
+}
+
 const formFromSettings = (settings) => ({ ...DEFAULT_FORM, ...settings, enabled_modules: { ...settings.enabled_modules } });
 const DEFAULT_AUTH_SETTINGS = {
   google_login_enabled: true,
@@ -220,6 +266,12 @@ export default function Settings() {
   const [authCheckedAt, setAuthCheckedAt] = useState("");
   const savedAuthRef = useRef(DEFAULT_AUTH_SETTINGS);
   const [authLoaded, setAuthLoaded] = useState(false);
+  // Bank details: admin-only, stored apart from workspace settings.
+  const [bank, setBank] = useState(EMPTY_BANK_FORM);
+  const [bankBaseline, setBankBaseline] = useState(EMPTY_BANK_FORM);
+  const bankBaselineRef = useRef(EMPTY_BANK_FORM);
+  // checking, ready, unavailable (not set up yet) or error.
+  const [bankStatus, setBankStatus] = useState({ state: "checking" });
   // Email sending status for Integrations: checking, ok, issues or unknown (could not check).
   const [emailStatus, setEmailStatus] = useState({ state: "checking" });
 
@@ -231,8 +283,10 @@ export default function Settings() {
   const [authSaveError, setAuthSaveError] = useState("");
   // Newer stored values replace only the fields that have not been edited here.
   useEffect(() => {
-    setForm((current) => rebaseForm(current, previousBaseline.current, baseline, FORM_KEYS));
+    // Read the old values now: React may run the updater after the ref changes.
+    const previous = previousBaseline.current;
     previousBaseline.current = baseline;
+    setForm((current) => rebaseForm(current, previous, baseline, FORM_KEYS));
   }, [baseline]);
 
   const loadWorkflows = async () => {
@@ -285,9 +339,10 @@ export default function Settings() {
       );
       const stored = { ...DEFAULT_AUTH_SETTINGS, ...result.settings };
       // Keep any switches changed here; take the stored value for the rest.
-      setAuthSettings((current) => rebaseForm(current, savedAuthRef.current, stored));
-      setSavedAuthSettings(stored);
+      const previous = savedAuthRef.current;
       savedAuthRef.current = stored;
+      setAuthSettings((current) => rebaseForm(current, previous, stored));
+      setSavedAuthSettings(stored);
       setAuthProviders(result.providers);
       setAuthLoaded(true);
       setAuthCheckedAt(new Date().toLocaleString());
@@ -301,6 +356,28 @@ export default function Settings() {
   };
 
   useEffect(() => { loadAuthSettings(); }, [isAdminUser]);
+
+  const loadBank = async () => {
+    if (!isAdminUser) return;
+    setBankStatus({ state: "checking" });
+    try {
+      const result = await withTimeout(privateSettingsService.load(), "Bank details took too long to load.");
+      if (!result.available) {
+        setBankStatus({ state: "unavailable" });
+        return;
+      }
+      const previous = bankBaselineRef.current;
+      bankBaselineRef.current = result.bank;
+      setBank((current) => rebaseForm(current, previous, result.bank, BANK_FORM_KEYS));
+      setBankBaseline(result.bank);
+      setBankStatus({ state: "ready" });
+    } catch (loadError) {
+      console.error("Bank details load failed:", loadError);
+      setBankStatus({ state: "error", message: loadError?.message || "", technical: loadError?.technical || "" });
+    }
+  };
+
+  useEffect(() => { loadBank(); }, [isAdminUser]);
 
   const loadEmailStatus = async () => {
     setEmailStatus({ state: "checking" });
@@ -354,10 +431,12 @@ export default function Settings() {
   };
 
   const formChanges = changedFields(form, baseline, FORM_KEYS);
-  const formDirty = !isPreview && Object.keys(formChanges).length > 0;
+  const bankChanges = bankStatus.state === "ready" ? changedFields(bank, bankBaseline, BANK_FORM_KEYS) : {};
+  const formDirty = !isPreview && (Object.keys(formChanges).length > 0 || Object.keys(bankChanges).length > 0);
   const authDirty = !isPreview && hasChanges(authSettings, savedAuthSettings, Object.keys(DEFAULT_AUTH_SETTINGS));
   const discardForm = () => {
     setForm(baseline);
+    setBank(bankBaseline);
     setSaveError("");
   };
   useLeaveGuard(formDirty || authDirty, {
@@ -390,8 +469,12 @@ export default function Settings() {
   const handleSave = async ({ currencyConfirmed = false } = {}) => {
     if (saving) return;
     setSaveError("");
-    if (form.agency_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.agency_email)) {
-      setSaveError("Check the agency email: enter a valid email address.");
+    // Only the fields changed on this page are sent, tidied first.
+    const changes = Object.fromEntries(Object.entries(formChanges).map(([key, value]) => [key, CLEAN[key] ? CLEAN[key](value) : value]));
+    const bankEdits = Object.fromEntries(Object.entries(bankChanges).map(([key, value]) => [key, CLEAN_BANK[key](value)]));
+    const invalid = invalidField({ ...changes, ...bankEdits });
+    if (invalid) {
+      setSaveError(invalid);
       return;
     }
     try {
@@ -423,24 +506,40 @@ export default function Settings() {
     }
     setConfirmCurrencyOpen(false);
     setSaving(true);
-    // Only the fields changed on this page are sent, cleaned the same way as before.
-    const clean = {
-      workspace_name: (value) => String(value || "").trim() || "Agency OS",
-      agency_email: (value) => String(value || "").trim(),
-      agency_phone: (value) => String(value || "").trim(),
-      timezone: (value) => String(value || "").trim() || "Asia/Kolkata",
-      currency_display: (value) => (value === "code" ? "code" : "symbol"),
-      proposal_default_terms: (value) => String(value || "").slice(0, 5000),
-    };
-    const changes = Object.fromEntries(Object.entries(formChanges).map(([key, value]) => [key, clean[key] ? clean[key](value) : value]));
+    const failures = [];
     try {
-      await saveSettings(changes, { baseline, labels: FIELD_LABELS });
-      toast({ title: "Settings saved", description: "Workspace configuration has been updated." });
-    } catch (error) {
-      console.error("Workspace settings save failed:", error);
-      setSaveError(error?.message || "Settings could not be saved. Please try again.");
-      // Show the newer values as the baseline; the edits typed here are kept.
-      if (error instanceof SaveConflictError) reloadSettings();
+      if (Object.keys(changes).length) {
+        try {
+          await saveSettings(changes, { baseline, labels: FIELD_LABELS });
+          // Show the tidied values that were saved, such as an upper-case GSTIN.
+          setForm((current) => ({ ...current, ...changes }));
+        } catch (error) {
+          console.error("Workspace settings save failed:", error);
+          failures.push(error?.message || "Settings could not be saved. Please try again.");
+          // Show the newer values as the baseline; the edits typed here are kept.
+          if (error instanceof SaveConflictError) reloadSettings();
+        }
+      }
+      if (Object.keys(bankEdits).length) {
+        try {
+          const saved = await saveWithoutOverwriting({
+            changes: bankEdits,
+            baseline: bankBaseline,
+            labels: BANK_FORM_LABELS,
+            loadStored: async () => (await privateSettingsService.load()).bank,
+            save: (edits, stored) => privateSettingsService.save({ ...stored, ...edits }),
+          });
+          setBank(saved);
+          setBankBaseline(saved);
+          bankBaselineRef.current = saved;
+        } catch (error) {
+          console.error("Bank details save failed:", error);
+          failures.push(error?.message || "Bank details could not be saved. Please try again.");
+          if (error instanceof SaveConflictError) loadBank();
+        }
+      }
+      if (failures.length) setSaveError(failures.join(" "));
+      else toast({ title: "Settings saved", description: "Workspace configuration has been updated." });
     } finally {
       setSaving(false);
     }
@@ -490,12 +589,50 @@ export default function Settings() {
           <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
           <SettingsCard title="Business details" description="How your agency appears in the app and on documents." icon={Check}>
             <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-1.5"><Label htmlFor="settings-legal-name">Legal name</Label><Input id="settings-legal-name" value={form.legal_name || ""} onChange={(event) => update("legal_name", event.target.value)} maxLength={150} placeholder="As registered, for invoices" /></div>
+              <div className="grid gap-1.5"><Label htmlFor="settings-website">Website</Label><Input id="settings-website" type="url" inputMode="url" value={form.website || ""} onChange={(event) => update("website", event.target.value)} maxLength={200} placeholder="agency.com" /></div>
+              <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="settings-address">Address</Label><Textarea id="settings-address" rows={3} value={form.business_address || ""} onChange={(event) => update("business_address", event.target.value)} maxLength={500} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="settings-gstin">GSTIN</Label><Input id="settings-gstin" value={form.gstin || ""} onChange={(event) => update("gstin", event.target.value)} maxLength={20} placeholder="15 characters" autoCapitalize="characters" /></div>
+              <div className="grid gap-1.5"><Label htmlFor="settings-trn">UAE TRN</Label><Input id="settings-trn" inputMode="numeric" value={form.uae_trn || ""} onChange={(event) => update("uae_trn", event.target.value)} maxLength={20} placeholder="15 digits" /></div>
               <div className="grid gap-1.5"><Label htmlFor="settings-workspace-name">Workspace name</Label><Input id="settings-workspace-name" value={form.workspace_name} onChange={(event) => update("workspace_name", event.target.value)} maxLength={100} /></div>
               <div className="grid gap-1.5"><Label htmlFor="settings-email">Agency contact email</Label><Input id="settings-email" type="email" value={form.agency_email} onChange={(event) => update("agency_email", event.target.value)} placeholder="hello@example.com" /></div>
               <div className="grid gap-1.5"><Label htmlFor="settings-phone">Agency contact phone</Label><Input id="settings-phone" type="tel" value={form.agency_phone} onChange={(event) => update("agency_phone", event.target.value)} placeholder="+1 555 0100" /></div>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">Currency and date format apply to shared format helpers throughout the app. Custom branding and colors are managed separately.</p>
+            <p className="mt-4 text-xs text-muted-foreground">The legal name (or the workspace name when it is empty), address, contact details, website and tax numbers print on invoices. Empty ones are left out. INR invoices show the GSTIN and AED invoices the TRN.</p>
             <div className="mt-4"><AdminShortcut to="/branding">Open branding & appearance</AdminShortcut></div>
+          </SettingsCard>
+          <SettingsCard title="Bank details" description="Only admins can see these. INR invoices show the India details and AED invoices the UAE details; other currencies show whichever are filled in." icon={ShieldCheck}>
+            {bankStatus.state === "checking" && <p className="text-sm text-muted-foreground" role="status">Checking…</p>}
+            {bankStatus.state === "unavailable" && <>
+              <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status">Bank details are not set up yet. Ask whoever manages the app's database to run the latest update; until then they cannot be saved.</p>
+              <TechnicalDetails><p>Run supabase/migrations/20270104000000_agency_private_settings.sql. It adds the admin-only agency_private_settings table.</p></TechnicalDetails>
+            </>}
+            {bankStatus.state === "error" && <>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" role="status"><span>{bankStatus.message || "Bank details could not be loaded."}</span><Button variant="outline" size="sm" onClick={loadBank}>Retry</Button></div>
+              {bankStatus.technical && <TechnicalDetails><p>{bankStatus.technical}</p></TechnicalDetails>}
+            </>}
+            {bankStatus.state === "ready" && <div className="grid gap-6 lg:grid-cols-2">
+              {Object.entries(BANK_FIELDS).map(([region, fields]) => (
+                <fieldset key={region} className="min-w-0 space-y-3 rounded-lg border p-4">
+                  <legend className="px-1 text-sm font-medium">{region === "india" ? "India (INR invoices)" : "UAE (AED invoices)"}</legend>
+                  {fields.map(({ key, label }) => {
+                    const formKey = `${region}_${key}`;
+                    return (
+                      <div key={formKey} className="grid gap-1.5">
+                        <Label htmlFor={`bank-${formKey}`}>{label}</Label>
+                        <Input
+                          id={`bank-${formKey}`}
+                          value={bank[formKey]}
+                          onChange={(event) => setBank((current) => ({ ...current, [formKey]: event.target.value }))}
+                          maxLength={key === "account_name" || key === "bank_name" || key === "branch" ? 120 : 40}
+                          autoComplete="off"
+                        />
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              ))}
+            </div>}
           </SettingsCard>
           </fieldset>
       </>

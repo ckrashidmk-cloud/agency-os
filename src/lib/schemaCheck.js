@@ -53,6 +53,11 @@ export const REQUIRED_SCHEMA = {
   "20270103000000_proposal_number_padding.sql": [
     "function:next_proposal_number",
   ],
+  "20270104000000_agency_private_settings.sql": [
+    "table:agency_private_settings",
+    "function:touch_agency_private_settings",
+    "trigger:agency_private_settings_touch",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */
