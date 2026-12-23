@@ -352,7 +352,7 @@ export default function BrandingSettings() {
                         <span className="absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-card" style={{ backgroundColor: preset.secondary }} />
                       </div>
                       <span className="text-[10px] font-medium leading-tight text-center">{preset.label}</span>
-                      <span className="text-[9px] text-amber-500">☀ Light</span>
+                      <span className="text-[9px] text-amber-700 dark:text-amber-400">☀ Light</span>
                     </button>
                     {isCustom && (
                       <button

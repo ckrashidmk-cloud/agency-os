@@ -7,7 +7,7 @@ const CACHED_FIELDS = [
 
 // Every custom property applyTheme can set.
 const THEME_PROPERTIES = [
-  "--primary", "--primary-foreground", "--ring", "--chart-1",
+  "--primary", "--primary-foreground", "--primary-text", "--ring", "--chart-1",
   "--secondary", "--secondary-foreground", "--accent", "--accent-foreground",
   "--background", "--foreground", "--card", "--card-foreground",
   "--popover", "--popover-foreground", "--muted",
@@ -15,6 +15,53 @@ const THEME_PROPERTIES = [
   "--sidebar-accent", "--sidebar-accent-foreground", "--sidebar-ring",
   "--font-heading", "--font-body", "--font-display", "--radius",
 ];
+
+// WCAG contrast helpers, so text on and in the brand colour stays readable.
+function hexToRgb(hex) {
+  const clean = String(hex || "").replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return null;
+  return [0, 2, 4].map((index) => parseInt(clean.slice(index, index + 2), 16) / 255);
+}
+
+function hslToRgb(h, s, l) {
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+
+function relativeLuminance([r, g, b]) {
+  const channel = (value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+export function contrastRatio(rgbA, rgbB) {
+  const [high, low] = [relativeLuminance(rgbA), relativeLuminance(rgbB)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
+}
+
+const WHITE = [1, 1, 1];
+const NEAR_BLACK = [0.07, 0.07, 0.07];
+
+/** Text colour (HSL parts) for text on the brand colour: white or near-black, whichever reads better. */
+export function readableForeground(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return "0 0% 7%";
+  return contrastRatio(rgb, WHITE) >= contrastRatio(rgb, NEAR_BLACK) ? "0 0% 100%" : "0 0% 7%";
+}
+
+/**
+ * The brand colour as text on a light background: same hue and saturation, darkened
+ * only as far as needed for 4.5:1 against white.
+ */
+export function brandTextOnLight(hex) {
+  const [h, sText, lText] = hexToHsl(hex).split(" ");
+  const hue = Number(h);
+  const saturation = parseFloat(sText) / 100;
+  let lightness = parseFloat(lText) / 100;
+  while (lightness > 0 && contrastRatio(hslToRgb(hue, saturation, lightness), WHITE) < 4.5) lightness -= 0.01;
+  return `${hue} ${Math.round(saturation * 100)}% ${Math.max(0, Math.round(lightness * 100))}%`;
+}
 
 export function hexToHsl(hex) {
   hex = (hex || "").replace("#", "");
@@ -76,8 +123,11 @@ export function applyTheme(settings) {
     root.style.setProperty("--sidebar-primary", hsl);
     root.style.setProperty("--sidebar-ring", hsl);
     root.style.setProperty("--chart-1", hsl);
-    root.style.setProperty("--primary-foreground", isDark ? "0 0% 7%" : "0 0% 100%");
-    root.style.setProperty("--sidebar-primary-foreground", isDark ? "0 0% 7%" : "0 0% 100%");
+    // Text on the brand colour: whichever of white or near-black is easier to read.
+    root.style.setProperty("--primary-foreground", readableForeground(settings.primary_hex));
+    root.style.setProperty("--sidebar-primary-foreground", readableForeground(settings.primary_hex));
+    // Brand-coloured text on light backgrounds (used only in light mode, see index.css).
+    root.style.setProperty("--primary-text", brandTextOnLight(settings.primary_hex));
   }
   if (settings.secondary_hex) {
     const secHsl = hexToHsl(settings.secondary_hex);

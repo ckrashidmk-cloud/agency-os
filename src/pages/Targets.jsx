@@ -28,8 +28,8 @@ function IncentiveBar({ achieved, targetTasks, m80, m100, m120 }) {
         ))}
       </div>
       <div className="mt-2 flex justify-between text-xs">
-        <span className={pct >= 80 ? "font-semibold text-amber-500" : "text-muted-foreground"}>80% → {formatCurrency(m80)}</span>
-        <span className={pct >= 100 ? "font-semibold text-emerald-500" : "text-muted-foreground"}>100% → {formatCurrency(m100)}</span>
+        <span className={pct >= 80 ? "font-semibold text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>80% → {formatCurrency(m80)}</span>
+        <span className={pct >= 100 ? "font-semibold text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>100% → {formatCurrency(m100)}</span>
         <span className={pct >= 120 ? "font-semibold text-emerald-600" : "text-muted-foreground"}>120% → {formatCurrency(m120)}</span>
       </div>
     </div>

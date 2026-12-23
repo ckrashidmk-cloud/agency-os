@@ -11,7 +11,10 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
     --primary: 135 100% 40%;
-    --primary-foreground: 0 0% 100%;
+    /* Dark text on the brand green: white was 2.2:1, this is about 9:1 (as in dark mode). */
+    --primary-foreground: 0 0% 7%;
+    /* The brand green as text on light backgrounds: about 5.5:1 on white. */
+    --primary-text: 135 100% 24%;
     --secondary: 220 14% 96%;
     --secondary-foreground: 222 47% 11%;
     --muted: 220 14% 96%;
@@ -36,7 +39,7 @@
     --sidebar-background: 220 14% 96%;
     --sidebar-foreground: 222 47% 11%;
     --sidebar-primary: 135 100% 40%;
-    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-primary-foreground: 0 0% 7%;
     --sidebar-accent: 220 14% 90%;
     --sidebar-accent-foreground: 222 47% 11%;
     --sidebar-border: 220 13% 88%;
@@ -86,5 +89,16 @@
 
   body {
     @apply bg-background text-foreground font-body;
+  }
+}
+
+@layer utilities {
+  /*
+   * Light mode: brand-green text on white was about 2.2:1. Text (only) uses a darker
+   * shade of the same brand colour, at least 4.5:1. Backgrounds and buttons keep the
+   * brand colour. themeUtils sets --primary-text from the workspace's own colour.
+   */
+  :root:not(.dark) .text-primary {
+    color: hsl(var(--primary-text));
   }
 }

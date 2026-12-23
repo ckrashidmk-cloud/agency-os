@@ -13,7 +13,7 @@ const WorkflowStageNode = memo(({ data }) => {
       <div className="space-y-1 p-3">
         {stage.description && <p className="line-clamp-2 text-xs text-muted-foreground">{stage.description}</p>}
         {stage.requires_approval_from_role && stage.requires_approval_from_role !== "none" && (
-          <p className="text-xs text-amber-500">Approval: {stage.requires_approval_from_role}</p>
+          <p className="text-xs text-amber-700 dark:text-amber-400">Approval: {stage.requires_approval_from_role}</p>
         )}
       </div>
       <Handle type="source" position={Position.Right} className="!bg-primary" />
