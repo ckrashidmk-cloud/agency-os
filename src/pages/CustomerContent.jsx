@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { StoredImage, StoredVideo } from "@/components/StoredFile";
 
 const platformNames = (post) => (post.platforms || []).map((value) => PLATFORM_MAP[value]?.label || value).join(", ");
 // Only the client's own approval is "yours"; anything else was approved by the agency.
@@ -18,9 +19,9 @@ const when = (post) => [formatDate(post.publish_date), post.publish_time].filter
 
 function Media({ item, className }) {
   if (item.type === "video") {
-    return <video src={item.url} controls preload="metadata" className={className} aria-label={item.name || "Post video"} />;
+    return <StoredVideo src={item.url} controls preload="metadata" className={className} aria-label={item.name || "Post video"} />;
   }
-  return <img src={item.url} alt={item.name || "Post image"} loading="lazy" className={className} />;
+  return <StoredImage src={item.url} alt={item.name || "Post image"} loading="lazy" className={className} />;
 }
 
 function PostCard({ post, onOpen }) {
@@ -34,9 +35,9 @@ function PostCard({ post, onOpen }) {
       >
         <div className="flex aspect-[4/3] w-full items-center justify-center bg-slate-100">
           {cover?.type === "video"
-            ? <video src={cover.url} muted preload="metadata" className="h-full w-full object-cover" aria-hidden="true" />
+            ? <StoredVideo src={cover.url} muted preload="metadata" className="h-full w-full object-cover" aria-hidden="true" />
             : cover
-              ? <img src={cover.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+              ? <StoredImage src={cover.url} alt="" loading="lazy" className="h-full w-full object-cover" />
               : <ImageOff className="h-8 w-8 text-slate-400" aria-hidden="true" />}
         </div>
         <span className="grid gap-1 p-3">

@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { StoredImage } from "@/components/StoredFile";
 
 import React, { useId, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
@@ -15,8 +16,10 @@ import { Upload, Trash2, ImageIcon } from "lucide-react";
  *   hint       – best size and file type, shown under the image
  *   accept     – file types the picker offers (default: any image)
  *   children   – extra preview shown under the buttons, for example the favicon at real size
+ *   target     – where the file goes: { branding: true } (public branding images, the default)
+ *                or { entity, recordId } (a private file of that record, such as a client logo)
  */
-export default function LogoUploader({ label, value, onChange, aspect = "square", hint = "", accept = "image/*", children }) {
+export default function LogoUploader({ label, value, onChange, aspect = "square", hint = "", accept = "image/*", children, target = { branding: true } }) {
   const inputRef = useRef(null);
   const hintId = useId();
   const [uploading, setUploading] = useState(false);
@@ -32,7 +35,7 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
     setError("");
     setUploading(true);
     try {
-      const result = await db.integrations.Core.UploadFile(file);
+      const result = await db.integrations.Core.UploadFile(file, target);
       onChange(result.file_url || "");
     } catch (e) {
       console.error(e);
@@ -69,7 +72,7 @@ export default function LogoUploader({ label, value, onChange, aspect = "square"
         aria-describedby={hint ? hintId : undefined}
       >
         {value ? (
-          <img src={value} alt={label ?? "uploaded image"} className="h-full w-full rounded-lg object-contain p-2" />
+          <StoredImage src={value} alt={label ?? "uploaded image"} className="h-full w-full rounded-lg object-contain p-2" />
         ) : (
           <>
             {uploading ? (

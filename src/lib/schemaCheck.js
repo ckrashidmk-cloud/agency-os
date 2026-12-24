@@ -85,6 +85,13 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_prevent_deleting_issued_payslip",
     "function:next_payslip_number",
   ],
+  "20270111000000_private_files.sql": [
+    "function:can_read_record",
+    "function:agency_record_exists",
+    "function:portal_media_visible",
+    "function:private_file_entity",
+    "function:admin_set_account_photo",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

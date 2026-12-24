@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { uploadAccountPhoto } from "@/lib/fileStorage";
 import { technicalError } from "@/lib/technicalError";
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,30}$/;
@@ -87,17 +88,12 @@ export const userSettingsService = {
     };
     if (!file || !extensions[file.type]) throw new Error("Choose a JPEG, PNG, WebP, or GIF image.");
     if (file.size > 5 * 1024 * 1024) throw new Error("Profile images must be 5 MB or smaller.");
-    const client = requireSupabase();
-    const extension = extensions[file.type];
-    const path = `${userId}/profile/${crypto.randomUUID()}.${extension}`;
-    const { error: uploadError } = await client.storage.from("agency-assets").upload(path, file, {
-      cacheControl: "3600",
-      contentType: file.type,
-      upsert: false,
-    });
-    if (uploadError) throwSupabaseError(uploadError, "Could not upload your profile image.");
-    const { data } = client.storage.from("agency-assets").getPublicUrl(path);
-    return `${data.publicUrl}?updated=${Date.now()}`;
+    try {
+      // Private: you and active staff can see it, through signed links.
+      return await uploadAccountPhoto(file, userId);
+    } catch (uploadError) {
+      throwSupabaseError(uploadError, "Could not upload your profile image.");
+    }
   },
 
   async updateEmail(email, currentPassword) {

@@ -24,6 +24,7 @@ import { formatCurrency } from "@/lib/format";
 import { CardGridSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
 import RowActions from "@/components/RowActions";
+import { StoredImage } from "@/components/StoredFile";
 
 
 
@@ -219,7 +220,7 @@ export default function Clients() {
                 <div className="flex items-start justify-between">
                   {/* White, padded box: logos keep their shape and stay visible in dark mode. */}
                   {c.logo_url
-                    ? <img src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />
+                    ? <StoredImage src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />
                     : <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10"><Briefcase className="h-5 w-5 text-primary" aria-hidden="true" /></div>}
                   <StatusBadge status={c.status} />
                 </div>

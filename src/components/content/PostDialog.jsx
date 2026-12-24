@@ -23,6 +23,7 @@ import {
   STAFF_STAGES,
 } from "@/lib/postRules";
 import { todayISO } from "@/lib/format";
+import { StoredImage, StoredVideo } from "@/components/StoredFile";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -425,14 +426,14 @@ export default function PostDialog({
                 onChange={(event) => { selectFiles(event.target.files); event.target.value = ""; }}
               />
             </div>
-            <p className="text-xs text-muted-foreground">Images and videos up to 25 MB each are uploaded to the configured agency storage bucket.</p>
+            <p className="text-xs text-muted-foreground">Images and videos up to 25 MB each. They are private: only people who can open this post, and the client when it is sent for approval, can see them.</p>
             {(liveAssets.length > 0 || files.length > 0) && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {liveAssets.map((asset) => (
                   <div key={asset.id} className="relative overflow-hidden rounded-lg border border-border">
                     {asset.asset_type === "video"
-                      ? <video src={asset.file_url} controls className="h-28 w-full object-cover" />
-                      : <img src={asset.file_url} alt={asset.file_name || "Post media"} className="h-28 w-full object-cover" />}
+                      ? <StoredVideo src={asset.file_url} controls className="h-28 w-full object-cover" />
+                      : <StoredImage src={asset.file_url} alt={asset.file_name || "Post media"} className="h-28 w-full object-cover" />}
                     {/* Same rule as the database: admins, or staff on their own unlocked post. */}
                     {canDeleteMedia(post, { isAdmin, userId: currentUserId }) && <Button type="button" size="icon" variant="destructive" className="absolute right-1 top-1 h-7 w-7" aria-label={`Remove ${asset.file_name || "media"}`} onClick={() => setRemovedAssetIds((current) => [...current, asset.id])}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>

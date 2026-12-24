@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatusBadge } from "@/components/Badges";
 import { formatDate, todayISO } from "@/lib/format";
 import { CalendarDays, Clock3, FolderKanban, ListTodo, Mail, MapPin, Phone, UserRound } from "lucide-react";
+import { StoredImage } from "@/components/StoredFile";
 
 function profileOf(user) {
   return { ...user, ...(user?.data || {}) };
@@ -86,7 +87,7 @@ export default function StaffProfileDialog({
         <SheetHeader className="border-b border-border px-5 py-5 pr-14">
           <div className="flex items-start gap-3">
             {profile.profile_photo_url
-              ? <img src={profile.profile_photo_url} alt="" className="h-12 w-12 rounded-full object-cover" />
+              ? <StoredImage src={profile.profile_photo_url} alt="" className="h-12 w-12 rounded-full object-cover" />
               : <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{(profile.full_name || profile.email || "U").slice(0, 1).toUpperCase()}</div>}
             <div className="min-w-0 flex-1">
               <SheetTitle className="text-left">{profile.full_name || "Staff member"}</SheetTitle>

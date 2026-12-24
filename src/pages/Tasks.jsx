@@ -491,7 +491,7 @@ export default function Tasks() {
         const fileKey = `${id}:${file.name}:${file.size}:${file.lastModified}`;
         let fileUrl = uploadedFileUrls.current.get(fileKey);
         if (!fileUrl) {
-          const result = await db.integrations.Core.UploadFile(file);
+          const result = await db.integrations.Core.UploadFile(file, { entity: "Task", recordId: id });
           if (!result?.file_url) throw new Error(`Upload did not return a URL for ${file.name}.`);
           fileUrl = result.file_url;
           uploadedFileUrls.current.set(fileKey, fileUrl);

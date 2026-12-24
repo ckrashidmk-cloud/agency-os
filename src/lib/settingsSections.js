@@ -49,6 +49,7 @@ export const SETTINGS_GROUPS = [
     adminOnly: true,
     sections: [
       { id: "integrations", label: "Integrations" },
+      { id: "files", label: "Files" },
       { id: "import", label: "Import old records" },
     ],
   },

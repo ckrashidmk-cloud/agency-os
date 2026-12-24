@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
 import { APP_MODULES, useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
-import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, GitBranch, KeyRound, Plug, ShieldCheck, Users, Workflow, RefreshCw, Shield, ExternalLink, FolderLock } from "lucide-react";
 import { migrateLegacyBrowserRecords } from "@/lib/legacyDataMigration";
 import { emailSettingsService } from "@/lib/emailSettingsService";
 import TechnicalDetails from "@/components/settings/TechnicalDetails";
@@ -29,6 +29,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { currencyOptionLabel, currencySymbol, formatCurrency } from "@/lib/format";
 import { recordsWithOtherBase } from "@/lib/money";
 import { PREFIX_PATTERN, sampleNumber } from "@/lib/invoices";
+import FileMigrationPanel from "@/components/settings/FileMigrationPanel";
 
 // Records that can store a base amount in the workspace currency.
 const BASE_AMOUNT_ENTITIES = [
@@ -923,7 +924,7 @@ export default function Settings() {
             <TechnicalDetails>
               <p>Email is sent through Resend by the manage-email-settings Edge Function; its status comes from that function's check.</p>
               {emailStatus.state === "unknown" && (emailStatus.technical || emailStatus.error) && <p>Last email check failed: {emailStatus.technical || emailStatus.error}</p>}
-              <p>Uploads are stored in the agency-assets Supabase Storage bucket.</p>
+              <p>New uploads are private, in the agency-files Storage bucket; branding images are in the public agency-branding bucket. See Settings › Files.</p>
               <p>Invoice payments use the create-checkout-session and stripe-webhook Edge Functions, with keys kept as Edge Function secrets.</p>
             </TechnicalDetails>
           </SettingsCard>
@@ -932,6 +933,14 @@ export default function Settings() {
           </SettingsCard>
           </fieldset>
       </>
+    ),
+    "files": () => (
+      <SettingsCard title="Files" description="Where uploaded files are kept, and who can open them." icon={FolderLock}>
+        <FileMigrationPanel />
+        <TechnicalDetails>
+          <p>Private files are in the agency-files Storage bucket, under &lt;record type&gt;/&lt;record id&gt;/&lt;uploader&gt;/, and open through signed links (1 hour on screen, 10 minutes when opened). Branding images are in the public agency-branding bucket. The old agency-assets bucket stays public until its closing migration runs; originals are never deleted. Storage rules: {"20270111000000_private_files.sql"}.</p>
+        </TechnicalDetails>
+      </SettingsCard>
     ),
     "import": () => (
       <>

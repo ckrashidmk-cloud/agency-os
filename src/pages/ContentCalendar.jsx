@@ -1,3 +1,4 @@
+import { StoredImage } from "@/components/StoredFile";
 import { db } from "@/lib/dataClient";
 import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -491,9 +492,12 @@ export default function ContentCalendar() {
     for (const file of filesToUpload) {
       const uploadKey = `${file.name}:${file.size}:${file.lastModified}`;
       if (uploadedMediaRef.current.has(uploadKey)) continue;
-      const result = await db.integrations.Core.UploadFile(file);
+      // The media record's id is chosen first, so the file is stored under it.
+      const assetId = crypto.randomUUID();
+      const result = await db.integrations.Core.UploadFile(file, { entity: "MediaAsset", recordId: assetId });
       if (!result?.file_url) throw new Error(`Upload did not return a file URL for ${file.name}.`);
       await db.entities.MediaAsset.create({
+        id: assetId,
         post_id: postId,
         file_url: result.file_url,
         asset_type: file.type.startsWith("video/") ? "video" : "image",
@@ -812,7 +816,7 @@ export default function ContentCalendar() {
           {selectedClient !== ALL_CLIENTS && selectedClientRecord && (
             <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
               {selectedClientRecord.logo_url
-                ? <img src={selectedClientRecord.logo_url} alt="" className="h-6 w-6 rounded-full object-cover" />
+                ? <StoredImage src={selectedClientRecord.logo_url} alt="" className="h-6 w-6 rounded-full object-cover" />
                 : <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-900">{selectedClientRecord.company_name?.[0] || "C"}</span>}
               <span>{selectedClientRecord.status || "active"}</span>
               {selectedClientRecord.account_manager_id && <span>· {lookups.userMap[selectedClientRecord.account_manager_id]?.full_name || "Account manager assigned"}</span>}

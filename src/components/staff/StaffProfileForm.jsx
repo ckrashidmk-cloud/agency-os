@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import { StoredImage } from "@/components/StoredFile";
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -104,7 +105,7 @@ export default function StaffProfileForm({ open, onOpenChange, user, remoteProfi
     try {
       let profilePhoto = form.profile_photo_url || "";
       if (photoFile) {
-        const uploaded = await db.integrations.Core.UploadFile(photoFile);
+        const uploaded = await db.integrations.Core.UploadFile(photoFile, { entity: "User", recordId: user.id });
         if (!uploaded?.file_url) throw new Error("Photo upload did not return a file URL.");
         profilePhoto = uploaded.file_url;
       }
@@ -169,7 +170,7 @@ export default function StaffProfileForm({ open, onOpenChange, user, remoteProfi
               <div className="sm:col-span-2">
                 <Label>Profile photo</Label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-3">
-                  {form.profile_photo_url && <img src={form.profile_photo_url} alt="Profile preview" className="h-12 w-12 rounded-full object-cover" />}
+                  {form.profile_photo_url && <StoredImage src={form.profile_photo_url} alt="Profile preview" className="h-12 w-12 rounded-full object-cover" />}
                   <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => document.getElementById("staff-profile-photo")?.click()}><Upload className="h-4 w-4" />{photoFile ? photoFile.name : "Upload photo"}</Button>
                   {(photoFile || form.profile_photo_url) && <Button type="button" variant="ghost" size="icon" aria-label="Remove profile photo" onClick={() => { setPhotoFile(null); set("profile_photo_url", ""); }}><X className="h-4 w-4" /></Button>}
                   <input id="staff-profile-photo" type="file" accept="image/*" className="sr-only" onChange={choosePhoto} />

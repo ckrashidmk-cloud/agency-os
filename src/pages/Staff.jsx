@@ -28,6 +28,7 @@ import RemoteWorkPanel from "@/components/staff/RemoteWorkPanel";
 import { ListSkeleton, LoadErrorPanel, SummarySkeleton } from "@/components/LoadingState";
 import { useSearchParams } from "react-router-dom";
 import SummaryRow from "@/components/SummaryRow";
+import { StoredImage } from "@/components/StoredFile";
 
 
 const ALL = "__all__";
@@ -738,7 +739,7 @@ export default function Staff() {
                     const assignedHours = openTasks.reduce((sum, task) => sum + (Number(task.estimated_hours) || 0), 0);
                     return <article key={member.id} className="min-w-0 rounded-xl border border-emerald-950/10 bg-card p-4 shadow-sm transition hover:shadow-md">
                       <div className="flex items-start gap-3">
-                        {profile.profile_photo_url ? <img src={profile.profile_photo_url} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">{(profile.full_name || profile.email || "U").slice(0, 1).toUpperCase()}</div>}
+                        {profile.profile_photo_url ? <StoredImage src={profile.profile_photo_url} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">{(profile.full_name || profile.email || "U").slice(0, 1).toUpperCase()}</div>}
                         <div className="min-w-0 flex-1"><button className="truncate text-left font-semibold hover:text-emerald-800 focus-visible:underline" onClick={() => setSelectedUser(member)}>{profile.full_name || "Unnamed staff"}</button><p className="truncate text-xs text-muted-foreground">{profile.email || "No login email"}</p></div>
                         <StatusBadge status={status} label={staffStatusLabel(status)} />
                       </div>

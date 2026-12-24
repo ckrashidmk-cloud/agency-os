@@ -11,6 +11,7 @@ import {
 import { PLATFORM_MAP } from "./platforms";
 import LateBadge from "./LateBadge";
 import { todayISO } from "@/lib/format";
+import { StoredImage } from "@/components/StoredFile";
 
 function PostDot({ post }) {
   const plat = PLATFORM_MAP[post.platform] || { label: post.platform || "Social", color: "#6B7280" };
@@ -33,7 +34,7 @@ function PostDot({ post }) {
       title={`${post.title}${time ? ` at ${time}` : ""} — ${[plat.label, ...extraPlatforms.map((value) => PLATFORM_MAP[value]?.label || value)].join(", ")} · ${statusLabel}`}
       className="flex gap-1.5 rounded-md border border-border/70 bg-card p-1 text-left text-[10px] text-foreground shadow-sm transition hover:border-primary/40 hover:shadow"
     >
-      {media && <img src={media} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />}
+      {media && <StoredImage src={media} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />}
       <span className="min-w-0">
         <span className="block truncate font-semibold">{time && <span className="mr-1 text-primary">{time}</span>}{post.title}</span>
         <span className="block truncate text-muted-foreground">

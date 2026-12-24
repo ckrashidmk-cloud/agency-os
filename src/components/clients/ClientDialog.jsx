@@ -99,8 +99,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     setCustomBudgetTypes(loadCustomBudgetTypes());
   }, []);
 
+  // A new client gets its id now, so its logo can be stored under it before the first save.
+  const [draftId, setDraftId] = useState(() => client?.id || crypto.randomUUID());
   useEffect(() => {
     if (!open) return;
+    setDraftId(client?.id || crypto.randomUUID());
     setPortalClient(client);
     if (client) {
       setForm({
@@ -241,6 +244,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       currency: form.currency === "__default__" ? null : form.currency,
       billing_address: String(form.billing_address || "").trim(),
       tax_id: String(form.tax_id || "").replace(/\s+/g, "").toUpperCase(),
+      ...(client?.id ? {} : { id: draftId }),
     };
     if (!isAdmin) {
       // Leave the stored values untouched.
@@ -522,7 +526,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
           <section className="grid gap-3 rounded-lg border border-border p-3">
             <h3 className="text-sm font-semibold">Content planning</h3>
-            <LogoUploader label="Client logo" value={form.logo_url || ""} onChange={(value) => set("logo_url", value)} />
+            <LogoUploader label="Client logo" value={form.logo_url || ""} onChange={(value) => set("logo_url", value)} target={{ entity: "Client", recordId: client?.id || draftId }} />
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="client-content-target">Monthly content target</Label>

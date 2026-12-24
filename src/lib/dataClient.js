@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { uploadBrandingImage, uploadPrivateFile } from "@/lib/fileStorage";
 
 const FILE_BUCKET = "agency-assets";
 
@@ -157,22 +158,21 @@ export const db = {
   },
   integrations: {
     Core: {
-      UploadFile: async (file) => {
-        const client = requireSupabase();
-        if (!(file instanceof File)) throw new Error("Choose a valid file to upload.");
-        const userResult = await client.auth.getUser();
-        if (userResult.error) throw userResult.error;
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const path = `${userResult.data.user.id}/${crypto.randomUUID()}-${safeName}`;
-        const { error } = await client.storage.from(FILE_BUCKET).upload(path, file, {
-          cacheControl: "3600",
-          contentType: file.type || "application/octet-stream",
-          upsert: false,
-        });
-        if (error) throw error;
-        const { data } = client.storage.from(FILE_BUCKET).getPublicUrl(path);
-        return { file_url: data.publicUrl, file_name: file.name, file_key: path };
+      /**
+       * Upload a file. `target` says where it belongs:
+       *  - { entity, recordId }: a private file of that record (Task, MediaAsset, Client, User, Expense);
+       *  - { branding: true }: a public branding image (admins only).
+       * file_url is what to store: a private reference, or the branding image's public link.
+       */
+      UploadFile: async (file, target = {}) => {
+        if (target.branding) {
+          const url = await uploadBrandingImage(file);
+          return { file_url: url, file_name: file.name };
+        }
+        if (!target.entity) throw new Error("Choose which record the file belongs to.");
+        return uploadPrivateFile(file, target);
       },
+      /** Older expense receipts: a path in the old bucket. Newer files are signed with signedUrl(). */
       CreateFileSignedUrl: async ({ file_uri }) => {
         const client = requireSupabase();
         const { data, error } = await client.storage.from(FILE_BUCKET).createSignedUrl(file_uri, 3600);

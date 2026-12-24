@@ -37,4 +37,16 @@ describe("image uploader", () => {
     await user.upload(input, new File(["x"], "icon.png", { type: "image/png" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Upload failed");
   });
+
+  it("branding images go to the public bucket; a client logo goes to that client's private folder", async () => {
+    const user = userEvent.setup();
+    mocks.upload.mockResolvedValue({ file_url: "x" });
+    const { rerender } = render(<LogoUploader label="Main Logo" value="" onChange={vi.fn()} />);
+    const file = new File(["x"], "logo.png", { type: "image/png" });
+    await user.upload(document.querySelector('input[type="file"]'), file);
+    expect(mocks.upload).toHaveBeenLastCalledWith(file, { branding: true });
+    rerender(<LogoUploader label="Client logo" value="" onChange={vi.fn()} target={{ entity: "Client", recordId: "c1" }} />);
+    await user.upload(document.querySelector('input[type="file"]'), file);
+    expect(mocks.upload).toHaveBeenLastCalledWith(file, { entity: "Client", recordId: "c1" });
+  });
 });

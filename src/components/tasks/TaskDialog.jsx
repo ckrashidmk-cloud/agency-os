@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/components/ui/use-toast";
 import { ChevronDown, FileText, Plus, Trash2, Upload, X } from "lucide-react";
+import { StoredFileLink } from "@/components/StoredFile";
 
 const STATUSES = ["todo", "in_progress", "review", "done", "blocked"];
 const PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -370,7 +371,7 @@ export default function TaskDialog({
                 {(form.attachments || []).map((attachment, index) => (
                   <div key={attachment.url || index} className="flex items-center gap-2 rounded-md bg-muted/50 px-2.5 py-2 text-sm">
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <a className="min-w-0 flex-1 truncate hover:text-primary" href={attachment.url} target="_blank" rel="noreferrer">{attachment.name || attachment.url}</a>
+                    <StoredFileLink className="min-w-0 flex-1 truncate hover:text-primary" href={attachment.url}>{attachment.name || "Attachment"}</StoredFileLink>
                     <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label="Remove attachment" onClick={() => set("attachments", form.attachments.filter((_, itemIndex) => itemIndex !== index))}><X className="h-4 w-4" /></Button>
                   </div>
                 ))}

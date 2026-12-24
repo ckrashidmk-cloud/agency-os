@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { AlertCircle, Check, Eye, EyeOff, KeyRound, Loader2, LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
+import { StoredImage } from "@/components/StoredFile";
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,30}$/;
 
@@ -335,7 +336,7 @@ export default function UserSettingsPanel({ section } = {}) {
       <SettingsCard title="Account profile" description="Update your display name and profile photo. Your assigned role is controlled by the administrator system." icon={UserRound}>
         <div className="flex flex-wrap items-center gap-4">
           {profile?.avatar_url
-            ? <img src={profile.avatar_url} alt="Profile" className="h-16 w-16 rounded-full border object-cover" />
+            ? <StoredImage src={profile.avatar_url} alt="Profile" className="h-16 w-16 rounded-full border object-cover" />
             : <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-xl font-semibold text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">{(profile?.display_name || user?.email || "U").slice(0, 1).toUpperCase()}</div>}
           <div className="min-w-[200px] flex-1">
             <Label htmlFor="account-avatar">Profile photo</Label>

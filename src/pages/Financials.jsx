@@ -37,6 +37,7 @@ import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isRealInvoice } from "@/lib/invoices";
+import { isFileRef, legacyPath, openStoredFile } from "@/lib/fileStorage";
 
 
 
@@ -205,9 +206,14 @@ export default function Financials() {
 
   const viewReceipt = async (uri) => {
     try {
-      const { signed_url } = await db.integrations.Core.CreateFileSignedUrl({ file_uri: uri });
-      window.open(signed_url, "_blank");
-    } catch (e) { console.error(e); }
+      if (isFileRef(uri)) { await openStoredFile(uri); return; }
+      // Older receipts: a path in the old bucket.
+      const { signed_url } = await db.integrations.Core.CreateFileSignedUrl({ file_uri: legacyPath(uri) || uri });
+      if (!window.open(signed_url, "_blank")) throw new Error("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+    } catch (e) {
+      console.error(e);
+      toast({ title: "Could not open the receipt", description: e?.message || "Please try again.", variant: "destructive" });
+    }
   };
 
   const firstLoad = loading && loadedKeys.length === 0;

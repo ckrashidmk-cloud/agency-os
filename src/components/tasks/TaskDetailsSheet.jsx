@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatDate } from "@/lib/format";
+import { StoredFileLink } from "@/components/StoredFile";
 
 function readList(value) {
   try {
@@ -203,7 +204,7 @@ export default function TaskDetailsSheet({
           {subtasks.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">Subtasks</h3><ul className="space-y-2">{subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 text-sm text-muted-foreground"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{item.title}</li>)}</ul></section>}
 
           {attachments.length > 0 && (
-            <section><h3 className="mb-2 text-sm font-semibold">Attachments</h3><div className="space-y-2">{attachments.map((attachment, index) => <a key={attachment.url || index} href={attachment.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm hover:bg-muted/40"><FileText className="h-4 w-4 text-muted-foreground" /><span className="flex-1 truncate">{attachment.name || attachment.url}</span><ExternalLink className="h-3.5 w-3.5 text-muted-foreground" /></a>)}</div></section>
+            <section><h3 className="mb-2 text-sm font-semibold">Attachments</h3><div className="space-y-2">{attachments.map((attachment, index) => <StoredFileLink key={attachment.url || index} href={attachment.url} className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-sm hover:bg-muted/40"><FileText className="h-4 w-4 text-muted-foreground" /><span className="flex-1 truncate">{attachment.name || "Attachment"}</span><ExternalLink className="h-3.5 w-3.5 text-muted-foreground" /></StoredFileLink>)}</div></section>
           )}
           {task.reference_links && (
             <section><h3 className="mb-2 text-sm font-semibold">Reference links</h3><div className="space-y-1.5">{task.reference_links.split(/\s+/).filter(Boolean).map((url) => <a key={url} href={url} target="_blank" rel="noreferrer" className="flex items-center gap-2 truncate text-sm text-emerald-700 hover:underline dark:text-emerald-300"><ExternalLink className="h-3.5 w-3.5 shrink-0" />{url}</a>)}</div></section>
