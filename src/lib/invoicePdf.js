@@ -45,8 +45,8 @@ const quantityText = (line) => {
  * Build the invoice PDF. Returns the jsPDF document (the caller saves it).
  * @param {object} invoice  A saved invoice, or on-screen data (then pass `totals`).
  */
-export function buildInvoicePdf(invoice, client, agency = agencyDetails(), { logo = null, doc: given, bank = null, totals } = {}) {
-  const model = invoiceDocument(invoice, totals || storedTotals(invoice), { client, agency, bank });
+export function buildInvoicePdf(invoice, client, agency = agencyDetails(), { logo = null, doc: given, bank = null, totals, payments = null } = {}) {
+  const model = invoiceDocument(invoice, totals || storedTotals(invoice), { client, agency, bank, payments });
   const money = (value) => pdfAmount(value, model.currency);
   const doc = usePdfFont(given || new jsPDF());
   const bold = (on) => doc.setFont(PDF_FONT, on ? "bold" : "normal");
@@ -164,6 +164,13 @@ export function buildInvoicePdf(invoice, client, agency = agencyDetails(), { log
     y += 5;
     paragraph(text);
   };
+  if (model.schedule.length) {
+    section("Payment schedule", model.schedule.map((part) => [
+      part.label,
+      money(part.amount),
+      part.due_date ? `due ${formatDate(part.due_date)}` : "",
+    ].filter(Boolean).join(" · ")).join("\n"));
+  }
   section("Payment terms", model.paymentTerms);
   section("Notes", model.notes);
   section("Terms", model.terms);

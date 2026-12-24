@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { currencyCode, currencyLabel, formatCurrency } from "@/lib/format";
 import { currencyForClient, exchangeFields, recordCurrency } from "@/lib/money";
 import ExchangeRateFields from "@/components/ExchangeRateFields";
+import { canTakePayments } from "@/lib/payments";
 import { INCOME_SOURCES, localDateString, maxIncomeDate, validateIncome } from "@/lib/income";
 
 const NO_CLIENT = "__no_client__";
@@ -67,7 +68,9 @@ export default function IncomeDialog({ open, onOpenChange, income, clients = [],
     setForm((current) => ({ ...current, client_id: clientId, currency: isSaved ? current.currency : currencyFor(clientId, current.invoice_id) }));
   };
 
-  const clientInvoices = invoices.filter((invoice) => !form.client_id || invoice.client_id === form.client_id);
+  // Payments go only on sent invoices (not drafts, proformas or cancelled ones); the
+  // database refuses one above the balance.
+  const clientInvoices = invoices.filter((invoice) => (canTakePayments(invoice) || invoice.id === income?.invoice_id) && (!form.client_id || invoice.client_id === form.client_id));
 
   const chooseInvoice = (value) => {
     const invoiceId = value === NO_INVOICE ? "" : value;

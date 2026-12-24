@@ -108,6 +108,7 @@ export default function Financials() {
       income: 0,
       expenses: 0,
       tax: 0,
+      tds: 0,
     });
   }
 
@@ -117,9 +118,9 @@ export default function Financials() {
   const income = incomeItems(invoices.filter((invoice) => invoice.status === "paid"), incomeEntries, undefined, { invoices });
   // Same month rule as Targets (incomeForMonth), so both pages agree.
   // Income and profit leave tax out: it is collected for the government, not earned.
-  income.items.forEach(({ date, net, tax }) => {
+  income.items.forEach(({ date, net, tax, tds = 0 }) => {
     const m = months.find((month) => month.key === monthOf(date));
-    if (m) { m.income += net; m.tax += tax; }
+    if (m) { m.income += net; m.tax += tax; m.tds += tds; }
   });
   const rateNotices = [
     ...missingRateNotices(income.missingInvoices, { one: "paid invoice", many: "paid invoices" }),
@@ -138,6 +139,8 @@ export default function Financials() {
   const monthIncome = currentMonth.income;
   const monthExpenses = currentMonth.expenses;
   const monthTax = Math.round(currentMonth.tax * 100) / 100;
+  // TDS the clients deducted counts as income, but is not cash received.
+  const monthTds = Math.round(currentMonth.tds * 100) / 100;
   const netProfit = monthIncome - monthExpenses;
 
   // Category breakdown (all expenses)
@@ -227,7 +230,7 @@ export default function Financials() {
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
       <SummaryRow label="Financial summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" hint="Without tax" {...statState("invoices", "income")} />
+        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" hint={monthTds > 0 ? `Without tax · includes ${formatCurrency(monthTds)} TDS deducted` : "Without tax"} {...statState("invoices", "income")} />
         <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" {...statState("expenses")} />
         <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} {...statState("invoices", "income", "expenses")} />
         <StatCard label={`Tax collected · ${currentMonth.label}`} value={formatCurrency(monthTax)} icon={Receipt} hint="GST or VAT, not income" {...statState("invoices", "income")} />

@@ -77,6 +77,16 @@ export default function InvoicePreview({ model, logoUrl = "" }) {
         </dl>
 
         <p className="mt-3"><span className="font-semibold">Amount in words: </span>{model.amountWords}</p>
+        {model.schedule?.length > 0 && (
+          <div className="mt-3">
+            <p className="font-semibold">Payment schedule</p>
+            <ul className="text-slate-700">
+              {model.schedule.map((part, index) => (
+                <li key={index}>{[part.label, money(part.amount), part.due_date ? `due ${formatDate(part.due_date)}` : ""].filter(Boolean).join(" · ")}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {[["Payment terms", model.paymentTerms], ["Notes", model.notes], ["Terms", model.terms]].filter(([, text]) => text).map(([title, text]) => (
           <div key={title} className="mt-3">
             <p className="font-semibold">{title}</p>

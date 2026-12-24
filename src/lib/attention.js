@@ -5,6 +5,7 @@ import { isAssignedTo, postStage } from "@/lib/postRules";
 import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
 import { effectiveStatus, isRealProposal, needsFollowUp } from "@/lib/proposals";
 import { isBeforeToday, todayISO } from "@/lib/format";
+import { paymentsDue } from "@/lib/payments";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -84,13 +85,19 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       label: (count) => plural(count, "proposal has expired", "proposals have expired"),
       to: "/proposals?filter=expired",
     }] : []),
+    ...(isAdmin && "invoices" in lists ? [{
+      key: "payments_due", list: "invoices", needs: "income", what: "payments due",
+      count: (invoices) => paymentsDue(invoices, lists.income, today).length,
+      label: (count) => plural(count, "invoice has a payment due", "invoices have a payment due"),
+      to: "/invoices?filter=payments_due",
+    }] : []),
   ];
 
   const items = [];
   const unchecked = [];
   for (const check of checks) {
     const list = lists[check.list];
-    if (!Array.isArray(list)) {
+    if (!Array.isArray(list) || (check.needs && !Array.isArray(lists[check.needs]))) {
       unchecked.push(check.what);
       continue;
     }

@@ -56,22 +56,55 @@ Deno.serve(async (request) => {
   if (eventError?.code === "23505") return Response.json({ received: true, duplicate: true });
   if (eventError) return Response.json({ error: "Could not record webhook event." }, { status: 500 });
 
+  // If recording fails, forget the event so Stripe's retry is processed, not skipped as a duplicate.
+  const fail = async (message: string) => {
+    await service.from("stripe_webhook_events").delete().eq("id", event.id);
+    return Response.json({ error: message }, { status: 500 });
+  };
+
   if (["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type)) {
     const session = event.data?.object;
     const invoiceId = session?.client_reference_id || session?.metadata?.invoice_id;
     if (invoiceId && session?.payment_status === "paid") {
       const { data: invoiceRow, error: loadError } = await service
         .from("agency_records").select("payload").eq("entity", "Invoice").eq("record_id", invoiceId).maybeSingle();
-      if (loadError) return Response.json({ error: "Could not load the invoice for the payment event." }, { status: 500 });
+      if (loadError) return fail("Could not load the invoice for the payment event.");
       if (invoiceRow) {
-        const { error: updateError } = await service
-          .from("agency_records")
-          .update({
-            payload: { ...invoiceRow.payload, status: "paid", paid_date: await workspaceToday(service) },
-            updated_at: new Date().toISOString(),
-          })
-          .eq("entity", "Invoice").eq("record_id", invoiceId);
-        if (updateError) return Response.json({ error: "Could not update the invoice after payment." }, { status: 500 });
+        // A Stripe payment is recorded as a Card payment (an Income record linked to the
+        // invoice). Its id comes from the checkout session, so the same payment can never
+        // be recorded twice, even when the completed and async events both arrive.
+        // The database then marks the invoice paid once nothing is owed.
+        const invoice = invoiceRow.payload || {};
+        const amount = Math.round(Number(session.amount_total || 0)) / 100;
+        const paymentDate = await workspaceToday(service);
+        const { data: receiptNumber, error: numberError } = await service.rpc("next_receipt_number", { prefix: "RCT", payment_date: paymentDate });
+        if (numberError) console.error("Receipt number failed:", numberError.code);
+        const recordId = `stripe-${session.id}`;
+        const payload = {
+          id: recordId,
+          invoice_id: invoiceId,
+          client_id: invoice.client_id || null,
+          source: "invoice_payment",
+          amount,
+          tds_amount: 0,
+          date_received: paymentDate,
+          payment_type: "final",
+          method: "card",
+          reference: String(session.payment_intent || session.id),
+          note: "Paid online with Stripe",
+          currency: invoice.currency || String(session.currency || "").toUpperCase() || null,
+          stripe_session_id: session.id,
+          ...(receiptNumber ? { receipt_number: receiptNumber } : {}),
+          created_date: new Date().toISOString(),
+        };
+        const { error: insertError } = await service.from("agency_records").insert({ entity: "Income", record_id: recordId, payload });
+        if (insertError?.code === "23505") return Response.json({ received: true, duplicate: true });
+        if (insertError?.code === "23514") {
+          // More than the balance: the database refused it. Record nothing, and say so in the logs.
+          console.error("Stripe payment is more than the invoice balance:", invoiceId);
+          return Response.json({ received: true, refused: "more than the balance" });
+        }
+        if (insertError) return fail("Could not record the payment.");
       }
     }
   }

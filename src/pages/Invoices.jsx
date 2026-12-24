@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
@@ -8,11 +8,13 @@ import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
-import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee, Copy, Pencil, Star, Trash2 } from "lucide-react";
+import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee, Copy, Pencil, Star, Trash2, Wallet } from "lucide-react";
 import { formatCurrency, formatDate, todayISO } from "@/lib/format";
 import { privateSettingsService } from "@/lib/privateSettingsService";
-import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInvoices } from "@/lib/money";
-import { countsInTotals, displayNumber, isProforma, isRealInvoice, storedTotals, templateFields } from "@/lib/invoices";
+import { incomeItems, missingRateNotices, recordCurrency, sumInvoices, sumOpenBalances } from "@/lib/money";
+import { canTakePayments, invoicePaymentState, paymentsDue } from "@/lib/payments";
+import { usePaymentActions } from "@/components/invoices/usePaymentActions";
+import { countsInTotals, displayNumber, isProforma, isRealInvoice, round2, storedTotals, templateFields } from "@/lib/invoices";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { useToast } from "@/components/ui/use-toast";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -20,12 +22,13 @@ import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 
-const OPEN_STATUSES = ["sent", "viewed", "overdue"];
+const STATUS_LABELS = { part_paid: "Part paid" };
 
 export default function Invoices() {
   const lookups = useLookups();
-  const navigate = useNavigate();
   const [records, setRecords] = useState([]);
+  const [incomeEntries, setIncomeEntries] = useState([]);
+  const [incomeLoaded, setIncomeLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [invoicesLoaded, setInvoicesLoaded] = useState(false);
   const [loadFailures, setLoadFailures] = useState([]);
@@ -35,19 +38,25 @@ export default function Invoices() {
   // ?missing_rate=1 (from the totals notices) lists only invoices left out of totals.
   const [searchParams, setSearchParams] = useSearchParams();
   const missingOnly = searchParams.get("missing_rate") === "1";
-  const showMissingOnly = (on) => setSearchParams((params) => {
+  // ?filter=check_payments | payments_due (from Dashboard "Needs attention").
+  const filter = searchParams.get("filter") || "";
+  const setParam = (key, value) => setSearchParams((params) => {
     const next = new URLSearchParams(params);
-    if (on) next.set("missing_rate", "1"); else next.delete("missing_rate");
+    if (value) next.set(key, value); else next.delete(key);
     return next;
   }, { replace: true });
+  const showMissingOnly = (on) => setParam("missing_rate", on ? "1" : "");
 
   const load = async () => {
     setLoading(true);
     try {
       const { values, failed } = await loadSettled({
         invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 500) },
+        // Payments are Income records linked to invoices.
+        income: { label: "Payments", load: () => db.entities.Income.list("-date_received", 2000) },
       });
       if ("invoices" in values) { setRecords(values.invoices || []); setInvoicesLoaded(true); }
+      if ("income" in values) { setIncomeEntries(values.income || []); setIncomeLoaded(true); }
       setLoadFailures(failed);
     } finally { setLoading(false); }
   };
@@ -58,6 +67,8 @@ export default function Invoices() {
   const invoices = records.filter(isRealInvoice);
   const templates = records.filter((record) => record.is_template);
   const clientMap = lookups.clientMap || {};
+  const paymentActions = usePaymentActions({ incomeEntries, clientFor: (inv) => clientMap[inv.client_id], onChanged: load });
+  const stateOf = (inv) => invoicePaymentState(inv, incomeEntries);
 
   const sendPaymentLink = async (inv) => {
     setPaying(inv.id);
@@ -87,23 +98,6 @@ export default function Invoices() {
     }
   };
 
-  const markPaid = async (inv) => {
-    // A paid invoice in another currency needs its rate, so totals can count it.
-    if (isForeignCurrency(inv) && baseAmountOf(inv, "total_amount") == null) {
-      toast({ title: "Add an exchange rate first", description: `${displayNumber(inv)} is in ${recordCurrency(inv)}. Add its rate, then mark it paid.` });
-      navigate(`/invoices/${inv.id}`);
-      return;
-    }
-    if (!(await confirmAction({ title: `Mark ${displayNumber(inv)} as paid?`, description: `It is counted as income on ${formatDate(todayISO())}.`, confirmLabel: "Mark as paid" }))) return;
-    try {
-      await db.entities.Invoice.update(inv.id, { status: "paid", paid_date: todayISO() });
-      load();
-    } catch (e) {
-      console.error(e);
-      toast({ title: "Could not mark it paid", description: e.message || "Please try again.", variant: "destructive" });
-    }
-  };
-
   const exportPDF = async (inv) => {
     try {
       // Loaded only now: jsPDF and the embedded font are large.
@@ -119,7 +113,8 @@ export default function Invoices() {
         }),
       ]);
       if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
-      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo, bank }).save(`${(inv.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
+      const state = stateOf(inv);
+      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo, bank, payments: { received: state.received, tds: state.tds } }).save(`${(inv.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
     } catch (error) {
       console.error("Invoice PDF error:", error);
       toast({ title: "Could not make the PDF", description: error.message || "Please try again.", variant: "destructive" });
@@ -161,16 +156,33 @@ export default function Invoices() {
     } finally { setBusy(""); }
   };
 
-  // Totals are balances due, in the workspace currency. Proformas never count;
-  // invoices in another currency without a rate are left out, and said so.
+  // Totals in the workspace currency. Collected is what was received: payments
+  // (cash and TDS) on invoices, and older invoices marked paid with none recorded.
+  // Outstanding is each open invoice's live balance. Proformas never count;
+  // records in another currency without a rate are left out, and said so.
   const counted = invoices.filter(countsInTotals);
-  const paid = sumInvoices(counted.filter((i) => i.status === "paid"));
-  const pending = sumInvoices(counted.filter((i) => OPEN_STATUSES.includes(i.status)));
+  const countedIds = new Set(counted.map((inv) => inv.id));
+  const received = incomeItems(counted.filter((i) => i.status === "paid"), incomeEntries.filter((entry) => countedIds.has(entry.invoice_id)), undefined, { invoices: counted });
+  const paid = {
+    total: round2(received.items.reduce((sum, item) => sum + item.base, 0)),
+    tax: round2(received.items.reduce((sum, item) => sum + item.tax, 0)),
+    missing: received.missingInvoices,
+  };
+  const pending = sumOpenBalances(counted, incomeEntries);
   const draft = sumInvoices(counted.filter((i) => i.status === "draft"));
   const leftOut = [...paid.missing, ...pending.missing, ...draft.missing];
   const leftOutIds = new Set(leftOut.map((inv) => inv.id));
-  const notices = missingRateNotices(leftOut, { one: "invoice", many: "invoices" });
-  const shownInvoices = missingOnly ? invoices.filter((inv) => leftOutIds.has(inv.id)) : invoices;
+  const notices = [
+    ...missingRateNotices(leftOut, { one: "invoice", many: "invoices" }),
+    ...missingRateNotices(received.missingIncome, { one: "payment", many: "payments" }),
+  ];
+  const todayKey = todayISO();
+  const checkList = invoices.filter((inv) => stateOf(inv).checkPayments);
+  const dueList = paymentsDue(invoices, incomeEntries, todayKey).map(({ invoice }) => invoice);
+  let shownInvoices = invoices;
+  if (missingOnly) shownInvoices = invoices.filter((inv) => leftOutIds.has(inv.id));
+  else if (filter === "check_payments") shownInvoices = checkList;
+  else if (filter === "payments_due") shownInvoices = dueList;
   const taxHint = (sum) => (sum.tax > 0 ? `Includes ${formatCurrency(sum.tax)} tax` : undefined);
 
   return (
@@ -199,6 +211,19 @@ export default function Invoices() {
             : { label: "Show them", onClick: () => showMissingOnly(true) }}
         />
       )}
+      {invoicesLoaded && !incomeLoaded && (
+        <p role="alert" className="mb-4 text-sm text-amber-700 dark:text-amber-400">Payments could not be loaded, so Collected, Outstanding and balances may be wrong, and recording payments is turned off.</p>
+      )}
+      {invoicesLoaded && (checkList.length > 0 || dueList.length > 0 || filter) && (
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter invoices">
+          <Button size="sm" variant={!filter ? "default" : "outline"} onClick={() => setParam("filter", "")}>All</Button>
+          <Button size="sm" variant={filter === "payments_due" ? "default" : "outline"} onClick={() => setParam("filter", "payments_due")}>Payments due ({dueList.length})</Button>
+          <Button size="sm" variant={filter === "check_payments" ? "default" : "outline"} onClick={() => setParam("filter", "check_payments")}>Check payments ({checkList.length})</Button>
+        </div>
+      )}
+      {invoicesLoaded && filter === "check_payments" && checkList.length > 0 && (
+        <p className="mb-4 text-sm text-muted-foreground">These were marked paid before payments were recorded, and their recorded payments come to less than the total. They have not been changed: check the payments on each one.</p>
+      )}
       {invoicesLoaded && missingOnly && !notices.length && (
         <p className="mb-4 text-sm text-muted-foreground">Every invoice has the rate it needs. <button type="button" className="underline" onClick={() => showMissingOnly(false)}>Show all invoices</button></p>
       )}
@@ -207,12 +232,14 @@ export default function Invoices() {
         <ListSkeleton rows={5} label="Loading invoices" />
       ) : (
         <div className="overflow-x-auto rounded-xl border">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[880px] text-sm">
             <thead className="bg-muted/50">
               <tr>
                 <th className="px-4 py-3 text-left font-medium">Invoice</th>
                 <th className="px-4 py-3 text-left font-medium">Client</th>
-                <th className="px-4 py-3 text-left font-medium">Amount</th>
+                <th className="px-4 py-3 text-left font-medium">Total</th>
+                <th className="px-4 py-3 text-left font-medium">Received</th>
+                <th className="px-4 py-3 text-left font-medium">Balance</th>
                 <th className="px-4 py-3 text-left font-medium">Status</th>
                 <th className="px-4 py-3 text-left font-medium">Due</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
@@ -221,10 +248,14 @@ export default function Invoices() {
             <tbody>
               {shownInvoices.map((inv) => {
                 const totals = storedTotals(inv);
-                const open = OPEN_STATUSES.includes(inv.status) && !isProforma(inv);
+                const state = stateOf(inv);
+                const currency = recordCurrency(inv);
+                const shownStatus = isProforma(inv) || ["draft", "cancelled"].includes(inv.status) ? inv.status : state.status;
+                const open = canTakePayments(inv) && state.balance > 0 && incomeLoaded;
                 // Online payment charges the full total until the updated payment
-                // function is deployed, so it is not offered when an advance is deducted.
-                const canPay = open && !(totals.advance > 0);
+                // function is deployed, so it is offered only when nothing has been
+                // paid and no advance is deducted.
+                const canPay = open && !(totals.advance > 0) && state.credited === 0;
                 return (
                   <tr key={inv.id} className="border-t">
                     <td className="px-4 py-3">
@@ -233,11 +264,19 @@ export default function Invoices() {
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{clientMap[inv.client_id]?.company_name || inv.client_snapshot?.name || "No client"}</td>
                     <td className="px-4 py-3 font-semibold">
-                      {formatCurrency(totals.balance, recordCurrency(inv))}
-                      {totals.advance > 0 && <span className="block text-xs font-normal text-muted-foreground">Balance of {formatCurrency(totals.total, recordCurrency(inv))}</span>}
+                      {formatCurrency(state.payable, currency)}
+                      {totals.advance > 0 && <span className="block text-xs font-normal text-muted-foreground">After advance, of {formatCurrency(totals.total, currency)}</span>}
                       {leftOutIds.has(inv.id) && <span className="block text-xs font-normal text-amber-700 dark:text-amber-400">No exchange rate</span>}
                     </td>
-                    <td className="px-4 py-3"><StatusBadge status={inv.status} /></td>
+                    <td className="px-4 py-3">
+                      {isProforma(inv) || inv.status === "draft" ? "—" : formatCurrency(state.legacyPaid ? state.payable : state.received, currency)}
+                      {state.tds > 0 && <span className="block text-xs text-muted-foreground">+ TDS {formatCurrency(state.tds, currency)}</span>}
+                    </td>
+                    <td className="px-4 py-3 font-semibold">{isProforma(inv) || ["draft", "cancelled"].includes(inv.status) ? "—" : formatCurrency(state.balance, currency)}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={shownStatus} label={STATUS_LABELS[shownStatus]} />
+                      {state.checkPayments && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">Check payments</span>}
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground">{formatDate(inv.due_date)}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
@@ -247,7 +286,12 @@ export default function Invoices() {
                           </Button>
                         )}
                         {open && (
-                          <Button size="sm" variant="ghost" onClick={() => markPaid(inv)} aria-label={`Mark ${displayNumber(inv)} paid`} title="Mark paid">
+                          <Button size="sm" variant="ghost" onClick={() => paymentActions.record(inv)} disabled={Boolean(paymentActions.busy)} aria-label={`Record payment on ${displayNumber(inv)}`} title="Record payment">
+                            <Wallet className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {open && (
+                          <Button size="sm" variant="ghost" onClick={() => paymentActions.record(inv, { final: true })} disabled={Boolean(paymentActions.busy)} aria-label={`Mark ${displayNumber(inv)} paid`} title="Mark paid: record the final payment">
                             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                           </Button>
                         )}
@@ -260,7 +304,7 @@ export default function Invoices() {
                 );
               })}
               {invoices.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">No invoices yet</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">No invoices yet</td></tr>
               )}
             </tbody>
           </table>
@@ -296,6 +340,7 @@ export default function Invoices() {
         </section>
       )}
       </>}
+      {paymentActions.dialog}
     </div>
   );
 }

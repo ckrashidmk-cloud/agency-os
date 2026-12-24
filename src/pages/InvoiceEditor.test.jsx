@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   store: {},
   creates: [],
   updates: [],
+  deletes: [],
+  // (name, data) => an error to throw, as the database would, or null.
+  createError: null,
 }));
 
 vi.mock("@/lib/supabaseClient", () => ({ supabase: { rpc: (...args) => mocks.rpc(...args) }, isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
@@ -23,6 +26,9 @@ vi.mock("@/lib/dataClient", () => {
         .filter((record) => Object.entries(conditions).every(([key, value]) => record[key] === value)),
     }),
     create: async (data) => {
+      const refused = mocks.createError?.(name, data);
+      if (refused) throw Object.assign(new Error(refused.message), refused);
+      if (data.id && mocks.store[`${name}:${data.id}`]) throw Object.assign(new Error("duplicate key value"), { code: "23505" });
       const record = { id: `${name.toLowerCase()}-${mocks.creates.length + 1}`, ...data };
       mocks.store[`${name}:${record.id}`] = record;
       mocks.creates.push([name, record]);
@@ -34,7 +40,7 @@ vi.mock("@/lib/dataClient", () => {
       mocks.updates.push([name, id, patch]);
       return record;
     },
-    delete: async (id) => { delete mocks.store[`${name}:${id}`]; },
+    delete: async (id) => { mocks.deletes.push([name, id]); delete mocks.store[`${name}:${id}`]; },
   });
   return { db: { entities: new Proxy({}, { get: (_t, name) => entity(String(name)) }) } };
 });
@@ -99,6 +105,8 @@ beforeEach(() => {
   mocks.store = {};
   mocks.creates = [];
   mocks.updates = [];
+  mocks.deletes = [];
+  mocks.createError = null;
   mocks.rpc.mockReset();
   mocks.rpc.mockResolvedValue({ data: "INV/2026-27/0001", error: null });
 });
@@ -261,6 +269,168 @@ describe("sent invoices", () => {
     expect(preview().getAllByText("₹1,500.00").length).toBeGreaterThan(0);
     expect(preview().getByText("Invoice no.:")).toBeInTheDocument();
     expect(preview().queryByText("DRAFT")).not.toBeInTheDocument();
+  }, 20000);
+});
+
+describe("payments", () => {
+  const sent = {
+    id: "i1", invoice_number: "INV/2026-27/0004", status: "sent", client_id: "c-in", issue_date: "2026-12-01", sent_date: "2026-12-01", due_date: "2099-12-31", currency: "INR",
+    items: [{ description: "Logo", unit: "", hsn_sac: "", quantity: 1, rate: 8000, amount: 8000 }],
+    subtotal: 8000, discount_amount: 0, taxable_amount: 8000, taxes: [], tax_amount: 0, total_amount: 8000, advance_paid: 0, balance_due: 8000,
+  };
+  const first = { id: "pay-1", invoice_id: "i1", amount: 3000, date_received: "2026-12-05", payment_type: "advance", method: "upi", currency: "INR", receipt_number: "RCT/2026-27/0001" };
+  const payments = () => within(screen.getByRole("heading", { name: "Payments" }).parentElement);
+  const incomeCreates = () => mocks.creates.filter(([name]) => name === "Income").map(([, record]) => record);
+  const rpcByName = () => mocks.rpc.mockImplementation(async (name) => ({ data: name === "next_receipt_number" ? "RCT/2026-27/0002" : "INV/2026-27/0001", error: null }));
+
+  beforeEach(() => {
+    mocks.store["Invoice:i1"] = sent;
+    mocks.store["Income:pay-1"] = first;
+    rpcByName();
+  });
+
+  it("shows Total, Received and Balance, and the status is worked out from the payments", async () => {
+    await openPage("/invoices/i1");
+    expect(payments().getByText("Total").nextSibling).toHaveTextContent("₹8,000.00");
+    expect(payments().getByText("Received").nextSibling).toHaveTextContent("₹3,000.00");
+    expect(payments().getByText("Balance").nextSibling).toHaveTextContent("₹5,000.00");
+    expect(screen.getByText("Part paid")).toBeInTheDocument();
+    expect(preview().getByText("Received")).toBeInTheDocument();
+    expect(preview().getByText("₹5,000.00")).toBeInTheDocument();
+    // An invoice with payments is not revised or cancelled.
+    expect(screen.queryByRole("link", { name: "Create revised copy" })).not.toBeInTheDocument();
+  }, 20000);
+
+  it("Mark as paid records a final payment for the balance, with date and method; it never just changes the status", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(screen.getByRole("button", { name: "Mark as paid" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record final payment" });
+    expect(within(dialog).getByLabelText(/Amount received/)).toHaveValue(5000);
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Choose how it was paid.");
+    await choose(user, "Method", "UPI");
+    await user.type(within(dialog).getByLabelText("Reference number"), "UTR998");
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(incomeCreates()).toHaveLength(1));
+    expect(incomeCreates()[0]).toMatchObject({
+      invoice_id: "i1", client_id: "c-in", amount: 5000, tds_amount: 0, payment_type: "final", method: "upi", reference: "UTR998",
+      date_received: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), receipt_number: "RCT/2026-27/0002", currency: "INR",
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith("next_receipt_number", expect.objectContaining({ prefix: "RCT" }));
+    expect(mocks.updates.filter(([name, , patch]) => name === "Invoice" && patch.status === "paid")).toEqual([]);
+    await waitFor(() => expect(payments().getByText("Balance").nextSibling).toHaveTextContent("₹0.00"));
+  }, 20000);
+
+  it("blocks a payment above the balance, with a clear message", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record payment" });
+    const amount = within(dialog).getByLabelText(/Amount received/);
+    await user.clear(amount);
+    await user.type(amount, "5000.50");
+    await choose(user, "Method", "Cash");
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("This is ₹0.50 more than the balance of ₹5,000.00. Nothing was saved.");
+    expect(incomeCreates()).toHaveLength(0);
+  }, 20000);
+
+  it("a double click saves the payment once", async () => {
+    const user = userEvent.setup();
+    let release;
+    mocks.rpc.mockImplementation((name) => new Promise((resolve) => { release = () => resolve({ data: name === "next_receipt_number" ? "RCT/2026-27/0002" : "", error: null }); }));
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record payment" });
+    await choose(user, "Method", "Cash");
+    const button = within(dialog).getByRole("button", { name: "Record payment" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    release();
+    await waitFor(() => expect(incomeCreates()).toHaveLength(1));
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  }, 20000);
+
+  it("two people at once: when the database refuses the second payment, its message shows and nothing is saved", async () => {
+    mocks.createError = (name) => (name === "Income" ? { code: "23514", message: "This payment is 5000.00 more than the balance of 0.00. Nothing was saved." } : null);
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record payment" });
+    await choose(user, "Method", "Bank transfer");
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This payment is 5000.00 more than the balance of 0.00. Nothing was saved.");
+    expect(incomeCreates()).toHaveLength(0);
+    expect(screen.getByRole("dialog", { name: "Record payment" })).toBeInTheDocument();
+  }, 20000);
+
+  it("TDS reduces the balance and is shown apart from cash", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record payment" });
+    const amount = within(dialog).getByLabelText(/Amount received/);
+    await user.clear(amount);
+    await user.type(amount, "4500");
+    await user.type(within(dialog).getByLabelText("TDS deducted by client"), "500");
+    await choose(user, "Method", "Bank transfer");
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(incomeCreates()[0]).toMatchObject({ amount: 4500, tds_amount: 500, payment_type: "final" }));
+    await waitFor(() => expect(payments().getByText("TDS deducted").nextSibling).toHaveTextContent("₹500.00"));
+    expect(payments().getByText("Received").nextSibling).toHaveTextContent("₹7,500.00");
+    expect(payments().getByText("Balance").nextSibling).toHaveTextContent("₹0.00");
+  }, 20000);
+
+  it("deleting a payment asks first, then the balance goes back up", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: /^Delete Advance payment of ₹3,000\.00/ }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("The balance goes back up by ₹3,000.00, and receipt RCT/2026-27/0001 is no longer valid.");
+    await user.click(within(confirm).getByRole("button", { name: "Delete payment" }));
+    await waitFor(() => expect(mocks.deletes).toEqual([["Income", "pay-1"]]));
+    await waitFor(() => expect(payments().getByText("Balance").nextSibling).toHaveTextContent("₹8,000.00"));
+    expect(payments().getByText("No payments recorded yet.")).toBeInTheDocument();
+  }, 20000);
+
+  it("an AED invoice asks for the rupees received; the balance stays in AED", async () => {
+    mocks.store["Invoice:i1"] = { ...sent, client_id: "c-ae", currency: "AED", exchange_rate: 22.7, base_amount: 181600, base_currency: "INR" };
+    delete mocks.store["Income:pay-1"];
+    const user = userEvent.setup();
+    await openPage("/invoices/i1");
+    await user.click(payments().getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Record payment" });
+    const amount = within(dialog).getByLabelText(/Amount received \(AED\)/);
+    await user.clear(amount);
+    await user.type(amount, "3000");
+    await choose(user, "Method", "Bank transfer");
+    const rupees = within(dialog).getByLabelText(/Amount received in ₹/);
+    await user.clear(rupees);
+    await user.type(rupees, "69000");
+    await user.click(within(dialog).getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(incomeCreates()[0]).toMatchObject({ amount: 3000, currency: "AED", base_amount: 69000, exchange_rate: 23, base_currency: "INR" }));
+    await waitFor(() => expect(payments().getByText("Balance").nextSibling).toHaveTextContent(/AED\s?5,000\.00/));
+  }, 20000);
+});
+
+describe("payment schedule on the page", () => {
+  it("50/30/20 fills the parts, prints in the preview, and must add up before sending", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await choose(user, "Client", "Kochi Foods");
+    await fillOneItem(user);
+    await user.click(screen.getByRole("button", { name: "50 / 30 / 20" }));
+    expect(screen.getAllByLabelText("Part name").map((input) => input.value)).toEqual(["Advance", "Part 2", "Final"]);
+    expect(screen.getByText("The parts add up to the total.")).toBeInTheDocument();
+    expect(preview().getByText("Payment schedule")).toBeInTheDocument();
+    expect(preview().getByText(/^Advance · ₹5,000\.00/)).toBeInTheDocument();
+    const percent = screen.getAllByLabelText("Percentage")[2];
+    await user.clear(percent);
+    await user.type(percent, "10");
+    expect(screen.getByText("The payment schedule adds up to 90%. It must be 100%.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The payment schedule adds up to 90%. It must be 100%.");
   }, 20000);
 });
 

@@ -12,7 +12,8 @@ import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate, addDaysISO, todayISO } from "@/lib/format";
-import { missingRateNotices, recordCurrency, sumInvoices } from "@/lib/money";
+import { missingRateNotices, recordCurrency, sumOpenBalances } from "@/lib/money";
+import { invoicePaymentState } from "@/lib/payments";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import {
   FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
@@ -24,7 +25,7 @@ import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib
 import { isOverdueTask, needsAttention } from "@/lib/attention";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
-import { balanceDue, countsInTotals, displayNumber } from "@/lib/invoices";
+import { countsInTotals, displayNumber } from "@/lib/invoices";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -108,7 +109,7 @@ export default function Dashboard() {
   const { isModuleEnabled } = useWorkspaceSettings();
   const isAdmin = user?.role === "admin";
   const [data, setData] = useState({
-    projects: [], tasks: [], invoices: [], timeLogs: [], users: [], posts: [], invitations: [], loaded: false, loadedKeys: [],
+    projects: [], tasks: [], invoices: [], income: [], timeLogs: [], users: [], posts: [], invitations: [], loaded: false, loadedKeys: [],
   });
 
   const [loadFailures, setLoadFailures] = useState([]);
@@ -127,6 +128,8 @@ export default function Dashboard() {
         // Invoices, the full team list and invitations are admin-only.
         ...(isAdmin ? {
           invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
+          // Payments (Income linked to invoices) give each invoice's live balance.
+          income: { label: "Payments", load: () => db.entities.Income.list("-date_received", 2000) },
           users: { label: "Team members", load: () => db.entities.User.list() },
           invitations: { label: "Staff invitations", load: () => staffInvitationService.list() },
           ...(isModuleEnabled("proposals") ? { proposals: { label: "Proposals", load: () => db.entities.Proposal.list("-created_date", 500) } } : {}),
@@ -164,6 +167,7 @@ export default function Dashboard() {
       posts: listIfLoaded("posts"),
       timeLogs: listIfLoaded("timeLogs"),
       invitations: listIfLoaded("invitations"),
+      ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income") } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },
@@ -171,13 +175,14 @@ export default function Dashboard() {
   const attentionSection = <NeedsAttention loading={loadingFirst} items={attention.items} unchecked={attention.unchecked} />;
 
   const activeProjects = data.projects.filter((p) => p.status === "active");
+  // What is still owed: each open invoice's balance after its payments and TDS.
   // Proformas and templates are never counted.
-  const pendingInvoices = data.invoices.filter((i) => countsInTotals(i) && ["sent", "viewed", "overdue"].includes(i.status));
+  const pending = sumOpenBalances(data.invoices.filter(countsInTotals), data.income);
+  const pendingInvoices = pending.open;
   const unbilled = data.timeLogs
     .filter((l) => l.is_billable)
     .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
   // In the workspace currency; invoices in another currency without a rate are left out.
-  const pending = sumInvoices(pendingInvoices);
   const pendingAmount = pending.total;
   const pendingNotices = missingRateNotices(pending.missing, { one: "invoice", many: "invoices" });
   const overdueTasks = data.tasks.filter((t) => isOverdueTask(t));
@@ -240,7 +245,7 @@ export default function Dashboard() {
 
       <SummaryRow label="Business summary" focusable className="sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
-        <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices")} />
+        <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices", "income")} />
         <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" {...statState("timeLogs")} />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </SummaryRow>
@@ -303,8 +308,8 @@ export default function Dashboard() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-sm font-semibold">{formatCurrency(balanceDue(inv), recordCurrency(inv))}</span>
-                  <StatusBadge status={inv.status} />
+                  <span className="text-sm font-semibold">{formatCurrency(invoicePaymentState(inv, data.income).balance, recordCurrency(inv))}</span>
+                  <StatusBadge status={invoicePaymentState(inv, data.income).status} label={invoicePaymentState(inv, data.income).status === "part_paid" ? "Part paid" : undefined} />
                 </div>
               </div>
             ))}

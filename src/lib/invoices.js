@@ -194,7 +194,15 @@ export function dueDateFor(issueDate, dueDays) {
 // --- Templates -------------------------------------------------------------
 
 /** What a template keeps: never the client, number, dates or paid status. */
-export const TEMPLATE_KEYS = ["invoice_type", "purpose", "items", "due_days", "advance_percent", "discount_percent", "tax_enabled", "tax_type", "tax_rate", "notes", "terms"];
+export const TEMPLATE_KEYS = ["invoice_type", "purpose", "items", "due_days", "advance_percent", "discount_percent", "tax_enabled", "tax_type", "tax_rate", "notes", "terms", "payment_schedule"];
+
+const daysFrom = (from, to) => {
+  const utc = (date) => {
+    const [year, month, day] = String(date).slice(0, 10).split("-").map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.max(0, Math.round((utc(to) - utc(from)) / 86400000));
+};
 
 export function templateFields(source = {}) {
   return {
@@ -212,6 +220,13 @@ export function templateFields(source = {}) {
     tax_rate: source.tax_enabled && source.tax_rate !== "" && source.tax_rate != null ? Number(source.tax_rate) : null,
     notes: source.notes || "",
     terms: source.terms || "",
+    // A schedule keeps percentages or amounts and "days after the issue date", never dates.
+    payment_schedule: (Array.isArray(source.payment_schedule) ? source.payment_schedule : []).map((part) => ({
+      label: part.label || "",
+      percent: part.percent ?? null,
+      amount: part.amount ?? null,
+      due_days: part.due_days ?? (part.due_date && source.issue_date ? daysFrom(source.issue_date, part.due_date) : null),
+    })),
   };
 }
 

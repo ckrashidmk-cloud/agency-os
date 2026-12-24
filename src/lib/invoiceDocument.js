@@ -3,7 +3,11 @@
 // No internal status is shown: a draft gets only a light DRAFT watermark.
 import { bankLines } from "@/lib/bankDetails";
 import { recordCurrency } from "@/lib/money";
-import { amountInWords, displayNumber, invoiceTitle, isProforma } from "@/lib/invoices";
+import { amountInWords, displayNumber, invoiceTitle, isProforma, round2 } from "@/lib/invoices";
+import { scheduleParts } from "@/lib/payments";
+
+// The stored total fields scheduleParts() reads, from on-screen totals.
+const scheduleTotals = (totals) => ({ subtotal: totals.subtotal, total_amount: totals.total, balance_due: totals.balance, advance_paid: totals.advance, tax_amount: totals.tax });
 
 const settingsWindow = typeof window === "undefined" ? undefined : window;
 const currentSettings = () => settingsWindow?.__AGENCY_OS_SETTINGS__ || {};
@@ -56,7 +60,7 @@ export function billedClient(invoice = {}, client = null) {
  * @param {object} invoice  Saved or on-screen invoice data, with totals (see storedTotals/invoiceTotals).
  * @param {object} totals   { lines, subtotal, discount, taxable, taxes, tax, total, advance, balance }
  */
-export function invoiceDocument(invoice, totals, { client = null, agency = agencyDetails(), bank = null } = {}) {
+export function invoiceDocument(invoice, totals, { client = null, agency = agencyDetails(), bank = null, payments = null } = {}) {
   const currency = recordCurrency(invoice);
   const { taxIds, banks } = documentDetailsFor(currency, agency, bank);
   const taxOn = Boolean(invoice.tax_enabled);
@@ -71,10 +75,16 @@ export function invoiceDocument(invoice, totals, { client = null, agency = agenc
     totals.taxes.forEach((part) => rows.push({ label: `${part.label} @ ${part.rate}%`, amount: part.amount }));
   }
   rows.push({ label: "Total", amount: totals.total, strong: true });
-  if (totals.advance > 0) {
-    rows.push({ label: "Advance paid", amount: -totals.advance });
-    rows.push({ label: "Balance due", amount: totals.balance, strong: true });
+  if (totals.advance > 0) rows.push({ label: "Advance paid", amount: -totals.advance });
+  // Payments recorded against it: cash received and TDS shown apart.
+  const received = round2(Number(payments?.received) || 0);
+  const tds = round2(Number(payments?.tds) || 0);
+  if (received > 0) rows.push({ label: "Received", amount: -received });
+  if (tds > 0) rows.push({ label: "TDS deducted", amount: -tds });
+  if (totals.advance > 0 || received > 0 || tds > 0) {
+    rows.push({ label: "Balance due", amount: Math.max(0, round2(totals.balance - received - tds)), strong: true });
   }
+  const schedule = scheduleParts({ ...invoice, ...scheduleTotals(totals) }).map((part) => ({ label: part.label, amount: part.amount, due_date: part.due_date || "", percent: part.percent }));
 
   const meta = [
     { label: isProforma(invoice) ? "Proforma no." : "Invoice no.", value: displayNumber(invoice) },
@@ -112,7 +122,8 @@ export function invoiceDocument(invoice, totals, { client = null, agency = agenc
     amountWords: amountInWords(totals.advance > 0 ? totals.balance : totals.total, currency),
     notes: String(invoice.notes || "").trim(),
     terms: String(invoice.terms || "").trim(),
-    paymentTerms: Number(invoice.advance_percent) > 0 && !(totals.advance > 0)
+    schedule,
+    paymentTerms: !schedule.length && Number(invoice.advance_percent) > 0 && !(totals.advance > 0)
       ? `${Number(invoice.advance_percent)}% advance payable before work starts.`
       : "",
     banks,

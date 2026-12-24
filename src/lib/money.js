@@ -14,6 +14,7 @@
 // the current workspace currency is left out, and listed so the page can say so.
 import { currencyCode } from "@/lib/format";
 import { countsInTotals, incomePart, taxFraction } from "@/lib/invoices";
+import { canTakePayments, invoicePaymentState } from "@/lib/payments";
 
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const positive = (value) => {
@@ -156,13 +157,51 @@ export function incomeItems(paidInvoices, incomeEntries, workspace = currencyCod
     else items.push({ date: invoice.paid_date || invoice.updated_date || invoice.created_date, base: parts.gross, tax: parts.tax, net: round2(parts.gross - parts.tax), record: invoice, kind: "invoice" });
   }
   for (const entry of incomeEntries || []) {
-    const base = baseAmountOf(entry, "amount", workspace);
-    if (base == null) { missingIncome.push(entry); continue; }
+    const cash = baseAmountOf(entry, "amount", workspace);
+    const tds = tdsBaseOf(entry, workspace);
+    if (cash == null || tds == null) { missingIncome.push(entry); continue; }
+    // TDS the client deducted is income too (tax paid on our behalf), shown apart from cash.
+    const base = round2(cash + tds);
     const linkedInvoice = entry.invoice_id ? byId.get(entry.invoice_id) : null;
     const tax = linkedInvoice ? round2(base * taxFraction(linkedInvoice)) : 0;
-    items.push({ date: entry.date_received, base, tax, net: round2(base - tax), record: entry, kind: "income" });
+    items.push({ date: entry.date_received, base, cash, tds, tax, net: round2(base - tax), record: entry, kind: "income" });
   }
   return { items, missingInvoices, missingIncome };
+}
+
+/** TDS on a payment in the workspace currency (0 if none), or null when it has no rate. */
+export function tdsBaseOf(entry, workspace = currencyCode()) {
+  const tds = Number(entry?.tds_amount) || 0;
+  if (!tds) return 0;
+  if (!isForeignCurrency(entry, workspace)) return tds;
+  const rate = positive(entry.exchange_rate);
+  if (rate == null || (entry.base_currency && entry.base_currency !== workspace)) return null;
+  return round2(tds * rate);
+}
+
+/**
+ * What is still owed on open invoices, in the workspace currency: each invoice's
+ * live balance (what it asks for, less payments and TDS), with the tax inside it.
+ * Proformas, templates, drafts, cancelled and paid invoices are not counted.
+ * @returns {{ total: number, tax: number, missing: object[], open: object[] }}
+ */
+export function sumOpenBalances(invoices, incomeEntries, workspace = currencyCode()) {
+  let total = 0;
+  let tax = 0;
+  const missing = [];
+  const open = [];
+  for (const invoice of (invoices || []).filter(canTakePayments)) {
+    const state = invoicePaymentState(invoice, incomeEntries);
+    if (!(state.balance > 0)) continue;
+    open.push(invoice);
+    const baseTotal = baseAmountOf(invoice, "total_amount", workspace);
+    if (baseTotal == null) { missing.push(invoice); continue; }
+    const totalAmount = Number(invoice.total_amount) || 0;
+    const base = totalAmount > 0 ? round2(state.balance * (baseTotal / totalAmount)) : state.balance;
+    total += base;
+    tax += round2(base * taxFraction(invoice));
+  }
+  return { total: round2(total), tax: round2(tax), missing, open };
 }
 
 /**

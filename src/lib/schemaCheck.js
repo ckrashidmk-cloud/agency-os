@@ -63,6 +63,15 @@ export const REQUIRED_SCHEMA = {
     "function:enforce_invoice_lock",
     "trigger:agency_records_enforce_invoice_lock",
   ],
+  "20270107000000_invoice_payments.sql": [
+    "function:invoice_payment_total",
+    "function:enforce_invoice_payment",
+    "trigger:agency_records_enforce_invoice_payment",
+    "function:sync_invoice_paid_status",
+    "function:sync_invoice_payment_status",
+    "trigger:agency_records_sync_invoice_payment_status",
+    "function:next_receipt_number",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

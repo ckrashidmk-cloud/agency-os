@@ -65,3 +65,27 @@ describe("needsAttention", () => {
     expect(isLongRunningTimer({ start_time: hoursAgo(9), end_time: hoursAgo(1) }, NOW)).toBe(false);
   });
 });
+
+describe("payments due", () => {
+  const scheduled = {
+    id: "i1", status: "sent", currency: "INR", due_date: "2027-01-31", subtotal: 10000, total_amount: 10000, balance_due: 10000, tax_amount: 0,
+    payment_schedule: [
+      { label: "Advance", percent: 50, amount: null, due_date: "2026-12-01" },
+      { label: "Final", percent: 50, amount: null, due_date: "2027-01-31" },
+    ],
+  };
+  const base = { tasks: [], posts: [], timeLogs: [], invitations: [], proposals: [] };
+
+  it("counts invoices whose next scheduled part is due, for admins, with a link to them", () => {
+    const due = needsAttention({ isAdmin: true, userId: "me", lists: { ...base, invoices: [scheduled], income: [] }, now: NOW });
+    expect(due.items).toEqual([{ key: "payments_due", count: 1, label: "1 invoice has a payment due", to: "/invoices?filter=payments_due" }]);
+    // Once the advance is paid, the next part is not due until January.
+    const paid = needsAttention({ isAdmin: true, userId: "me", lists: { ...base, invoices: [scheduled], income: [{ id: "p", invoice_id: "i1", amount: 5000 }] }, now: NOW });
+    expect(paid.items).toEqual([]);
+  });
+
+  it("is not checked for staff, and says so when payments could not be loaded", () => {
+    expect(needsAttention({ isAdmin: false, userId: "me", lists: { ...base }, now: NOW }).unchecked).not.toContain("payments due");
+    expect(needsAttention({ isAdmin: true, userId: "me", lists: { ...base, invoices: [scheduled], income: undefined }, now: NOW }).unchecked).toContain("payments due");
+  });
+});

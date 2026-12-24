@@ -80,7 +80,8 @@ describe("Invoices", () => {
     expect(await within(await stat("Collected")).findByText("₹32,700.00")).toBeInTheDocument();
     expect(await within(await stat("Outstanding")).findByText("₹0.00")).toBeInTheDocument();
     expect(screen.getByText("2 invoices in AED are not included: add an exchange rate.")).toBeInTheDocument();
-    expect(screen.getAllByText(/AED\s?2,000\.00/)).toHaveLength(2);
+    // Each unrated AED invoice shows its total and its balance.
+    expect(screen.getAllByText(/AED\s?2,000\.00/)).toHaveLength(4);
     expect(screen.getAllByText("No exchange rate")).toHaveLength(2);
   });
 
@@ -241,5 +242,56 @@ describe("tax, proformas and templates", () => {
     const revenue = (await screen.findByText("Company Revenue Target")).closest("div.rounded-xl");
     expect(await within(revenue).findByText("₹10,000.00")).toBeInTheDocument();
     expect(within(revenue).getByText("Without ₹1,800.00 tax collected")).toBeInTheDocument();
+  });
+});
+
+// Payments: totals use what was received, and balances.
+describe("payments on the money pages", () => {
+  const SENT = {
+    id: "i-sent", invoice_number: "INV/2026-27/0007", status: "sent", currency: "INR", due_date: "2099-01-31",
+    items: [{ description: "Website", quantity: 1, rate: 10000, amount: 10000 }],
+    subtotal: 10000, discount_amount: 0, taxable_amount: 10000, taxes: [], tax_amount: 0, total_amount: 10000, advance_paid: 0, balance_due: 10000,
+  };
+  const PART = { id: "pay-a", invoice_id: "i-sent", amount: 4000, date_received: day, payment_type: "advance", method: "upi", currency: "INR" };
+  const OLD_SHORT = { id: "i-old2", invoice_number: "INV-9", status: "paid", total_amount: 5000, paid_date: day };
+  const OLD_SHORT_PAY = { id: "pay-o", invoice_id: "i-old2", amount: 3000, date_received: day };
+
+  it("Invoices: Collected is what was received, Outstanding the balances; the row shows Received, Balance and Part paid", async () => {
+    mocks.lists = { Invoice: [SENT, OLD_PAID], Income: [PART] };
+    renderPage(Invoices);
+    expect(await within(await stat("Collected")).findByText("₹9,000.00")).toBeInTheDocument(); // 4,000 received + 5,000 older paid invoice
+    expect(within(await stat("Outstanding")).getByText("₹6,000.00")).toBeInTheDocument();
+    const row = screen.getByRole("link", { name: "INV/2026-27/0007" }).closest("tr");
+    expect(within(row).getByText("₹10,000.00")).toBeInTheDocument();
+    expect(within(row).getByText("₹4,000.00")).toBeInTheDocument();
+    expect(within(row).getByText("₹6,000.00")).toBeInTheDocument();
+    expect(within(row).getByText("Part paid")).toBeInTheDocument();
+    // Online payment would charge the full total until the new checkout is deployed.
+    expect(within(row).queryByRole("button", { name: /^Pay/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Record payment on INV/2026-27/0007" })).toBeInTheDocument();
+  });
+
+  it("Invoices: an older paid invoice with payments below its total is listed as Check payments, unchanged", async () => {
+    mocks.lists = { Invoice: [SENT, OLD_SHORT], Income: [OLD_SHORT_PAY] };
+    renderPage(Invoices, "/invoices?filter=check_payments");
+    expect(await screen.findByRole("button", { name: "Check payments (1)" })).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("link", { name: "INV-9" })).toBeInTheDocument();
+    expect(within(table).queryByRole("link", { name: "INV/2026-27/0007" })).not.toBeInTheDocument();
+    expect(within(table).getByText("Check payments")).toBeInTheDocument();
+  });
+
+  it("Dashboard: Pending is the balance after payments, not the full total", async () => {
+    mocks.lists = { Invoice: [SENT], Income: [PART] };
+    renderPage(Dashboard);
+    expect(await within(await stat("Pending Invoices")).findByText("₹6,000.00")).toBeInTheDocument();
+  });
+
+  it("Financials: a payment counts on its payment date, with TDS shown apart", async () => {
+    mocks.lists = { Invoice: [SENT], Income: [{ ...PART, amount: 3600, tds_amount: 400 }], Expense: [] };
+    renderPage(Financials);
+    const income = await stat(/^Income ·/);
+    expect(await within(income).findByText("₹4,000.00")).toBeInTheDocument();
+    expect(within(income).getByText("Without tax · includes ₹400.00 TDS deducted")).toBeInTheDocument();
   });
 });

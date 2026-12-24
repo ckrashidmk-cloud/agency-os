@@ -73,8 +73,15 @@ Deno.serve(async (request) => {
   if (invoice.status === "paid") return response({ error: "This invoice is already paid." }, 409, origin);
   if (invoice.status === "cancelled") return response({ error: "This invoice is cancelled." }, 409, origin);
   if (!invoice.status || invoice.status === "draft") return response({ error: "Mark the invoice as sent before taking payment, so it has its number." }, 409, origin);
-  // Charge what is still owed: the balance after any advance (older invoices: the total).
-  const owed = invoice.balance_due != null ? Number(invoice.balance_due) : Number(invoice.total_amount);
+  // Charge what is still owed: what the invoice asks for (older invoices: the total),
+  // less the payments and TDS already recorded against it (Income linked by invoice_id).
+  const { data: paymentRows, error: paymentsError } = await service
+    .from("agency_records").select("payload").eq("entity", "Income").eq("payload->>invoice_id", invoiceId);
+  if (paymentsError) return response({ error: "Could not load the payments on this invoice." }, 500, origin);
+  const credited = (paymentRows || []).reduce((sum, row) => sum + (Number(row.payload?.amount) || 0) + (Number(row.payload?.tds_amount) || 0), 0);
+  const payable = invoice.balance_due != null ? Number(invoice.balance_due) : Number(invoice.total_amount);
+  const owed = Math.round((payable - credited) * 100) / 100;
+  if (!(owed > 0)) return response({ error: "Nothing is owed on this invoice." }, 409, origin);
   const amount = Math.round(owed * 100);
   if (!Number.isSafeInteger(amount) || amount < 100) return response({ error: "Invoice amount must be at least 1.00 in the configured currency." }, 400, origin);
 

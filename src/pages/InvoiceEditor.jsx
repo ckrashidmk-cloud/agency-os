@@ -19,6 +19,9 @@ import UnsavedChangesBar, { useLeaveGuard } from "@/components/UnsavedChangesBar
 import ExchangeRateFields from "@/components/ExchangeRateFields";
 import ClientDialog from "@/components/clients/ClientDialog";
 import InvoicePreview from "@/components/invoices/InvoicePreview";
+import InvoicePayments from "@/components/invoices/InvoicePayments";
+import { usePaymentActions } from "@/components/invoices/usePaymentActions";
+import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
 import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Copy, Eye, FileDown, FilePlus2, Lock, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
 import { currencyCode, formatCurrency, formatDate, nowISO, todayISO } from "@/lib/format";
 import { currencyForClient, exchangeFields, recordCurrency } from "@/lib/money";
@@ -75,6 +78,7 @@ function blankForm() {
     base: "",
     revises_invoice_id: "",
     from_proforma_id: "",
+    payment_schedule: [],
   };
 }
 
@@ -108,6 +112,7 @@ function formFromRecord(record) {
     base: record.base_amount ? String(record.base_amount) : "",
     revises_invoice_id: record.revises_invoice_id || "",
     from_proforma_id: record.from_proforma_id || "",
+    payment_schedule: scheduleToForm(record.payment_schedule),
   };
 }
 
@@ -128,6 +133,8 @@ function applyTemplate(form, template) {
     tax_rate: textOf(fields.tax_rate),
     notes: fields.notes,
     terms: fields.terms,
+    // Templates keep "days after the issue date"; the dates follow this invoice's issue date.
+    payment_schedule: scheduleToForm(fields.payment_schedule),
   };
 }
 
@@ -221,9 +228,31 @@ export default function InvoiceEditor() {
   const [showPreview, setShowPreview] = useState(false);
   const [clientDialogOpen, setClientDialogOpen] = useState(false);
   const [ask, setAsk] = useState(null);
+  const [payments, setPayments] = useState([]);
+  const [paymentsError, setPaymentsError] = useState("");
   const leaving = useRef(false);
 
   const askText = (options) => new Promise((resolve) => setAsk({ ...options, resolve }));
+
+  // Payments are Income records linked to this invoice.
+  const loadPayments = async (invoiceId = record?.id) => {
+    if (!invoiceId) return;
+    try {
+      const result = await db.entities.Income.filter({ invoice_id: invoiceId });
+      setPayments(result.items || []);
+      setPaymentsError("");
+    } catch (paymentsFailure) {
+      console.error("Payments load failed:", paymentsFailure);
+      setPaymentsError("The payments could not be loaded, so the balance may be wrong. Recording a payment is turned off until they load.");
+    }
+  };
+
+  /** After a payment changes: the database may have updated the invoice's status. */
+  const refreshAfterPayment = async () => {
+    const fresh = await db.entities.Invoice.get(record.id).catch(() => null);
+    if (fresh) setRecord(fresh);
+    await loadPayments(record.id);
+  };
 
   const load = async () => {
     setLoading(true);
@@ -257,6 +286,7 @@ export default function InvoiceEditor() {
         found = await db.entities.Invoice.get(id);
         if (!found) throw new Error("This invoice was not found. It may have been deleted.");
         next = formFromRecord(found);
+        await loadPayments(found.id);
       }
       setRecord(found);
       setForm(next);
@@ -285,6 +315,9 @@ export default function InvoiceEditor() {
   const isForeign = currency !== currencyCode();
   const totals = useMemo(() => (locked ? storedTotals(record) : invoiceTotals(form)), [locked, record, form]);
   const money = (value) => formatCurrency(value, currency);
+  const paymentState = invoicePaymentState(record, payments);
+  const takesPayments = canTakePayments(record) && !paymentsError;
+  const paymentActions = usePaymentActions({ incomeEntries: payments, clientFor: () => client, onChanged: refreshAfterPayment });
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   const clientProjects = projects.filter((project) => !form.client_id || project.client_id === form.client_id);
   const taxLabel = form.tax_type === "vat" || currency === "AED" ? "TRN" : "GSTIN";
@@ -295,6 +328,13 @@ export default function InvoiceEditor() {
   });
 
   const set = (key, value) => { setError(""); setForm((current) => ({ ...current, [key]: value })); };
+  const setPart = (index, key, value) => { setError(""); setForm((current) => ({ ...current, payment_schedule: current.payment_schedule.map((part, i) => (i === index ? { ...part, [key]: value } : part)) })); };
+  const addPart = () => setForm((current) => ({ ...current, payment_schedule: [...current.payment_schedule, blankSchedulePart(current.payment_schedule[0]?.kind || "percent")] }));
+  const removePart = (index) => setForm((current) => ({ ...current, payment_schedule: current.payment_schedule.filter((_, i) => i !== index) }));
+  const splitSchedule = (percents) => setForm((current) => ({
+    ...current,
+    payment_schedule: percents.map((percent, index) => ({ ...blankSchedulePart("percent"), label: index === 0 ? "Advance" : index === percents.length - 1 ? "Final" : `Part ${index + 1}`, value: String(percent) })),
+  }));
   const setItem = (index, key, value) => setForm((current) => ({ ...current, items: current.items.map((item, i) => (i === index ? { ...item, [key]: value } : item)) }));
 
   const chooseClient = (value) => {
@@ -369,6 +409,8 @@ export default function InvoiceEditor() {
       if (form.tax_type !== "vat" && !form.place_of_supply.trim()) return "Enter the place of supply (the client's state).";
     }
     if (isForeign && !(Number(form.rate) > 0)) return `This invoice is in ${currency}. Enter the exchange rate to ${currencyCode()} first.`;
+    const schedule = scheduleProblem(buildData(), money);
+    if (schedule) return schedule;
     return "";
   };
 
@@ -416,6 +458,7 @@ export default function InvoiceEditor() {
       terms: next.terms || "",
       ...(record?.id ? {} : { currency }),
       ...(isForeign || record?.exchange_rate || record?.base_amount ? exchangeFields({ currency, amount: t.total, rate: next.rate }) : {}),
+      payment_schedule: scheduleFromForm(next.payment_schedule, { template: isTemplate, issueDate: next.issue_date }),
       ...(next.revises_invoice_id ? { revises_invoice_id: next.revises_invoice_id } : {}),
       ...(next.from_proforma_id ? { from_proforma_id: next.from_proforma_id } : {}),
       ...overrides,
@@ -532,24 +575,11 @@ export default function InvoiceEditor() {
     }
   };
 
-  const markPaid = async () => {
+  // "Mark as paid" records a final payment for what is left; it never just changes the status.
+  const markPaid = () => {
     if (busy) return;
-    if (isForeign && !(Number(form.rate) > 0)) { setError(`Enter the exchange rate to ${currencyCode()} first, so totals can count it.`); return; }
-    if (!(await confirmAction({ title: `Mark ${displayNumber(record)} as paid?`, description: `It is counted as income on ${formatDate(todayISO())}.`, confirmLabel: "Mark as paid" }))) return;
-    setBusy("paid");
-    try {
-      const saved = await db.entities.Invoice.update(record.id, {
-        status: "paid",
-        paid_date: todayISO(),
-        ...(isForeign ? exchangeFields({ currency, amount: totals.total, rate: form.rate }) : {}),
-      });
-      afterSave(saved);
-      toast({ title: "Marked as paid", description: displayNumber(saved) });
-    } catch (paidError) {
-      setError(paidError?.message || "The invoice could not be marked as paid.");
-    } finally {
-      setBusy("");
-    }
+    if (paymentsError) { setError(paymentsError); return; }
+    paymentActions.record(record, { final: true });
   };
 
   const cancelInvoice = async () => {
@@ -632,7 +662,7 @@ export default function InvoiceEditor() {
       const logo = await loadLogo(agency.logoUrl);
       if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
       const data = locked ? record : { ...buildData(), currency, status };
-      buildInvoicePdf(data, client, agency, { logo, bank, totals }).save(`${(data.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
+      buildInvoicePdf(data, client, agency, { logo, bank, totals, payments: { received: paymentState.received, tds: paymentState.tds } }).save(`${(data.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
     } catch (pdfError) {
       console.error("Invoice PDF failed:", pdfError);
       toast({ title: "Could not make the PDF", description: pdfError?.message || "Please try again.", variant: "destructive" });
@@ -655,9 +685,11 @@ export default function InvoiceEditor() {
   }
 
   const previewData = locked ? record : { ...buildData(), currency, status: isTemplate ? "draft" : status };
-  const model = invoiceDocument(previewData, totals, { client, agency: agencyDetails(settings), bank });
+  const model = invoiceDocument(previewData, totals, { client, agency: agencyDetails(settings), bank, payments: { received: paymentState.received, tds: paymentState.tds } });
   const title = isTemplate ? `Template: ${record.template_name || "Untitled"}` : isNew ? (form.revises_invoice_id ? "Revised invoice" : proforma ? "New proforma invoice" : "New invoice") : displayNumber(record);
-  const canRevise = locked && ["sent", "viewed", "overdue"].includes(status);
+  // An invoice with payments is not revised or cancelled until they are moved or deleted.
+  const canRevise = locked && ["sent", "viewed", "overdue"].includes(status) && payments.length === 0;
+  const shownStatus = locked && !proforma && status !== "cancelled" ? paymentState.status : status;
 
   return (
     <div className="pb-24">
@@ -665,12 +697,12 @@ export default function InvoiceEditor() {
       <PageHeader
         title={title}
         description={isTemplate ? "Templates keep items, rates, due days, advance, tax settings, notes and terms." : `${INVOICE_TYPES.find((type) => type.value === form.invoice_type)?.label || "Invoice"}${record?.sent_date ? ` · sent ${formatDate(record.sent_date)}` : ""}`}
-        action={!isTemplate && !isNew && <StatusBadge status={status} />}
+        action={!isTemplate && !isNew && <StatusBadge status={shownStatus} label={shownStatus === "part_paid" ? "Part paid" : undefined} />}
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
         {!isTemplate && !locked && <Button onClick={markAsSent} disabled={Boolean(busy) || saving}><Send className="mr-2 h-4 w-4" aria-hidden="true" />{busy === "send" ? "Sending…" : "Mark as sent"}</Button>}
-        {locked && !proforma && ["sent", "viewed", "overdue"].includes(status) && <Button onClick={markPaid} disabled={Boolean(busy)}><CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />Mark as paid</Button>}
+        {takesPayments && paymentState.balance > 0 && <Button onClick={markPaid} disabled={Boolean(busy)}><CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />Mark as paid</Button>}
         {locked && proforma && status !== "cancelled" && <Button asChild variant="outline"><Link to={`/invoices/new?copy=${encodeURIComponent(record.id)}&mode=invoice`}><FilePlus2 className="mr-2 h-4 w-4" aria-hidden="true" />Create invoice from this proforma</Link></Button>}
         {!isTemplate && <Button variant="outline" onClick={downloadPdf} disabled={Boolean(busy)}><FileDown className="mr-2 h-4 w-4" aria-hidden="true" />{busy === "pdf" ? "Making PDF…" : "Download PDF"}</Button>}
         {!isTemplate && <Button variant="outline" onClick={saveAsTemplate} disabled={Boolean(busy)}><Copy className="mr-2 h-4 w-4" aria-hidden="true" />Save as template</Button>}
@@ -856,14 +888,46 @@ export default function InvoiceEditor() {
                 <Label htmlFor="invoice-advance-percent">Advance requested (%)</Label>
                 <Input id="invoice-advance-percent" type="number" min="0" max="100" step="any" value={form.advance_percent} onChange={(event) => set("advance_percent", event.target.value)} disabled={locked} />
               </div>
-              {!isTemplate && (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="invoice-advance-paid">Advance already paid</Label>
-                  <Input id="invoice-advance-paid" type="number" min="0" step="any" value={form.advance_paid} onChange={(event) => set("advance_paid", event.target.value)} disabled={locked} aria-describedby="invoice-advance-help" />
-                  <p id="invoice-advance-help" className="text-xs text-muted-foreground">Deducted to give the balance due. Count the advance where it was received (its own invoice or a logged income entry).</p>
+            </div>
+            {!isTemplate && Number(form.advance_paid) > 0 && (
+              <p className="mt-3 text-xs text-muted-foreground">An advance of {money(Number(form.advance_paid))} was deducted on this invoice before payments were recorded. Record new advances as payments.</p>
+            )}
+
+            <fieldset className="mt-4 rounded-lg border p-3" disabled={locked}>
+              <legend className="px-1 text-sm font-medium">Payment schedule (optional)</legend>
+              {form.payment_schedule.length === 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-muted-foreground">Split the total into parts with due dates.</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => splitSchedule([50, 30, 20])}>50 / 30 / 20</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => splitSchedule([50, 50])}>50 / 50</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={addPart}><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Add part</Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {form.payment_schedule.map((part, index) => (
+                    <div key={index} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_6rem_6.5rem_9rem_auto]" role="group" aria-label={`Schedule part ${index + 1}`}>
+                      <Input aria-label="Part name" value={part.label} placeholder={`Part ${index + 1}`} onChange={(event) => setPart(index, "label", event.target.value)} />
+                      <Input aria-label={part.kind === "percent" ? "Percentage" : "Amount"} type="number" min="0" step="any" value={part.value} onChange={(event) => setPart(index, "value", event.target.value)} />
+                      <Select value={part.kind} onValueChange={(value) => setPart(index, "kind", value)}>
+                        <SelectTrigger aria-label="Percentage or amount"><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="percent">%</SelectItem><SelectItem value="amount">{currency}</SelectItem></SelectContent>
+                      </Select>
+                      {isTemplate
+                        ? <Input aria-label="Due days after issue" type="number" min="0" step="1" placeholder="Days after issue" value={part.due_days} onChange={(event) => setPart(index, "due_days", event.target.value)} />
+                        : <Input aria-label="Due date" type="date" value={part.due_date} onChange={(event) => setPart(index, "due_date", event.target.value)} />}
+                      <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => removePart(index)} aria-label={`Remove schedule part ${index + 1}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button type="button" size="sm" variant="ghost" onClick={addPart}><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Add part</Button>
+                    {!isTemplate && (() => {
+                      const problem = scheduleProblem(buildData(), money);
+                      return <p className={`text-xs ${problem ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{problem || "The parts add up to the total."}</p>;
+                    })()}
+                  </div>
                 </div>
               )}
-            </div>
+            </fieldset>
             {!isTemplate && isForeign && (
               <div className="mt-3">
                 <ExchangeRateFields currency={currency} amount={totals.total} value={{ rate: form.rate, base: form.base }} onChange={({ rate, base }) => setForm((current) => ({ ...current, rate, base }))} required={RATE_STATUSES.includes(status)} />
@@ -873,6 +937,23 @@ export default function InvoiceEditor() {
               <div className="flex justify-between"><dt>Total</dt><dd className="font-semibold">{money(totals.total)}</dd></div>
               {totals.advance > 0 && <div className="flex justify-between"><dt>Balance due</dt><dd className="font-semibold">{money(totals.balance)}</dd></div>}
             </dl>
+            {locked && !proforma && status !== "cancelled" && (
+              <div className="mt-4 border-t pt-4">
+                <h3 className="mb-2 text-sm font-semibold">Payments</h3>
+                {paymentsError && <p role="alert" className="mb-2 text-sm text-destructive">{paymentsError} <button type="button" className="underline" onClick={() => loadPayments()}>Try again</button></p>}
+                <InvoicePayments
+                  state={paymentState}
+                  currency={currency}
+                  canRecord={takesPayments}
+                  busy={paymentActions.busy || busy}
+                  onRecord={() => paymentActions.record(record)}
+                  onEdit={(payment) => paymentActions.edit(record, payment)}
+                  onDelete={(payment) => paymentActions.remove(record, payment)}
+                  onReceipt={(payment) => paymentActions.receipt(record, payment)}
+                />
+                {payments.length > 0 && ["sent", "viewed", "overdue"].includes(status) && <p className="mt-2 text-xs text-muted-foreground">An invoice with payments cannot be revised or cancelled. Delete its payments first.</p>}
+              </div>
+            )}
           </Section>
 
           <Section title="Notes" id="invoice-notes">
@@ -893,6 +974,7 @@ export default function InvoiceEditor() {
       {/* Errors show once, at the top of the page. */}
       <UnsavedChangesBar dirty={dirty} saving={saving} onSave={handleSave} onDiscard={() => { setError(""); setForm(baseline); }} />
       <AskTextDialog ask={ask} onClose={() => setAsk(null)} />
+      {paymentActions.dialog}
       <ClientDialog open={clientDialogOpen} onOpenChange={setClientDialogOpen} client={null} users={lookups.users || []} onSave={addClient} />
     </div>
   );
