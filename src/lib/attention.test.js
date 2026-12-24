@@ -89,3 +89,19 @@ describe("payments due", () => {
     expect(needsAttention({ isAdmin: true, userId: "me", lists: { ...base, invoices: [scheduled], income: undefined }, now: NOW }).unchecked).toContain("payments due");
   });
 });
+
+describe("recurring invoices", () => {
+  const schedule = { id: "r1", status: "active", start_date: "2026-09-30", repeat: "monthly", day_of_month: 30, last_period: "2026-09-30" };
+  it("shows drafts ready to check and schedules with periods to choose, for admins", () => {
+    const invoices = [{ id: "i1", status: "draft", recurring_id: "r1" }, { id: "i2", status: "sent", recurring_id: "r1" }, { id: "i3", status: "draft" }];
+    const result = needsAttention({ isAdmin: true, userId: "me", now: NOW, lists: { ...lists, invoices, income: [], recurring: [schedule] } });
+    const items = byKey(result);
+    expect(items.recurring_drafts).toMatchObject({ count: 1, label: "1 recurring draft is ready to check", to: "/invoices?filter=recurring_drafts" });
+    expect(items.recurring_missed).toMatchObject({ count: 1, label: "1 recurring invoice has periods to choose", to: "/recurring-invoices" });
+  });
+
+  it("skips the schedule check when they could not be loaded, and never shows it to staff", () => {
+    expect(byKey(needsAttention({ isAdmin: true, userId: "me", now: NOW, lists: { ...lists, invoices: [], income: [] } })).recurring_missed).toBeUndefined();
+    expect(byKey(needsAttention({ isAdmin: false, userId: "me", now: NOW, lists: { ...lists, recurring: [schedule] } })).recurring_missed).toBeUndefined();
+  });
+});

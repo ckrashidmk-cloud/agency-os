@@ -3,8 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { Service } = vi.hoisted(() => ({ Service: { create: vi.fn(), update: vi.fn() } }));
-vi.mock("@/lib/dataClient", () => ({ db: { entities: { Service } } }));
+const { Service, ServiceRate } = vi.hoisted(() => ({
+  Service: { create: vi.fn(), update: vi.fn() },
+  ServiceRate: { get: vi.fn(), create: vi.fn(), update: vi.fn() },
+}));
+vi.mock("@/lib/dataClient", () => ({ db: { entities: { Service, ServiceRate } } }));
 
 import ServiceDialog from "./ServiceDialog";
 
@@ -20,6 +23,9 @@ describe("ServiceDialog", () => {
     window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR" };
     Service.create.mockImplementation(async (data) => ({ id: "s-new", ...data }));
     Service.update.mockImplementation(async (id, data) => ({ id, ...data }));
+    ServiceRate.get.mockReset().mockResolvedValue(null);
+    ServiceRate.create.mockReset().mockImplementation(async (data) => data);
+    ServiceRate.update.mockReset().mockImplementation(async (id, data) => ({ id, ...data }));
   });
 
   it("creates an hourly service with pricing_type and default_amount", async () => {
@@ -32,7 +38,7 @@ describe("ServiceDialog", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(Service.create).toHaveBeenCalledWith({
-      name: "SEO Audit", category: "other", pricing_type: "hourly", default_amount: 1500, description: "", is_active: true,
+      name: "SEO Audit", category: "other", pricing_type: "hourly", default_amount: 1500, default_unit: "", description: "", is_active: true,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -47,6 +53,20 @@ describe("ServiceDialog", () => {
     expect(Service.update).toHaveBeenCalledWith("s1", expect.objectContaining({
       pricing_type: "hourly", default_amount: 800, category: "design", is_active: false,
     }));
+  });
+
+  it("after the database update, the rate goes to the admin-only ServiceRate and leaves the service", async () => {
+    const service = { id: "s1", name: "Posts", category: "social_media", pricing_type: "fixed", default_amount: 500 };
+    const { user, onSaved } = setup({ service, ratesReady: true, rate: 650 });
+    expect(screen.getByLabelText("Default Amount (₹)")).toHaveValue(650);
+    expect(screen.getByText("Only admins can see the amount.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Default unit"), "post");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(ServiceRate.create).toHaveBeenCalledWith({ id: "s1", service_id: "s1", rate: 650 });
+    expect(Service.update).toHaveBeenCalledWith("s1", expect.objectContaining({ default_amount: null, default_unit: "post" }));
+    // The rate is saved before the amount leaves the service.
+    expect(ServiceRate.create.mock.invocationCallOrder.at(-1)).toBeLessThan(Service.update.mock.invocationCallOrder.at(-1));
   });
 
   it("keeps the form open and shows the error when saving fails", async () => {

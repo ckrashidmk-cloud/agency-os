@@ -499,6 +499,34 @@ describe("an advance deducted before payments existed", () => {
   }, 20000);
 });
 
+describe("add from services", () => {
+  beforeEach(() => {
+    mocks.store["Service:s1"] = { id: "s1", name: "Reels editing", default_unit: "reel", pricing_type: "fixed", is_active: true };
+    mocks.store["ServiceRate:s1"] = { id: "s1", service_id: "s1", rate: 2500 };
+  });
+
+  it("fills the empty item with the service's name, unit and rate", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await screen.findByRole("combobox", { name: "Add from services" });
+    await choose(user, "Add from services", /Reels editing/);
+    expect(screen.getAllByLabelText("Description").map((field) => field.value)).toEqual(["Reels editing"]);
+    expect(screen.getByLabelText("Unit")).toHaveValue("reel");
+    expect(screen.getByLabelText("Rate")).toHaveValue(2500);
+    await choose(user, "Add from services", /Reels editing/);
+    expect(screen.getAllByLabelText("Description")).toHaveLength(2);
+  }, 20000);
+
+  it("an invoice in another currency gets no rate, and says so", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new?client=c-ae");
+    await screen.findByRole("combobox", { name: "Add from services" });
+    await choose(user, "Add from services", /Reels editing/);
+    expect(screen.getByLabelText("Rate")).toHaveValue(null);
+    expect(screen.getByText("Its rate is in INR. Type the rate in AED.")).toBeInTheDocument();
+  }, 20000);
+});
+
 describe("access", () => {
   it("sends staff away", async () => {
     mocks.user = { id: "staff-1", role: "staff" };

@@ -22,6 +22,7 @@ import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { noticeStaleBuild } from "@/lib/staleBuild";
+import { isRecurringDraft } from "@/lib/recurring";
 
 const STATUS_LABELS = { part_paid: "Part paid" };
 
@@ -181,10 +182,12 @@ export default function Invoices() {
   const todayKey = todayISO();
   const checkList = invoices.filter((inv) => stateOf(inv).checkPayments);
   const dueList = paymentsDue(invoices, incomeEntries, todayKey).map(({ invoice }) => invoice);
+  const recurringDrafts = invoices.filter(isRecurringDraft);
   let shownInvoices = invoices;
   if (missingOnly) shownInvoices = invoices.filter((inv) => leftOutIds.has(inv.id));
   else if (filter === "check_payments") shownInvoices = checkList;
   else if (filter === "payments_due") shownInvoices = dueList;
+  else if (filter === "recurring_drafts") shownInvoices = recurringDrafts;
   const taxHint = (sum) => (sum.tax > 0 ? `Includes ${formatCurrency(sum.tax)} tax` : undefined);
 
   return (
@@ -216,11 +219,12 @@ export default function Invoices() {
       {invoicesLoaded && !incomeLoaded && (
         <p role="alert" className="mb-4 text-sm text-amber-700 dark:text-amber-400">Payments could not be loaded, so Collected, Outstanding and balances may be wrong, and recording payments is turned off.</p>
       )}
-      {invoicesLoaded && (checkList.length > 0 || dueList.length > 0 || filter) && (
+      {invoicesLoaded && (checkList.length > 0 || dueList.length > 0 || recurringDrafts.length > 0 || filter) && (
         <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter invoices">
           <Button size="sm" variant={!filter ? "default" : "outline"} onClick={() => setParam("filter", "")}>All</Button>
           <Button size="sm" variant={filter === "payments_due" ? "default" : "outline"} onClick={() => setParam("filter", "payments_due")}>Payments due ({dueList.length})</Button>
           <Button size="sm" variant={filter === "check_payments" ? "default" : "outline"} onClick={() => setParam("filter", "check_payments")}>Check payments ({checkList.length})</Button>
+          <Button size="sm" variant={filter === "recurring_drafts" ? "default" : "outline"} onClick={() => setParam("filter", "recurring_drafts")}>Recurring drafts ({recurringDrafts.length})</Button>
         </div>
       )}
       {invoicesLoaded && filter === "check_payments" && checkList.length > 0 && (

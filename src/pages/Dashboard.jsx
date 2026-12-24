@@ -150,6 +150,17 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Recurring schedules, for "periods to choose". Best effort: never a load error.
+  const [recurring, setRecurring] = useState(undefined);
+  useEffect(() => {
+    if (!isAdmin || !isModuleEnabled("invoices")) return undefined;
+    let active = true;
+    db.entities.RecurringInvoice.list("-created_date", 500)
+      .then((rows) => { if (active) setRecurring(rows || []); })
+      .catch((error) => { console.warn("Recurring invoices could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [isAdmin]);
+
   // Until a list has loaded, its numbers are unknown: show a placeholder, not 0.
   const loadingFirst = !data.loaded;
   const has = (key) => data.loadedKeys.includes(key);
@@ -167,7 +178,7 @@ export default function Dashboard() {
       posts: listIfLoaded("posts"),
       timeLogs: listIfLoaded("timeLogs"),
       invitations: listIfLoaded("invitations"),
-      ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income") } : {}),
+      ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },

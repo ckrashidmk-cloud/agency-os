@@ -22,6 +22,7 @@ import InvoicePreview from "@/components/invoices/InvoicePreview";
 import InvoicePayments from "@/components/invoices/InvoicePayments";
 import { usePaymentActions } from "@/components/invoices/usePaymentActions";
 import ConvertAdvanceDialog from "@/components/invoices/ConvertAdvanceDialog";
+import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
 import { convertProblem, unrecordedAdvance } from "@/lib/advanceConvert";
 import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Copy, Eye, FileDown, FilePlus2, Lock, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
@@ -856,7 +857,12 @@ export default function InvoiceEditor() {
                   </div>
                 );
               })}
-              {!locked && <Button type="button" variant="outline" size="sm" onClick={() => set("items", [...form.items, makeInvoiceItem()])}><Plus className="mr-1 h-4 w-4" aria-hidden="true" /> Add item</Button>}
+              {!locked && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => set("items", [...form.items, makeInvoiceItem()])}><Plus className="mr-1 h-4 w-4" aria-hidden="true" /> Add item</Button>
+                  <ServicePicker currency={currency} onPick={(item) => set("items", addOrFill(form.items, { ...item, quantity: String(item.quantity), rate: String(item.rate) }, makeInvoiceItem()))} />
+                </div>
+              )}
             </fieldset>
           </Section>
 

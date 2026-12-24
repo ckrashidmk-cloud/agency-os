@@ -104,8 +104,8 @@ describe("grouped menu", () => {
     renderLayout();
     expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
       { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
-      { heading: "Clients", links: ["Clients", "Proposals", "Services"] },
-      { heading: "Money", links: ["Invoices", "Financials", "Targets"] },
+      { heading: "Sales", links: ["Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
+      { heading: "Money", links: ["Financials", "Targets"] },
       { heading: "Team", links: ["Staff", "Status Reports"] },
       { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
     ]);
@@ -116,9 +116,17 @@ describe("grouped menu", () => {
     mocks.disabledModules = ["targets", "staff", "reports"];
     renderLayout();
     const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
-    expect(groups.map((group) => group.heading)).toEqual(["Work", "Clients", "Setup"]);
-    expect(groups.find((group) => group.heading === "Clients").links).toEqual(["Clients", "Services"]);
+    expect(groups.map((group) => group.heading)).toEqual(["Work", "Sales", "Setup"]);
+    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Clients", "Services"]);
     expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
+  });
+
+  it("Recurring invoices and Statements follow the Invoices module switch", () => {
+    mocks.user = { id: "u1", role: "admin" };
+    mocks.disabledModules = ["invoices"];
+    renderLayout();
+    const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Proposals", "Clients", "Services"]);
   });
 
   it("collapsed: icons only, each link named for screen readers and shown in a tooltip", async () => {

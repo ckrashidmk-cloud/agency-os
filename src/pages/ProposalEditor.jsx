@@ -24,6 +24,7 @@ import {
 } from "@/lib/proposals";
 import { convertProposal, createAdvanceInvoice } from "@/lib/proposalConvert";
 import { noticeStaleBuild } from "@/lib/staleBuild";
+import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
 
 const NO_CLIENT = "__none__";
 const SECTION_KEYS = PROPOSAL_SECTIONS.map((section) => section.key);
@@ -423,7 +424,10 @@ export default function ProposalEditor() {
         <section aria-labelledby="proposal-items" className="grid gap-3 rounded-xl border p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 id="proposal-items" className="font-heading text-base font-semibold">Line items</h2>
-            <Button type="button" size="sm" variant="outline" onClick={() => set("items", [...form.items, makeLineItem()])}><Plus className="mr-1 h-3 w-3" /> Add item</Button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <ServicePicker currency={currency} onPick={(item) => set("items", addOrFill(form.items, makeLineItem({ description: item.description, quantity: item.quantity, rate: item.rate }), makeLineItem()))} />
+              <Button type="button" size="sm" variant="outline" onClick={() => set("items", [...form.items, makeLineItem()])}><Plus className="mr-1 h-3 w-3" /> Add item</Button>
+            </div>
           </div>
           <div className="hidden grid-cols-[minmax(0,1fr)_5rem_8rem_8rem_2.75rem] gap-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
             <span>Description</span><span>Qty</span><span>Rate ({currencyLabel(currency)})</span><span className="text-right">Amount</span><span />

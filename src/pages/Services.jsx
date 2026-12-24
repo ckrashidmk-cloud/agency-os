@@ -13,6 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, Package, Pencil, Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { readService } from "@/lib/recordFields";
+import { loadServiceRates, rateFor } from "@/lib/serviceRates";
+import { useMigrationReady } from "@/hooks/useMigrationReady";
+import { RECURRING_MIGRATION } from "@/lib/recurring";
 
 
 
@@ -28,17 +31,25 @@ export default function Services() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [rates, setRates] = useState({});
+  // Rates are admin-only records once the database update has run.
+  const { state: ratesState } = useMigrationReady(isAdmin ? user?.id : null, RECURRING_MIGRATION);
+  const ratesReady = isAdmin && ratesState === "ready";
 
   const load = async () => {
     setLoading(true);
     try {
       const res = await db.entities.Service.list("-created_date", 200);
       setServices((res || []).map(readService));
+      if (ratesReady) {
+        // Without the rates, older amounts on the services still show.
+        setRates(await loadServiceRates().catch((rateError) => { console.error("Service rates load failed:", rateError); return {}; }));
+      }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [ratesReady]);
 
   const openNew = () => { setEditing(null); setDialogOpen(true); };
   const openEdit = (s) => { setEditing(s); setDialogOpen(true); };
@@ -90,7 +101,8 @@ export default function Services() {
                 <th className="px-4 py-3 text-left font-medium">Service Name</th>
                 <th className="px-4 py-3 text-left font-medium">Category</th>
                 <th className="px-4 py-3 text-left font-medium">Pricing Type</th>
-                <th className="px-4 py-3 text-left font-medium">Default Amount</th>
+                <th className="px-4 py-3 text-left font-medium">Unit</th>
+                {isAdmin && <th className="px-4 py-3 text-left font-medium">Default Amount</th>}
                 <th className="px-4 py-3 text-left font-medium">Status</th>
                 {isAdmin && <th className="px-4 py-3 text-right font-medium">Actions</th>}
               </tr>
@@ -104,9 +116,12 @@ export default function Services() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{CATEGORY_LABELS[s.category] || s.category}</td>
                   <td className="px-4 py-3 capitalize text-muted-foreground">{s.pricing_type}</td>
-                  <td className="px-4 py-3 font-medium">
-                    {formatCurrency(s.default_amount)}{s.pricing_type === "hourly" ? " /hr" : ""}
-                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">{s.default_unit || (s.pricing_type === "hourly" ? "hour" : "—")}</td>
+                  {isAdmin && (
+                    <td className="px-4 py-3 font-medium">
+                      {rateFor(s, rates) === null ? "—" : `${formatCurrency(rateFor(s, rates))}${s.pricing_type === "hourly" ? " /hr" : ""}`}
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <Badge variant={s.is_active !== false ? "default" : "secondary"}>
                       {s.is_active !== false ? "Active" : "Inactive"}
@@ -131,7 +146,7 @@ export default function Services() {
         </div>
       )}
 
-      <ServiceDialog open={dialogOpen} onOpenChange={setDialogOpen} service={editing} onSaved={load} />
+      <ServiceDialog open={dialogOpen} onOpenChange={setDialogOpen} service={editing} onSaved={load} ratesReady={ratesReady} rate={editing ? rateFor(editing, rates) : null} />
     </div>
   );
 }

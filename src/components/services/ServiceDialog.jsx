@@ -8,12 +8,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { db } from "@/lib/dataClient";
 import { currencyLabel } from "@/lib/format";
 import { readService } from "@/lib/recordFields";
+import { saveServiceRate } from "@/lib/serviceRates";
 
 const CATEGORIES = ["design", "development", "marketing", "social_media", "consulting", "other"];
-const EMPTY = { name: "", category: "other", pricing_type: "fixed", default_amount: "", description: "", is_active: true };
+const EMPTY = { name: "", category: "other", pricing_type: "fixed", default_amount: "", default_unit: "", description: "", is_active: true };
 const label = (value) => value.replace("_", " ").replace(/^\w/, (c) => c.toUpperCase());
 
-export default function ServiceDialog({ open, onOpenChange, service, onSaved }) {
+/**
+ * `ratesReady`: the ServiceRate records exist (migration 20270109 has run). Then the
+ * amount is saved there, where only admins can read it, and `rate` is its current
+ * value. Before that, the amount is kept on the service as before.
+ */
+export default function ServiceDialog({ open, onOpenChange, service, onSaved, ratesReady = false, rate = null }) {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -28,14 +34,15 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved }) 
         name: s.name || "",
         category: s.category || "other",
         pricing_type: s.pricing_type,
-        default_amount: s.default_amount ?? "",
+        default_amount: (ratesReady && rate !== null && rate !== undefined ? rate : s.default_amount) ?? "",
+        default_unit: s.default_unit || "",
         description: s.description || "",
         is_active: s.is_active !== false,
       });
     } else {
       setForm(EMPTY);
     }
-  }, [service, open]);
+  }, [service, open, ratesReady, rate]);
 
   const categories = form.category && !CATEGORIES.includes(form.category) ? [...CATEGORIES, form.category] : CATEGORIES;
   const canSave = form.name.trim() && !saving;
@@ -51,16 +58,31 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved }) 
       name: form.name.trim(),
       category: form.category,
       pricing_type: form.pricing_type,
-      default_amount: amount,
+      // With rates ready, the amount moves to the admin-only ServiceRate record.
+      default_amount: ratesReady ? null : amount,
+      default_unit: form.default_unit.trim(),
       description: form.description,
       is_active: form.is_active,
     };
     setSaving(true);
     setError("");
     try {
-      const saved = service?.id
-        ? await db.entities.Service.update(service.id, data)
-        : await db.entities.Service.create(data);
+      let saved;
+      if (ratesReady && service?.id) {
+        // The rate first, so a failure never loses the amount.
+        await saveServiceRate(service.id, amount);
+        saved = await db.entities.Service.update(service.id, data);
+      } else if (ratesReady) {
+        saved = await db.entities.Service.create(data);
+        try {
+          await saveServiceRate(saved.id, amount);
+        } catch (rateError) {
+          await onSaved?.(saved);
+          throw new Error(`The service was saved, but its rate was not: ${rateError?.message || "please try again"}. Edit it to add the rate.`);
+        }
+      } else {
+        saved = service?.id ? await db.entities.Service.update(service.id, data) : await db.entities.Service.create(data);
+      }
       onOpenChange(false);
       await onSaved?.(saved);
     } catch (err) {
@@ -99,12 +121,21 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved }) 
               </Select>
             </div>
           </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="service-amount">
-              {form.pricing_type === "hourly" ? "Hourly Rate" : "Default Amount"} ({currencyLabel()})
-            </Label>
-            <Input id="service-amount" type="number" min="0" step="any" value={form.default_amount} onChange={(e) => set("default_amount", e.target.value)} placeholder={form.pricing_type === "hourly" ? "1500" : "25000"} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="service-amount">
+                {form.pricing_type === "hourly" ? "Hourly Rate" : "Default Amount"} ({currencyLabel()})
+              </Label>
+              <Input id="service-amount" type="number" min="0" step="any" value={form.default_amount} onChange={(e) => set("default_amount", e.target.value)} placeholder={form.pricing_type === "hourly" ? "1500" : "25000"} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="service-unit">Default unit</Label>
+              <Input id="service-unit" value={form.default_unit} maxLength={20} onChange={(e) => set("default_unit", e.target.value)} placeholder={form.pricing_type === "hourly" ? "hour" : "month, post, page"} />
+            </div>
           </div>
+          <p className="-mt-2 text-xs text-muted-foreground">
+            {ratesReady ? "Only admins can see the amount." : "Until the database update runs, the amount is kept on the service, as before."}
+          </p>
           <div className="grid gap-1.5">
             <Label htmlFor="service-description">Description</Label>
             <Textarea id="service-description" value={form.description} onChange={(e) => set("description", e.target.value)} rows={3} />

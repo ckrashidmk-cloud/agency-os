@@ -6,6 +6,7 @@ import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
 import { effectiveStatus, isRealProposal, needsFollowUp } from "@/lib/proposals";
 import { isBeforeToday, todayISO } from "@/lib/format";
 import { paymentsDue } from "@/lib/payments";
+import { isRecurringDraft, missedPeriods } from "@/lib/recurring";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -90,6 +91,18 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       count: (invoices) => paymentsDue(invoices, lists.income, today).length,
       label: (count) => plural(count, "invoice has a payment due", "invoices have a payment due"),
       to: "/invoices?filter=payments_due",
+    }, {
+      key: "recurring_drafts", list: "invoices", what: "recurring drafts",
+      count: (invoices) => invoices.filter(isRecurringDraft).length,
+      label: (count) => plural(count, "recurring draft is ready to check", "recurring drafts are ready to check"),
+      to: "/invoices?filter=recurring_drafts",
+    }] : []),
+    // Only when the schedules loaded (they need the database update).
+    ...(isAdmin && Array.isArray(lists.recurring) ? [{
+      key: "recurring_missed", list: "recurring", what: "recurring invoices",
+      count: (schedules) => missedPeriods(schedules, today).length,
+      label: (count) => plural(count, "recurring invoice has periods to choose", "recurring invoices have periods to choose"),
+      to: "/recurring-invoices",
     }] : []),
   ];
 

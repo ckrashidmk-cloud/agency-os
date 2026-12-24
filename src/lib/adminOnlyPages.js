@@ -3,7 +3,7 @@
  * by the router (to redirect staff who type the URL). The database enforces the
  * same rule for the records behind them; this only keeps staff off empty pages.
  */
-export const ADMIN_ONLY_PATHS = ["/proposals", "/invoices", "/financials", "/workflows", "/branding"];
+export const ADMIN_ONLY_PATHS = ["/proposals", "/invoices", "/recurring-invoices", "/statements", "/financials", "/workflows", "/branding"];
 
 export function isAdminOnlyPath(path) {
   return ADMIN_ONLY_PATHS.some((adminPath) => path === adminPath || path.startsWith(`${adminPath}/`));

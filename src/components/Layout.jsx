@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Sun, CheckSquare, Clock, FileText, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
-  LogOut, Menu, Plus,
+  LogOut, Menu, Plus, Repeat, FileSpreadsheet,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -18,6 +18,7 @@ import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SchemaCheckBanner from "@/components/SchemaCheckBanner";
+import RecurringRunner from "@/components/RecurringRunner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // The menu, in groups. Settings is added at the end of Setup for every signed-in user.
@@ -30,13 +31,16 @@ export const NAV_GROUPS = [
     { to: "/time", icon: Clock, label: "Time Tracking" },
     { to: "/projects", icon: FolderOpen, label: "Projects" },
   ] },
-  { heading: "Clients", items: [
-    { to: "/clients", icon: Building2, label: "Clients" },
+  { heading: "Sales", items: [
     { to: "/proposals", icon: ScrollText, label: "Proposals" },
+    { to: "/invoices", icon: Receipt, label: "Invoices" },
+    // Both follow the Invoices module switch.
+    { to: "/recurring-invoices", icon: Repeat, label: "Recurring invoices", module: "invoices" },
+    { to: "/statements", icon: FileSpreadsheet, label: "Statements", module: "invoices" },
+    { to: "/clients", icon: Building2, label: "Clients" },
     { to: "/services", icon: Wrench, label: "Services" },
   ] },
   { heading: "Money", items: [
-    { to: "/invoices", icon: Receipt, label: "Invoices" },
     { to: "/financials", icon: DollarSign, label: "Financials" },
     { to: "/targets", icon: Target, label: "Targets" },
   ] },
@@ -55,8 +59,8 @@ const SETTINGS_ITEM = { to: "/settings", icon: SettingsIcon, label: "Settings" }
 export function visibleNavGroups({ isAdmin, isModuleEnabled, showSettings }) {
   return NAV_GROUPS
     .map((group) => {
-      const items = group.items.filter(({ to }) => {
-        const module = to === "/" ? "dashboard" : to.slice(1);
+      const items = group.items.filter(({ to, module: moduleKey }) => {
+        const module = moduleKey || (to === "/" ? "dashboard" : to.slice(1));
         if (isAdminOnlyPath(to) && !isAdmin) return false;
         return isModuleEnabled(module);
       });
@@ -276,6 +280,7 @@ export default function Layout() {
           <div className={cn("mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6", showNewTaskButton && "max-md:pb-24")}>
             {/* Runs in the background; the page below renders without waiting for it. */}
             {user?.role === "admin" && !isDevelopmentAuthBypass && <SchemaCheckBanner userId={user.id} />}
+            {user?.role === "admin" && !isDevelopmentAuthBypass && <RecurringRunner userId={user.id} enabled={isModuleEnabled("invoices")} />}
             <PageErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Outlet /></Suspense></PageErrorBoundary>
           </div>
         </main>

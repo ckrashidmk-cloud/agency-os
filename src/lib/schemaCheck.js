@@ -72,6 +72,10 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_sync_invoice_payment_status",
     "function:next_receipt_number",
   ],
+  "20270109000000_recurring_and_service_rates.sql": [
+    "function:enforce_recurring_invoice_period",
+    "trigger:agency_records_enforce_recurring_period",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */
@@ -131,6 +135,17 @@ const cache = new Map();
 export function checkSchemaOnce(userId, { force = false, client = supabase } = {}) {
   if (force || !cache.has(userId)) cache.set(userId, runSchemaCheck(client));
   return cache.get(userId);
+}
+
+/**
+ * Has this migration been run, going by a check result? null when the check
+ * could not run. An item the map does not know counts as not run.
+ */
+export function migrationRan(result, migration) {
+  if (result?.status === "ok") return true;
+  if (result?.status !== "missing") return null;
+  const migrations = result.migrations || [];
+  return !migrations.includes(migration) && migrations.every((name) => String(name).endsWith(".sql"));
 }
 
 export function resetSchemaCheckCache() {
