@@ -1,4 +1,5 @@
 import PageLoader from "@/components/PageLoader";
+import { PageErrorBoundary } from "@/components/NewVersionNotice";
 import { Outlet, NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Sun, CheckSquare, Clock, FileText, Users, Building2,
@@ -275,7 +276,7 @@ export default function Layout() {
           <div className={cn("mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6", showNewTaskButton && "max-md:pb-24")}>
             {/* Runs in the background; the page below renders without waiting for it. */}
             {user?.role === "admin" && !isDevelopmentAuthBypass && <SchemaCheckBanner userId={user.id} />}
-            <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
+            <PageErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Outlet /></Suspense></PageErrorBoundary>
           </div>
         </main>
 

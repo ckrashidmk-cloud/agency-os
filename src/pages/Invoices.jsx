@@ -21,6 +21,7 @@ import { confirmAction } from "@/components/ConfirmDialog";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
+import { noticeStaleBuild } from "@/lib/staleBuild";
 
 const STATUS_LABELS = { part_paid: "Part paid" };
 
@@ -117,6 +118,7 @@ export default function Invoices() {
       buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo, bank, payments: { received: state.received, tds: state.tds } }).save(`${(inv.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
     } catch (error) {
       console.error("Invoice PDF error:", error);
+      if (noticeStaleBuild(error)) return;
       toast({ title: "Could not make the PDF", description: error.message || "Please try again.", variant: "destructive" });
     }
   };

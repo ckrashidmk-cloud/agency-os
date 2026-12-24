@@ -21,8 +21,10 @@ import ClientDialog from "@/components/clients/ClientDialog";
 import InvoicePreview from "@/components/invoices/InvoicePreview";
 import InvoicePayments from "@/components/invoices/InvoicePayments";
 import { usePaymentActions } from "@/components/invoices/usePaymentActions";
+import ConvertAdvanceDialog from "@/components/invoices/ConvertAdvanceDialog";
+import { convertProblem, unrecordedAdvance } from "@/lib/advanceConvert";
 import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Copy, Eye, FileDown, FilePlus2, Lock, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Copy, Eye, FileDown, FilePlus2, Lock, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
 import { currencyCode, formatCurrency, formatDate, nowISO, todayISO } from "@/lib/format";
 import { currencyForClient, exchangeFields, recordCurrency } from "@/lib/money";
 import { privateSettingsService } from "@/lib/privateSettingsService";
@@ -32,6 +34,7 @@ import {
   displayNumber, dueDateFor, hasTypedItems, invoiceTotals, isLocked, isNumberTaken,
   makeInvoiceItem, nextInvoiceNumber, storedTotals, templateFields,
 } from "@/lib/invoices";
+import { noticeStaleBuild } from "@/lib/staleBuild";
 
 const NO_CLIENT = "__none__";
 const NO_PROJECT = "__none__";
@@ -79,6 +82,8 @@ function blankForm() {
     revises_invoice_id: "",
     from_proforma_id: "",
     payment_schedule: [],
+    // Not saved: an advance on the invoice this copies that is not a payment.
+    source_advance: 0,
   };
 }
 
@@ -145,7 +150,10 @@ function copyOf(source, mode) {
     ...form,
     invoice_number: "",
     issue_date: todayISO(),
-    advance_paid: mode === "invoice" ? "" : form.advance_paid,
+    // A copy never deducts the original's advance: it is not a payment, so it would
+    // vanish when the original is cancelled. "Convert to payment" handles it.
+    advance_paid: "",
+    source_advance: mode === "revise" ? unrecordedAdvance(source) : 0,
     invoice_type: mode === "invoice" ? "invoice" : form.invoice_type,
     rate: "",
     base: "",
@@ -230,6 +238,7 @@ export default function InvoiceEditor() {
   const [ask, setAsk] = useState(null);
   const [payments, setPayments] = useState([]);
   const [paymentsError, setPaymentsError] = useState("");
+  const [converting, setConverting] = useState(false);
   const leaving = useRef(false);
 
   const askText = (options) => new Promise((resolve) => setAsk({ ...options, resolve }));
@@ -397,6 +406,7 @@ export default function InvoiceEditor() {
   const sendProblem = () => {
     const draft = draftProblem();
     if (draft) return draft;
+    if (form.source_advance > 0) return `The invoice this revises has ${money(form.source_advance)} advance deducted that is not recorded as a payment. Open it and use “Convert to payment” instead.`;
     if (!form.client_id) return "Choose a client before marking it as sent. A draft can be saved without one.";
     if (!form.issue_date) return "Enter the issue date.";
     if (!form.items.length || form.items.some((item) => !String(item.description).trim())) return "Give every item a description.";
@@ -665,6 +675,7 @@ export default function InvoiceEditor() {
       buildInvoicePdf(data, client, agency, { logo, bank, totals, payments: { received: paymentState.received, tds: paymentState.tds } }).save(`${(data.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
     } catch (pdfError) {
       console.error("Invoice PDF failed:", pdfError);
+      if (noticeStaleBuild(pdfError)) return;
       toast({ title: "Could not make the PDF", description: pdfError?.message || "Please try again.", variant: "destructive" });
     } finally {
       setBusy("");
@@ -688,7 +699,10 @@ export default function InvoiceEditor() {
   const model = invoiceDocument(previewData, totals, { client, agency: agencyDetails(settings), bank, payments: { received: paymentState.received, tds: paymentState.tds } });
   const title = isTemplate ? `Template: ${record.template_name || "Untitled"}` : isNew ? (form.revises_invoice_id ? "Revised invoice" : proforma ? "New proforma invoice" : "New invoice") : displayNumber(record);
   // An invoice with payments is not revised or cancelled until they are moved or deleted.
-  const canRevise = locked && ["sent", "viewed", "overdue"].includes(status) && payments.length === 0;
+  // An advance that is not a payment is converted, never carried into a revised copy.
+  const advance = record?.id ? unrecordedAdvance(record) : 0;
+  const canRevise = locked && ["sent", "viewed", "overdue"].includes(status) && payments.length === 0 && !advance;
+  const whyNoConvert = advance ? (paymentsError || convertProblem(record, payments)) : "";
   const shownStatus = locked && !proforma && status !== "cancelled" ? paymentState.status : status;
 
   return (
@@ -722,6 +736,23 @@ export default function InvoiceEditor() {
             : "This invoice has been sent, so its number, client, items and tax are locked. To change them, create a revised copy or cancel it. Notes, terms and the exchange rate can still change."}
         </p>
       )}
+      {advance > 0 && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+          <p className="font-medium">{money(advance)} advance is not recorded as a payment</p>
+          <p className="mt-1">It was deducted on this invoice before payments existed, so it is not in income and has no receipt.</p>
+          {status === "draft" ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p>Stop deducting it here, and record it as a payment once the invoice is sent.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => set("advance_paid", "")} disabled={form.advance_paid === ""}>{form.advance_paid === "" ? "Removed: save the draft" : "Stop deducting it"}</Button>
+            </div>
+          ) : whyNoConvert ? (
+            <p className="mt-2">{whyNoConvert}</p>
+          ) : (
+            <Button type="button" size="sm" className="mt-2" onClick={() => setConverting(true)} disabled={Boolean(busy)}><ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />Convert to payment</Button>
+          )}
+        </div>
+      )}
+      {form.source_advance > 0 && !record?.id && <p role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">The invoice this revises has {money(form.source_advance)} advance deducted that is not recorded as a payment. This copy does not deduct it, and it cannot be sent until the advance is converted: open the original and use “Convert to payment”.</p>}
       {form.revises_invoice_id && !record?.id && <p className="mb-4 rounded-lg border bg-muted/40 p-3 text-sm">This revises another invoice. When you mark it as sent, the original is cancelled with the reason “Replaced by” this invoice's number.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -889,9 +920,6 @@ export default function InvoiceEditor() {
                 <Input id="invoice-advance-percent" type="number" min="0" max="100" step="any" value={form.advance_percent} onChange={(event) => set("advance_percent", event.target.value)} disabled={locked} />
               </div>
             </div>
-            {!isTemplate && Number(form.advance_paid) > 0 && (
-              <p className="mt-3 text-xs text-muted-foreground">An advance of {money(Number(form.advance_paid))} was deducted on this invoice before payments were recorded. Record new advances as payments.</p>
-            )}
 
             <fieldset className="mt-4 rounded-lg border p-3" disabled={locked}>
               <legend className="px-1 text-sm font-medium">Payment schedule (optional)</legend>
@@ -975,6 +1003,22 @@ export default function InvoiceEditor() {
       <UnsavedChangesBar dirty={dirty} saving={saving} onSave={handleSave} onDiscard={() => { setError(""); setForm(baseline); }} />
       <AskTextDialog ask={ask} onClose={() => setAsk(null)} />
       {paymentActions.dialog}
+      {advance > 0 && (
+        <ConvertAdvanceDialog
+          open={converting}
+          onOpenChange={setConverting}
+          invoice={record}
+          payments={payments}
+          invoicePrefix={settings.invoice_prefix}
+          receiptPrefix={settings.receipt_prefix}
+          onConverted={({ revised }) => {
+            toast({ title: "Advance recorded as a payment", description: `${revised.invoice_number} replaces ${displayNumber(record)}.` });
+            leaving.current = true;
+            navigate(`/invoices/${revised.id}`);
+            setTimeout(() => { leaving.current = false; }, 0);
+          }}
+        />
+      )}
       <ClientDialog open={clientDialogOpen} onOpenChange={setClientDialogOpen} client={null} users={lookups.users || []} onSave={addClient} />
     </div>
   );

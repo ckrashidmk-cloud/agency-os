@@ -1,4 +1,5 @@
 import PageLoader from "@/components/PageLoader";
+import { PageErrorBoundary } from "@/components/NewVersionNotice";
 import { Building2, BriefcaseBusiness, ImagePlay, LogOut, UserRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Suspense, useState } from "react";
@@ -74,7 +75,7 @@ export default function CustomerLayout() {
           ))}
         </nav>
         <main className="min-w-0">
-          <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
+          <PageErrorBoundary><Suspense fallback={<PageLoader />}><Outlet /></Suspense></PageErrorBoundary>
         </main>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { displayNumber } from "@/lib/invoices";
 import {
   DEFAULT_RECEIPT_PREFIX, ReceiptNumberingNotReadyError, invoicePaymentState, nextReceiptNumber, paymentTypeLabel,
 } from "@/lib/payments";
+import { noticeStaleBuild } from "@/lib/staleBuild";
 
 /**
  * Record, edit and delete payments and download receipts, for the invoice page
@@ -67,6 +68,7 @@ export function usePaymentActions({ incomeEntries = [], clientFor = () => null, 
       if (saved !== payment) await onChanged?.();
     } catch (error) {
       console.error("Receipt PDF failed:", error);
+      if (noticeStaleBuild(error)) return;
       toast({ title: "Could not make the receipt", description: error?.message || "Please try again.", variant: "destructive" });
     } finally { setBusy(""); }
   };

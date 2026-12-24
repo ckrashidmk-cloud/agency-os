@@ -23,6 +23,7 @@ import {
   isPastValidUntil, makeLineItem, nextProposalNumber, proposalTotals, readFullProposal,
 } from "@/lib/proposals";
 import { convertProposal, createAdvanceInvoice } from "@/lib/proposalConvert";
+import { noticeStaleBuild } from "@/lib/staleBuild";
 
 const NO_CLIENT = "__none__";
 const SECTION_KEYS = PROPOSAL_SECTIONS.map((section) => section.key);
@@ -257,6 +258,7 @@ export default function ProposalEditor() {
       buildProposalPdf(data, client, agency, { logo }).save(`${data.proposal_number || "proposal"}.pdf`);
     } catch (pdfError) {
       console.error("Proposal PDF failed:", pdfError);
+      if (noticeStaleBuild(pdfError)) return;
       toast({ title: "Could not make the PDF", description: pdfError?.message || "Please try again.", variant: "destructive" });
     } finally {
       setBusy("");

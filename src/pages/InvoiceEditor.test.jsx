@@ -434,6 +434,71 @@ describe("payment schedule on the page", () => {
   }, 20000);
 });
 
+describe("an advance deducted before payments existed", () => {
+  const withAdvance = {
+    id: "i9", invoice_number: "INV/2026-27/0009", status: "sent", client_id: "c-in", issue_date: "2026-12-01", sent_date: "2026-12-01", due_date: "2099-12-31", currency: "INR",
+    items: [{ description: "Website", unit: "", hsn_sac: "", quantity: 1, rate: 10000, amount: 10000 }],
+    subtotal: 10000, discount_amount: 0, taxable_amount: 10000, taxes: [], tax_amount: 0, total_amount: 10000, advance_paid: 4000, balance_due: 6000,
+  };
+
+  beforeEach(() => {
+    mocks.store["Invoice:i9"] = { ...withAdvance };
+    mocks.rpc.mockImplementation(async (name) => ({ data: name === "next_receipt_number" ? "RCT/2026-27/0003" : "INV/2026-27/0010", error: null }));
+  });
+
+  it("says the advance is not a payment, and Convert to payment makes the revised invoice and the payment, once", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/i9");
+    expect(screen.getByText("₹4,000.00 advance is not recorded as a payment")).toBeInTheDocument();
+    // It is converted, never carried into a revised copy.
+    expect(screen.queryByRole("link", { name: "Create revised copy" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Convert to payment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Convert advance to a payment" });
+    expect(within(dialog).getByLabelText(/Date received/)).toHaveValue("2026-12-01");
+    await user.click(within(dialog).getByRole("button", { name: "Convert to payment" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Choose how the advance was paid.");
+    await choose(user, "Method", "Bank transfer");
+    const convert = within(dialog).getByRole("button", { name: "Convert to payment" });
+    await user.dblClick(convert);
+    expect(await screen.findByRole("heading", { name: "INV/2026-27/0010" })).toBeInTheDocument();
+    const invoices = mocks.creates.filter(([name]) => name === "Invoice").map(([, record]) => record);
+    const incomes = mocks.creates.filter(([name]) => name === "Income").map(([, record]) => record);
+    expect(invoices).toHaveLength(1);
+    expect(incomes).toHaveLength(1);
+    expect(invoices[0]).toMatchObject({ id: "i9-advance", advance_paid: 0, balance_due: 10000, revises_invoice_id: "i9" });
+    expect(incomes[0]).toMatchObject({ invoice_id: "i9-advance", amount: 4000, payment_type: "advance", method: "bank_transfer", receipt_number: "RCT/2026-27/0003" });
+    expect(mocks.store["Invoice:i9"]).toMatchObject({ status: "cancelled", replaced_by_invoice_id: "i9-advance" });
+    // The new invoice has nothing left to convert.
+    expect(screen.queryByText(/advance is not recorded as a payment/)).not.toBeInTheDocument();
+  }, 30000);
+
+  it("a revised copy from the address does not keep the advance, says so, and cannot be sent", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new?copy=i9&mode=revise");
+    expect(screen.getByRole("alert")).toHaveTextContent("This copy does not deduct it");
+    expect(preview().queryByText("₹6,000.00")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await waitFor(() => expect(screen.getAllByRole("alert").some((alert) => /use “Convert to payment” instead/.test(alert.textContent))).toBe(true));
+    expect(mocks.creates.filter(([name]) => name === "Invoice")).toEqual([]);
+  }, 20000);
+
+  it("on a draft, it offers to stop deducting it", async () => {
+    const user = userEvent.setup();
+    mocks.store["Invoice:i9"] = { ...withAdvance, status: "draft", invoice_number: "" };
+    await openPage("/invoices/i9");
+    await user.click(screen.getByRole("button", { name: "Stop deducting it" }));
+    expect(screen.getByRole("button", { name: "Removed: save the draft" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Convert to payment" })).not.toBeInTheDocument();
+  }, 20000);
+
+  it("explains why it cannot convert when the invoice already has payments", async () => {
+    mocks.store["Income:p1"] = { id: "p1", invoice_id: "i9", amount: 1000, date_received: "2026-12-05", payment_type: "part", method: "upi", currency: "INR" };
+    await openPage("/invoices/i9");
+    expect(screen.getByText(/already has payments. Delete them first/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Convert to payment" })).not.toBeInTheDocument();
+  }, 20000);
+});
+
 describe("access", () => {
   it("sends staff away", async () => {
     mocks.user = { id: "staff-1", role: "staff" };

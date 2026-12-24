@@ -13,6 +13,7 @@ import { AdminRoute, CustomerRoute, DefaultLandingRoute, FeatureRoute, StaffRout
 import { WorkspaceSettingsProvider } from '@/lib/WorkspaceSettingsContext';
 import CustomerLayout from '@/components/CustomerLayout';
 import PageLoader from '@/components/PageLoader';
+import { NewVersionBanner, PageErrorBoundary } from '@/components/NewVersionNotice';
 import { lazyPage } from '@/lib/lazyPage';
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 // Pages are split into their own files and downloaded when first opened.
@@ -108,10 +109,13 @@ function App() {
         <QueryClientProvider client={queryClientInstance}>
           <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <ScrollToTop />
-            <AuthenticatedApp />
+            <PageErrorBoundary fullScreen>
+              <AuthenticatedApp />
+            </PageErrorBoundary>
           </Router>
           <Toaster />
           <ConfirmDialogHost />
+          <NewVersionBanner />
         </QueryClientProvider>
       </WorkspaceSettingsProvider>
     </AuthProvider>
