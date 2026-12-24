@@ -10,6 +10,7 @@ import {
 } from "date-fns";
 import { PLATFORM_MAP } from "./platforms";
 import LateBadge from "./LateBadge";
+import { todayISO } from "@/lib/format";
 
 function PostDot({ post }) {
   const plat = PLATFORM_MAP[post.platform] || { label: post.platform || "Social", color: "#6B7280" };
@@ -98,7 +99,7 @@ export default function CalendarGrid({
 
   const firstDayOfWeek = getDay(days[0]); // 0=Sun
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const today = format(new Date(), "yyyy-MM-dd");
+  const today = todayISO();
 
   return (
     <div className="rounded-xl border overflow-hidden">

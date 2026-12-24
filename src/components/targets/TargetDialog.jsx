@@ -5,14 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { db } from "@/lib/dataClient";
-import { currencyLabel } from "@/lib/format";
+import { currencyLabel, monthISO } from "@/lib/format";
 import { readTarget } from "@/lib/recordFields";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function thisMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return monthISO();
 }
 
 export default function TargetDialog({ open, onOpenChange, onSaved, users = [], currentMonth, editTarget, defaultType = "user" }) {

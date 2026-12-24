@@ -1,3 +1,5 @@
+import { addDaysISO } from "@/lib/format";
+
 // Pure helpers for monthly content planning. All dates are "yyyy-MM-dd" strings,
 // handled in UTC so results never shift with the browser's timezone.
 
@@ -12,9 +14,7 @@ function fromUTC(ms) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function addDaysISO(iso, days) {
-  return fromUTC(toUTC(iso) + days * DAY_MS);
-}
+export { addDaysISO };
 
 export function weekdayOf(iso) {
   return new Date(toUTC(iso)).getUTCDay();

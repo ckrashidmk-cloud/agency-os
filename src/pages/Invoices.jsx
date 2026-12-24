@@ -11,7 +11,7 @@ import InvoiceDialog from "@/components/invoices/InvoiceDialog";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDate, todayISO } from "@/lib/format";
 import { privateSettingsService } from "@/lib/privateSettingsService";
 import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
@@ -66,7 +66,7 @@ export default function Invoices() {
     // Record when an invoice became paid, so monthly revenue (Targets) can count it.
     const becamePaid = formData.status === "paid" && editing?.status !== "paid";
     const invoiceData = becamePaid && !formData.paid_date
-      ? { ...formData, paid_date: new Date().toISOString().slice(0, 10) }
+      ? { ...formData, paid_date: todayISO() }
       : formData;
     if (editing?.id) {
       await db.entities.Invoice.update(editing.id, invoiceData);
@@ -132,7 +132,7 @@ export default function Invoices() {
     try {
       await db.entities.Invoice.update(inv.id, {
         status: "paid",
-        paid_date: new Date().toISOString().slice(0, 10),
+        paid_date: todayISO(),
       });
       load();
     } catch (e) { console.error(e); }

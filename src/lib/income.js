@@ -1,3 +1,4 @@
+import { addDaysISO, todayISO } from "@/lib/format";
 // Logged income entries (agency_records entity "Income") and how they combine with paid invoices.
 
 export const INCOME_SOURCES = [
@@ -12,13 +13,14 @@ export function incomeSourceLabel(value) {
 }
 
 // YYYY-MM-DD in the browser's own time zone, not UTC.
+/** The date ("yyyy-MM-dd") of an instant in the workspace timezone; today by default. */
 export function localDateString(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return todayISO(date);
 }
 
 // The latest date an entry may have: tomorrow.
 export function maxIncomeDate(now = new Date()) {
-  return localDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  return addDaysISO(todayISO(now), 1);
 }
 
 // Returns an error message for the first invalid field, or "" when the form can be saved.

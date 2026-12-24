@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import ClientDialog from "@/components/clients/ClientDialog";
 import { Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
-import { currencyCode, currencyLabel, formatCurrency } from "@/lib/format";
+import { currencyCode, currencyLabel, formatCurrency, todayISO } from "@/lib/format";
 import { currencyForClient, exchangeFields } from "@/lib/money";
 import ExchangeRateFields from "@/components/ExchangeRateFields";
 
@@ -55,7 +55,7 @@ export default function InvoiceDialog({
     task_id: "",
     billing_basis: "project",
     status: "draft",
-    issue_date: new Date().toISOString().slice(0, 10),
+    issue_date: todayISO(),
     due_date: "",
     items: [makeItem()],
     notes: "",
@@ -92,7 +92,7 @@ export default function InvoiceDialog({
       task_id: "",
       billing_basis: "project",
       status: "draft",
-      issue_date: new Date().toISOString().slice(0, 10),
+      issue_date: todayISO(),
       due_date: "",
       items: [makeItem()],
       notes: "",

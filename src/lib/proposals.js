@@ -4,6 +4,7 @@
 import { supabase } from "@/lib/supabaseClient";
 import { readProposal } from "@/lib/recordFields";
 import { localDateString } from "@/lib/income";
+import { addDaysISO } from "@/lib/format";
 
 export const PROPOSAL_STATUSES = ["draft", "sent", "approved", "rejected", "expired", "converted"];
 export const PROPOSAL_VALID_DAYS = 15;
@@ -27,8 +28,7 @@ const number = (value) => {
 const percent = (value) => Math.min(100, Math.max(0, number(value)));
 
 export function addDays(isoDate, days) {
-  const [year, month, day] = String(isoDate || localDateString()).split("-").map(Number);
-  return localDateString(new Date(year, month - 1, day + days));
+  return addDaysISO(isoDate || localDateString(), days);
 }
 
 export function makeLineItem(item = {}) {

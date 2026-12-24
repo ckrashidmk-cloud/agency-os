@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Plus, X } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
-import { currencyLabel } from "@/lib/format";
+import { currencyLabel, todayISO } from "@/lib/format";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   formatExpenseCategory,
@@ -17,7 +17,7 @@ import {
 
 const NO_PROJECT = "__no_project__";
 const ADD_CATEGORY = "__add_expense_category__";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayISO();
 
 export default function ExpenseDialog({
   open,

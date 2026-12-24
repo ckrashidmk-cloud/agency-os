@@ -21,6 +21,24 @@ async function verifyStripeSignature(body: string, signature: string, secret: st
   return JSON.parse(body);
 }
 
+// The payment date in the workspace's timezone (Settings > Region and currency,
+// Asia/Kolkata by default). The UTC date is still yesterday in India until 05:30.
+async function workspaceToday(service: ReturnType<typeof createClient>) {
+  const { data } = await service
+    .from("agency_records").select("payload").eq("entity", "WorkspaceSettings").limit(1).maybeSingle();
+  const timezone = String(data?.payload?.timezone || "").trim() || "Asia/Kolkata";
+  const read = (timeZone: string) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(new Date()).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+  try {
+    return read(timezone);
+  } catch {
+    return read("Asia/Kolkata");
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const secret = Deno.env.get("STRIPE_WEBHOOK_SECRET");
@@ -49,7 +67,7 @@ Deno.serve(async (request) => {
         const { error: updateError } = await service
           .from("agency_records")
           .update({
-            payload: { ...invoiceRow.payload, status: "paid", paid_date: new Date().toISOString().slice(0, 10) },
+            payload: { ...invoiceRow.payload, status: "paid", paid_date: await workspaceToday(service) },
             updated_at: new Date().toISOString(),
           })
           .eq("entity", "Invoice").eq("record_id", invoiceId);

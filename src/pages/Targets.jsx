@@ -7,7 +7,7 @@ import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Plus, Trophy, TrendingUp, Award, Target as TargetIcon } from "lucide-react";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, todayISO } from "@/lib/format";
 import TargetDialog from "@/components/targets/TargetDialog";
 import { readTarget } from "@/lib/recordFields";
 import { incomeForMonth } from "@/lib/monthlyTotals";
@@ -51,11 +51,13 @@ export default function Targets() {
   const [editTarget, setEditTarget] = useState(null);
   const [dialogType, setDialogType] = useState("user");
 
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const daysRemaining = Math.max(0, daysInMonth - now.getDate());
+  // This month and day in the workspace timezone.
+  const today = todayISO();
+  const currentMonth = today.slice(0, 7);
+  const [year, monthNumber, dayNumber] = today.split("-").map(Number);
+  const monthLabel = new Date(Date.UTC(year, monthNumber - 1, 15)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const daysRemaining = Math.max(0, daysInMonth - dayNumber);
 
   const isAdmin = user?.role === "admin";
 

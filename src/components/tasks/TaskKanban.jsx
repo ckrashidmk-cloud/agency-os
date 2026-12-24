@@ -4,7 +4,7 @@ import { taskNeedsClient } from "@/lib/taskClient";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { AlertTriangle, Calendar, CheckSquare, Clock, GripVertical, MoreVertical } from "lucide-react";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayISO } from "@/lib/format";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
@@ -42,7 +42,7 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
   const client = clientMap?.[task.client_id || project?.client_id];
   const checklist = readChecklist(task.checklist_json);
   const completedItems = checklist.filter((item) => item.done).length;
-  const isOverdue = Boolean(task.deadline && task.deadline < new Date().toISOString().slice(0, 10) && task.status !== "done");
+  const isOverdue = Boolean(task.deadline && task.deadline.slice(0, 10) < todayISO() && task.status !== "done");
 
   return (
     <article

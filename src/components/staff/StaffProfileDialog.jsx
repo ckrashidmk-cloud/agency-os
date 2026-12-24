@@ -3,7 +3,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge } from "@/components/Badges";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayISO } from "@/lib/format";
 import { CalendarDays, Clock3, FolderKanban, ListTodo, Mail, MapPin, Phone, UserRound } from "lucide-react";
 
 function profileOf(user) {
@@ -38,8 +38,8 @@ export default function StaffProfileDialog({
   const profile = user ? profileOf(user) : null;
   const userTasks = useMemo(() => tasks.filter((task) => task.assigned_to === user?.id), [tasks, user?.id]);
   const completed = userTasks.filter((task) => task.status === "done");
-  const today = new Date().toISOString().slice(0, 10);
-  const overdue = userTasks.filter((task) => task.deadline && task.deadline < today && task.status !== "done");
+  const today = todayISO();
+  const overdue = userTasks.filter((task) => task.deadline && task.deadline.slice(0, 10) < today && task.status !== "done");
   const openTasks = userTasks.filter((task) => task.status !== "done");
   const estimatedHours = openTasks.reduce((total, task) => total + (Number(task.estimated_hours) || 0), 0);
   const pendingTasks = userTasks.filter((task) => task.status === "todo" || !task.status);

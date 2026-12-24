@@ -11,7 +11,7 @@ import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
-import { formatCurrency, formatDuration, formatDate } from "@/lib/format";
+import { formatCurrency, formatDuration, formatDate, addDaysISO, todayISO } from "@/lib/format";
 import { missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import {
@@ -19,7 +19,6 @@ import {
   UserRoundX, Timer, MailWarning, ChevronRight,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { endOfWeek, format } from "date-fns";
 import LateBadge from "@/components/content/LateBadge";
 import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib/postRules";
 import { isOverdueTask, needsAttention } from "@/lib/attention";
@@ -225,8 +224,9 @@ export default function Dashboard() {
     );
   }
 
-  const todayStr = format(new Date(), "yyyy-MM-dd");
-  const weekEnd = format(endOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd");
+  const todayStr = todayISO();
+  // The Sunday ending this week (weeks start on Monday).
+  const weekEnd = addDaysISO(todayStr, (7 - new Date(`${todayStr}T00:00:00Z`).getUTCDay()) % 7);
   const content = contentDashboardCounts(data.posts || [], todayStr, weekEnd);
 
   return (

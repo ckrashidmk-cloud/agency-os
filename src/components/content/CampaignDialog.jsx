@@ -7,13 +7,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { PLATFORMS, PLATFORM_MAP } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
+import { todayISO } from "@/lib/format";
 
 const NONE = "__none__";
 const STATUSES = ["planning", "active", "completed", "paused"];
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function CampaignDialog({
   open,

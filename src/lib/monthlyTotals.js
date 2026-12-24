@@ -1,11 +1,14 @@
 import { incomeItems, sumInBase } from "@/lib/money";
+import { monthISO } from "@/lib/format";
 
 /** "YYYY-MM" of a date string, or "" if it can't be read. */
 export function monthOf(value) {
   if (!value) return "";
-  if (/^\d{4}-\d{2}/.test(value)) return value.slice(0, 7);
+  // A plain date ("2026-12-31") or month keeps its own month; a full timestamp
+  // is read in the workspace timezone.
+  if (/^\d{4}-\d{2}(-\d{2})?$/.test(value)) return value.slice(0, 7);
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 7);
+  return Number.isNaN(date.getTime()) ? "" : monthISO(date);
 }
 
 /**

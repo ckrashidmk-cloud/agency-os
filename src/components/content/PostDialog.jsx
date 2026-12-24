@@ -22,14 +22,12 @@ import {
   postStage,
   STAFF_STAGES,
 } from "@/lib/postRules";
+import { todayISO } from "@/lib/format";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const DEFAULT_POST_STAGES = ["planned", "writing", "design", "internal_review", "client_approval", "approved", "scheduled", "published", "revisions", "rejected", "failed"];
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function PostDialog({
   open,

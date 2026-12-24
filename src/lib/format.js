@@ -109,8 +109,57 @@ export function formatDate(dateStr) {
   }
 }
 
-export function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+export const DEFAULT_TIMEZONE = "Asia/Kolkata";
+
+/** The workspace's timezone (Settings > Region and currency), Asia/Kolkata by default. */
+export function workspaceTimezone() {
+  return currentSettings().timezone || DEFAULT_TIMEZONE;
+}
+
+/** The calendar date ("yyyy-MM-dd") of an instant in a timezone. */
+export function dateInTimezone(instant = new Date(), timezone = workspaceTimezone()) {
+  const read = (zone) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(instant).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+  try {
+    return read(timezone);
+  } catch {
+    // An invalid timezone falls back to the default, never to UTC.
+    return read(DEFAULT_TIMEZONE);
+  }
+}
+
+/**
+ * Today's date ("yyyy-MM-dd") in the workspace timezone. toISOString() would
+ * give the UTC date, which in India is still yesterday until 05:30.
+ */
+export function todayISO(now = new Date()) {
+  return dateInTimezone(now);
+}
+
+/** This month ("yyyy-MM") in the workspace timezone. */
+export function monthISO(now = new Date()) {
+  return todayISO(now).slice(0, 7);
+}
+
+/** A "yyyy-MM-dd" date moved by whole days, in UTC so it never shifts with the browser. */
+export function addDaysISO(iso, days) {
+  const [year, month, day] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + Number(days || 0))).toISOString().slice(0, 10);
+}
+
+/** A "yyyy-MM" month moved by whole months. */
+export function addMonthsISO(month, months) {
+  const [year, monthNumber] = String(month).split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1 + Number(months || 0), 1)).toISOString().slice(0, 7);
+}
+
+/** Is a "yyyy-MM-dd" (or full timestamp) date before today in the workspace? */
+export function isBeforeToday(date, today = todayISO()) {
+  return Boolean(date) && String(date).slice(0, 10) < today;
 }
 
 export function nowISO() {

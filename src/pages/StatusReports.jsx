@@ -13,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from "@/components/ui/select";
-import { formatDate, todayISO } from "@/lib/format";
+import { formatDate, todayISO, addDaysISO } from "@/lib/format";
 import { Send, ClipboardList, AlertCircle, Calendar } from "lucide-react";
 
 
@@ -62,11 +62,11 @@ export default function StatusReports() {
   });
 
   // Weekly roll-up: group daily reports by week_start (Monday)
+  // In UTC throughout, so the Monday never shifts with the browser's timezone.
   const getWeekStart = (dateStr) => {
-    const d = new Date(dateStr);
-    const day = d.getDay() || 7;
-    d.setDate(d.getDate() - day + 1);
-    return d.toISOString().slice(0, 10);
+    const iso = String(dateStr).slice(0, 10);
+    const day = new Date(`${iso}T00:00:00Z`).getUTCDay() || 7;
+    return addDaysISO(iso, 1 - day);
   };
   const weeklyMap = {};
   visible.forEach((r) => {

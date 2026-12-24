@@ -28,7 +28,7 @@ import DayPostsDialog from "@/components/content/DayPostsDialog";
 import { PLATFORMS, PLATFORM_MAP } from "@/components/content/platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayISO } from "@/lib/format";
 import { useSearchParams } from "react-router-dom";
 import { isAwaitingApproval } from "@/lib/attention";
 import BoardView from "@/components/content/BoardView";
@@ -141,7 +141,7 @@ export default function ContentCalendar() {
   // ?stage=approval (from the Dashboard) shows only posts waiting for approval.
   const [approvalOnly, setApprovalOnly] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const today = format(new Date(), "yyyy-MM-dd");
+  const today = todayISO();
   const partiallySavedPostRef = useRef(null);
   const uploadedMediaRef = useRef(new Set());
   const deletedAssetRef = useRef(new Set());
@@ -300,7 +300,7 @@ export default function ContentCalendar() {
   const openNewPost = (day) => {
     resetPostDrafts();
     setDuplicateSource(null);
-    setPresetDate(typeof day === "string" ? day : format(day || new Date(), "yyyy-MM-dd"));
+    setPresetDate(typeof day === "string" ? day : (day ? format(day, "yyyy-MM-dd") : todayISO()));
     setEditingPost(null);
     setSelectedPostAssets([]);
     setPostDialogOpen(true);

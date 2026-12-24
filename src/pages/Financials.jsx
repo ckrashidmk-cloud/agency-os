@@ -24,7 +24,7 @@ import {
 import {
   TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2,
 } from "lucide-react";
-import { formatCurrency, formatCurrencyThousands, formatDate } from "@/lib/format";
+import { formatCurrency, formatCurrencyThousands, formatDate, addMonthsISO, monthISO } from "@/lib/format";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   formatExpenseCategory,
@@ -97,12 +97,13 @@ export default function Financials() {
 
   // Build last 6 months for the P&L chart
   const months = [];
-  const now = new Date();
+  // Months in the workspace timezone, so a new month starts at midnight there.
+  const thisMonth = monthISO();
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = addMonthsISO(thisMonth, -i);
     months.push({
-      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-      label: d.toLocaleDateString("en-IN", { month: "short" }),
+      key,
+      label: new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" }),
       income: 0,
       expenses: 0,
     });

@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayISO } from "@/lib/format";
 import { Grid2X2, List, Download, Mail, Pencil, Plus, RefreshCw, Search, Settings2, Users, UserCheck, UserX, Palmtree, Clock3, X, Globe2 } from "lucide-react";
 import InviteStaffDialog from "@/components/staff/InviteStaffDialog";
 import StaffProfileDialog from "@/components/staff/StaffProfileDialog";
@@ -533,7 +533,7 @@ export default function Staff() {
         profile.role, profile.employment_type, getStatus(member), profile.joining_date, profileOf(manager || {}).full_name, profile.work_location,
       ].map(escapeCsv);
     });
-    writeDownload(`staff-${new Date().toISOString().slice(0, 10)}.csv`, [columns.map(escapeCsv), ...rows].map((row) => row.join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    writeDownload(`staff-${todayISO()}.csv`, [columns.map(escapeCsv), ...rows].map((row) => row.join(",")).join("\r\n"), "text/csv;charset=utf-8");
     toast({ title: "Staff export ready", description: `${visibleStaff.length} staff record(s) exported.` });
   };
 

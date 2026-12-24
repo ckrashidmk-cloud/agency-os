@@ -1,7 +1,6 @@
 import { db } from "@/lib/dataClient";
 import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isAfter, isBefore, parseISO, startOfDay, addDays } from "date-fns";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
@@ -41,7 +40,7 @@ import {
   UserRoundX,
   X,
 } from "lucide-react";
-import { formatDate } from "@/lib/format";
+import { formatDate, addDaysISO, isBeforeToday, todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
 import { remoteWorkService } from "@/lib/remoteWorkService";
@@ -221,12 +220,13 @@ export default function Tasks() {
     () => tasks.filter((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task)),
     [tasks, isAdmin, user?.id, isTeamTask],
   );
-  const today = startOfDay(new Date());
+  // "yyyy-MM-dd" in the workspace timezone; deadlines compare as date strings.
+  const today = todayISO();
   const counts = useMemo(() => ({
     total: accessibleTasks.length,
     inProgress: accessibleTasks.filter((task) => task.status === "in_progress").length,
     completed: accessibleTasks.filter((task) => task.status === "done").length,
-    overdue: accessibleTasks.filter((task) => task.deadline && isBefore(parseISO(task.deadline), today) && task.status !== "done").length,
+    overdue: accessibleTasks.filter((task) => isBeforeToday(task.deadline, today) && task.status !== "done").length,
     needsClient: accessibleTasks.filter((task) => taskNeedsClient(task, lookups.projectMap)).length,
   }), [accessibleTasks, today, lookups.projectMap]);
 
@@ -247,8 +247,8 @@ export default function Tasks() {
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
-      const due = task.deadline ? parseISO(task.deadline) : null;
-      const over = due && isBefore(due, today) && task.status !== "done";
+      const due = task.deadline ? String(task.deadline).slice(0, 10) : "";
+      const over = Boolean(due) && due < today && task.status !== "done";
       if (query && !text.includes(query)) return false;
       if (filters.status !== "all" && task.status !== filters.status) return false;
       if (filters.priority !== "all" && task.priority !== filters.priority) return false;
@@ -258,8 +258,8 @@ export default function Tasks() {
       if (filters.assignee !== ALL && filters.assignee !== "__unassigned__" && task.assigned_to !== filters.assignee) return false;
       if (filters.remoteStaff === "remote" && !remoteStaffIds.has(task.assigned_to)) return false;
       if (filters.due === "overdue" && !over) return false;
-      if (filters.due === "today" && (!due || due.toDateString() !== today.toDateString())) return false;
-      if (filters.due === "next_7_days" && (!due || isBefore(due, today) || isAfter(due, addDays(today, 7)))) return false;
+      if (filters.due === "today" && due !== today) return false;
+      if (filters.due === "next_7_days" && (!due || due < today || due > addDaysISO(today, 7))) return false;
       if (filters.due === "no_date" && due) return false;
       if (dashboardFilter === "in_progress" && task.status !== "in_progress") return false;
       if (dashboardFilter === "done" && task.status !== "done") return false;
@@ -841,7 +841,7 @@ export default function Tasks() {
                 const project = lookups.projectMap[task.project_id];
                 const client = lookups.clientMap[task.client_id || project?.client_id];
                 const assignee = lookups.userMap[task.assigned_to];
-                const isOverdue = task.deadline && isBefore(parseISO(task.deadline), today) && task.status !== "done";
+                const isOverdue = isBeforeToday(task.deadline, today) && task.status !== "done";
                 const checklist = readArray(task.checklist_json);
                 return (
                   <tr key={task.id} className="transition-colors hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20">

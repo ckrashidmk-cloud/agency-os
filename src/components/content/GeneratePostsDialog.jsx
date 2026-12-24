@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { format } from "date-fns";
 import { Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,7 @@ import {
   monthBounds,
   rowToPost,
 } from "@/lib/contentPlanning";
+import { todayISO } from "@/lib/format";
 
 const NO_SELECTION = "__none__";
 const WEEKDAYS = [
@@ -61,7 +61,7 @@ export default function GeneratePostsDialog({
   onCreate,
 }) {
   const { toast } = useToast();
-  const today = format(new Date(), "yyyy-MM-dd");
+  const today = todayISO();
   const { start: monthStart, end: monthEnd } = monthBounds(year, month);
   const tomorrow = addDaysISO(today, 1);
   const minDate = tomorrow > monthStart ? tomorrow : monthStart;

@@ -1,11 +1,10 @@
 // The "Needs attention" counts on the Dashboard. Admins see the whole workspace;
 // staff see only their own work. Each item links to the page, filtered.
-import { isBefore, parseISO, startOfDay } from "date-fns";
 import { taskNeedsClient } from "@/lib/taskClient";
 import { isAssignedTo, postStage } from "@/lib/postRules";
 import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
 import { effectiveStatus, isRealProposal, needsFollowUp } from "@/lib/proposals";
-import { localDateString } from "@/lib/income";
+import { isBeforeToday, todayISO } from "@/lib/format";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -20,8 +19,9 @@ export function isLongRunningTimer(log, now = new Date()) {
   return runningMinutes(log, now) > LONG_TIMER_MINUTES;
 }
 
-export function isOverdueTask(task, today = startOfDay(new Date())) {
-  return Boolean(task?.deadline) && task.status !== "done" && isBefore(parseISO(task.deadline), today);
+/** `today` is "yyyy-MM-dd" in the workspace timezone. */
+export function isOverdueTask(task, today = todayISO()) {
+  return Boolean(task?.deadline) && task.status !== "done" && isBeforeToday(task.deadline, today);
 }
 
 export function isAwaitingApproval(post) {
@@ -41,7 +41,7 @@ export function isAwaitingApproval(post) {
 export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = new Date() }) {
   const mine = isAdmin ? () => true : (task) => task.assigned_to === userId;
   const forMe = isAdmin ? "" : "&assignee=me";
-  const today = startOfDay(now);
+  const today = todayISO(now);
   const checks = [
     {
       key: "overdue", list: "tasks", what: "overdue tasks",
@@ -75,12 +75,12 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
     }] : []),
     ...(isAdmin && lists.proposals !== null ? [{
       key: "proposal_follow_up", list: "proposals", what: "proposal follow-ups",
-      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && needsFollowUp(proposal, localDateString(now))).length,
+      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && needsFollowUp(proposal, today)).length,
       label: (count) => plural(count, "proposal needs a follow-up", "proposals need a follow-up"),
       to: "/proposals?filter=follow_up",
     }, {
       key: "proposal_expired", list: "proposals", what: "expired proposals",
-      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && effectiveStatus(proposal, localDateString(now)) === "expired").length,
+      count: (proposals) => proposals.filter((proposal) => isRealProposal(proposal) && effectiveStatus(proposal, today) === "expired").length,
       label: (count) => plural(count, "proposal has expired", "proposals have expired"),
       to: "/proposals?filter=expired",
     }] : []),

@@ -264,7 +264,8 @@ export default function MyDay() {
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const dateStr = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  // The workspace date, written out (noon UTC, so the day never shifts).
+  const dateStr = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   const firstName = (user?.full_name || "there").split(" ")[0];
 
   const tabCounts = {
