@@ -220,7 +220,7 @@ describe("the reports", () => {
     ]);
     const received = report.sections[1].rows[0].amount.value;
     expect(received).toBe(incomeForMonth(data.invoices, data.incomeEntries, "2026-12").tax);
-    const tds = report.sections[2];
+    const tds = report.sections.find((section) => section.title === "TDS deducted by clients");
     expect(tds.rows).toEqual([expect.objectContaining({ date: "2026-12-08", client: "Kochi Foods", invoice: "INV/2026-27/1", receipt: "RCT/2026-27/0001" })]);
     expect(tds.total.amount.value).toBe(1000);
   });
@@ -243,5 +243,24 @@ describe("CSV", () => {
     expect(csv).toContain("Expenses,4500.00,2000.00,2500.00");
     expect(csv).not.toMatch(/₹/);
     expect(reportCsv(tax, december())).toContain("2026-12-08,Kochi Foods,INV/2026-27/1,RCT/2026-27/0001,,1000.00");
+  });
+});
+
+describe("salary deductions owed to the government", () => {
+  it("are shown apart from profit, with profit after paying them, in both reports", () => {
+    const data = sample();
+    data.payslips = [
+      { id: "s1", person_name: "Anu", month: "2026-12", status: "paid", currency: "INR", payslip_number: "PS/2026-27/0001", pf: 1800, tds: 700 },
+      { id: "s2", person_name: "Anu", month: "2026-11", status: "paid", currency: "INR", pf: 1800 },
+    ];
+    data.expenses = [...data.expenses, { id: "g1", category: "payroll", amount: 1000, currency: "INR", date_incurred: "2026-12-20", statutory_type: "pf", statutory_month: "2026-12" }];
+    const [profit, , , , , tax] = buildReports(data, december(), { today: TODAY });
+    expect(profit.summary.owedToGovernment).toBe(1500);
+    const apart = profit.sections.find((section) => section.title === "Shown apart from profit");
+    expect(rowNamed(apart, "line", "Deducted from salaries, still to be paid to the government")).toMatchObject({ current: { value: 1500 }, previous: { value: 1800 } });
+    const after = rowNamed(profit.sections[0], "line", "Net profit after paying what is deducted from salaries");
+    expect(after.current.value).toBe(Math.round((profit.summary.profit - 1500) * 100) / 100);
+    const owed = tax.sections.find((section) => section.title === "Deducted from salaries, still to be paid to the government");
+    expect(owed.rows.map((row) => [row.tax, row.deducted.value, row.paid.value, row.left.value])).toEqual([["PF", 1800, 1000, 800], ["TDS", 700, 0, 700]]);
   });
 });

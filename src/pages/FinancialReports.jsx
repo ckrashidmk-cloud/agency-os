@@ -21,12 +21,12 @@ import { PERIODS, buildReports, cellValue, periodRange, previousRange, reportCsv
 import { cn } from "@/lib/utils";
 
 const REPORTS = [
-  { id: "profit", label: "Profit and loss", needs: ["invoices", "income", "expenses"] },
+  { id: "profit", label: "Profit and loss", needs: ["invoices", "income", "expenses", "payslips"] },
   { id: "clients", label: "Income by client", needs: ["invoices", "income"] },
   { id: "ageing", label: "Unpaid by age", needs: ["invoices", "income"] },
   { id: "client-profit", label: "Client profit", needs: ["invoices", "income", "expenses", "timeLogs", "tasks"] },
   { id: "time", label: "Staff time", needs: ["timeLogs", "tasks"] },
-  { id: "tax", label: "Tax and TDS", needs: ["invoices", "income"] },
+  { id: "tax", label: "Tax and TDS", needs: ["invoices", "income", "expenses", "payslips"] },
 ];
 const LISTS = {
   invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 5000) },
@@ -34,6 +34,7 @@ const LISTS = {
   expenses: { label: "Expenses", load: () => db.entities.Expense.list("-date_incurred", 5000) },
   timeLogs: { label: "Time entries", load: () => db.entities.TimeLog.list("-created_date", 5000) },
   tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 5000) },
+  payslips: { label: "Payslips", load: () => db.entities.Payslip.list("-month", 5000) },
 };
 
 function download(filename, content, type) {
@@ -202,6 +203,7 @@ export default function FinancialReports() {
       users: lookups.users || [],
       clients: lookups.clients || [],
       projects: lookups.projects || [],
+      payslips: data.payslips || [],
     }, range, { today, previous });
   }, [data, lookups.users, lookups.clients, lookups.projects, range?.from, range?.to, previous?.from, today]);
   const report = ready ? reports?.find((item) => item.id === reportId) : null;

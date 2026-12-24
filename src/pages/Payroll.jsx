@@ -19,6 +19,7 @@ import PayslipDialog from "@/components/payroll/PayslipDialog";
 import SalaryPaymentDialog from "@/components/payroll/SalaryPaymentDialog";
 import PersonDialog from "@/components/payroll/PersonDialog";
 import AdvanceDialog from "@/components/payroll/AdvanceDialog";
+import StatutoryPaymentDialog from "@/components/payroll/StatutoryPaymentDialog";
 import { NotReadyPanel } from "@/pages/RecurringInvoices";
 import { CheckCircle2, FileDown, Pencil, Plus, Trash2, UserPlus, Wallet } from "lucide-react";
 import { formatCurrency, formatDate, monthISO } from "@/lib/format";
@@ -26,12 +27,12 @@ import { agencyDetails } from "@/lib/invoiceDocument";
 import { loadSettled } from "@/lib/loadSettled";
 import { noticeStaleBuild } from "@/lib/staleBuild";
 import {
-  DEFAULT_PAYSLIP_PREFIX, PAYROLL_MIGRATION, STATUS_LABELS, advanceBalance, expenseIdFor, monthLabel, payableIn, paymentLine,
-  paymentMethodLabel, payrollPeople, payslipFigures,
+  DEFAULT_PAYSLIP_PREFIX, PAYROLL_MIGRATION, STATUS_LABELS, advanceBalance, advanceExpenseId, expenseIdFor, monthLabel, payableIn, paymentLine,
+  paymentMethodLabel, payrollPeople, payslipFigures, statutoryOwed,
 } from "@/lib/payroll";
 import {
-  approvePayslip, correctPayslip, deleteDraftPayslip, ensureExpense, recordSalaryPayment, removeSalaryPayment,
-  savePayslip, startMonth,
+  approvePayslip, correctPayslip, deleteAdvance, deleteDraftPayslip, ensureAdvanceExpense, ensureExpense, recordAdvance,
+  recordSalaryPayment, recordStatutoryPayment, removeSalaryPayment, savePayslip, startMonth,
 } from "@/lib/payrollActions";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ const TABS = [
   { id: "month", label: "Month" },
   { id: "people", label: "People" },
   { id: "advances", label: "Advances" },
+  { id: "government", label: "Government" },
 ];
 
 async function downloadPayslip(slip, settings, toast) {
@@ -282,7 +284,8 @@ function PeopleTab({ people, onEdit, onAdd }) {
   );
 }
 
-function AdvancesTab({ people, advances, payslips, onAdd, onDelete }) {
+function AdvancesTab({ people, advances, payslips, expenses, onAdd, onDelete, onRecordExpense }) {
+  const expenseIds = new Set(expenses.map((expense) => expense.id));
   const keys = [...new Set(advances.map((advance) => advance.person_key))];
   return (
     <div>
@@ -305,7 +308,12 @@ function AdvancesTab({ people, advances, payslips, onAdd, onDelete }) {
                 <ul className="mt-2 divide-y text-sm">
                   {list.map((advance) => (
                     <li key={advance.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span>{formatDate(advance.date)} · <Money value={advance.amount} currency={advance.currency} />{advance.note ? ` · ${advance.note}` : ""}</span>
+                      <span>
+                        {formatDate(advance.date)} · <Money value={advance.amount} currency={advance.currency} />{advance.note ? ` · ${advance.note}` : ""}
+                        {advance.expense_id && expenseIds.has(advance.expense_id)
+                          ? <span className="block text-xs text-muted-foreground">{advance.expense_id === advanceExpenseId(advance) ? "Counted as a Payroll expense" : "Linked to a Payroll expense you logged"}</span>
+                          : <Button size="sm" variant="link" className="block h-auto p-0 text-amber-800 dark:text-amber-300" onClick={() => onRecordExpense(advance)}>Not counted as an expense yet: record it</Button>}
+                      </span>
                       <Button size="sm" variant="ghost" className="h-11 text-destructive md:h-8" onClick={() => onDelete(advance)} aria-label={`Delete advance of ${formatCurrency(advance.amount, advance.currency)} on ${formatDate(advance.date)}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
                     </li>
                   ))}
@@ -314,6 +322,44 @@ function AdvancesTab({ people, advances, payslips, onAdd, onDelete }) {
               </section>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GovernmentTab({ payslips, expenses, onPay }) {
+  const months = [...new Set(payslips.filter((slip) => slip.status && slip.status !== "draft").map((slip) => slip.month))].sort().reverse();
+  const groups = months.flatMap((month) => {
+    const currencies = [...new Set(payslips.filter((slip) => slip.month === month).map((slip) => slip.currency))];
+    return currencies.map((currency) => ({ month, currency, ...statutoryOwed({ payslips, expenses, currency, inMonth: (value) => value === month }) }));
+  }).filter((group) => group.rows.length);
+  return (
+    <div>
+      <p className="mb-3 text-sm text-muted-foreground">PF, ESI, professional tax and TDS deducted from salaries belong to the government until you pay them. Record each payment here: it becomes a Payroll expense. Until then, Reports show it as “Deducted, still to be paid to the government”.</p>
+      {groups.length === 0 ? <p className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Nothing has been deducted on approved payslips.</p> : (
+        <div className="space-y-3">
+          {groups.map((group) => (
+            <section key={`${group.month}-${group.currency}`} className="rounded-xl border" aria-label={`Deductions for ${monthLabel(group.month)}`}>
+              <h3 className="px-4 pt-4 font-heading font-semibold">{monthLabel(group.month)}{group.left > 0 ? <span className="ml-2 text-sm font-normal text-amber-800 dark:text-amber-300">{formatCurrency(group.left, group.currency)} still to pay</span> : <span className="ml-2 text-sm font-normal text-muted-foreground">All paid</span>}</h3>
+              <div className="overflow-x-auto">
+                <table className="mt-2 w-full min-w-[560px] text-sm">
+                  <thead className="bg-muted/50"><tr>{["Deduction", "Deducted", "Paid to the government", "Still to pay", ""].map((heading, index) => <th key={heading || index} scope="col" className={cn("px-3 py-2 font-medium", index > 0 && index < 4 ? "text-right" : "text-left")}>{heading || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+                  <tbody>
+                    {group.rows.map((row) => (
+                      <tr key={row.key} className="border-t">
+                        <td className="px-3 py-2">{row.label}</td>
+                        <td className="px-3 py-2 text-right"><Money value={row.deducted} currency={group.currency} /></td>
+                        <td className="px-3 py-2 text-right"><Money value={row.paid} currency={group.currency} /></td>
+                        <td className="px-3 py-2 text-right"><Money value={row.left} currency={group.currency} strong /></td>
+                        <td className="px-3 py-2 text-right">{row.left > 0 && <Button variant="outline" className="h-11 md:h-9" onClick={() => onPay({ ...row, month: group.month })} aria-label={`Record ${row.label} payment for ${monthLabel(group.month)}`}>Record payment</Button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>
@@ -336,6 +382,7 @@ function AdminPayroll({ user }) {
   const [paying, setPaying] = useState(null);
   const [personDialog, setPersonDialog] = useState({ open: false, person: null });
   const [advanceOpen, setAdvanceOpen] = useState(false);
+  const [owed, setOwed] = useState(null);
 
   const load = async () => {
     setLoading(true);
@@ -417,13 +464,17 @@ function AdminPayroll({ user }) {
           : !("payslips" in data) || !("users" in data) || !("people" in data) ? <LoadErrorPanel what="payroll" onRetry={load} retrying={loading} />
             : tab === "people" ? <PeopleTab people={people} onEdit={(person) => setPersonDialog({ open: true, person })} onAdd={() => setPersonDialog({ open: true, person: null })} />
               : tab === "advances" ? (
-                <AdvancesTab people={people} advances={advances} payslips={payslips} onAdd={() => setAdvanceOpen(true)} onDelete={async (advance) => {
+                <AdvancesTab people={people} advances={advances} payslips={payslips} expenses={expenses} onAdd={() => setAdvanceOpen(true)} onRecordExpense={async (advance) => {
+                  try { await ensureAdvanceExpense(advance); toast({ title: "Advance counted as a Payroll expense" }); await load(); } catch (error) { fail("Expense not recorded")(error); }
+                }} onDelete={async (advance) => {
                   const after = advanceBalance(advance.person_key, advances.filter((item) => item.id !== advance.id), payslips);
                   if (after.left < 0) { toast({ title: "Not deleted", description: "Part of this advance is already recovered on payslips.", variant: "destructive" }); return; }
-                  if (!(await confirmAction({ title: `Delete the advance of ${formatCurrency(advance.amount, advance.currency)} to ${advance.person_name}?`, description: `Given on ${formatDate(advance.date)}.`, confirmLabel: "Delete advance", destructive: true }))) return;
-                  try { await db.entities.SalaryAdvance.delete(advance.id); await load(); } catch (error) { fail("Not deleted")(error); }
+                  const own = (advance.expense_id || advanceExpenseId(advance)) === advanceExpenseId(advance);
+                  if (!(await confirmAction({ title: `Delete the advance of ${formatCurrency(advance.amount, advance.currency)} to ${advance.person_name}?`, description: `Given on ${formatDate(advance.date)}. ${own ? "Its Payroll expense is deleted too." : "The expense you linked it to is kept, and no longer linked."}`, confirmLabel: "Delete advance", destructive: true }))) return;
+                  try { await deleteAdvance(advance); await load(); } catch (error) { fail("Not deleted")(error); }
                 }} />
               )
+                : tab === "government" ? <GovernmentTab payslips={payslips} expenses={expenses} onPay={setOwed} />
                 : <MonthTab month={month} setMonth={(value) => setParam("month", value)} people={people} payslips={payslips} expenses={expenses} reload={load} actions={actions} />}
       </div>
 
@@ -468,7 +519,19 @@ function AdminPayroll({ user }) {
         open={advanceOpen}
         onOpenChange={setAdvanceOpen}
         people={people.filter((person) => person.active)}
-        onSave={async (advance) => { await db.entities.SalaryAdvance.create(advance); toast({ title: "Advance recorded" }); await load(); }}
+        expenses={expenses}
+        onSave={async (advance, options) => {
+          const result = await recordAdvance(advance, options);
+          if (result.expenseError) toast({ title: "Advance saved, expense not recorded", description: "Use “Not counted as an expense yet: record it” under the advance.", variant: "destructive" });
+          else toast({ title: "Advance recorded", description: options.linkExpenseId ? "Linked to the Payroll expense you chose." : "Counted as a Payroll expense on the date given." });
+          await load();
+        }}
+      />
+      <StatutoryPaymentDialog
+        owed={owed}
+        open={Boolean(owed)}
+        onOpenChange={(open) => !open && setOwed(null)}
+        onSave={async (payment) => { await recordStatutoryPayment(payment); toast({ title: "Payment to the government recorded", description: "Added as a Payroll expense." }); await load(); }}
       />
     </div>
   );

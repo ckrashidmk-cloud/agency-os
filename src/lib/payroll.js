@@ -221,9 +221,76 @@ export function expenseForPayment(slip, payment) {
   };
 }
 
-/** Payroll expenses logged in a month that are not linked to a payslip yet. */
+/** Payroll expenses logged in a month that are not linked to a payslip, advance or government payment yet. */
 export function unlinkedPayrollExpenses(expenses = [], month) {
-  return expenses.filter((expense) => expense.category === PAYROLL_CATEGORY && !expense.payslip_id && String(expense.date_incurred || "").slice(0, 7) === month);
+  return expenses.filter((expense) => expense.category === PAYROLL_CATEGORY
+    && !expense.payslip_id && !expense.advance_id && !expense.statutory_type
+    && String(expense.date_incurred || "").slice(0, 7) === month);
+}
+
+// Advances are paid out when given, so each makes one Payroll expense then.
+// Recovering it later on a payslip lowers the net pay, and the salary payment
+// expense is that net amount: advance + net paid = the salary cost, counted once.
+export const advanceExpenseId = (advance) => `payroll-advance-${advance.id}`;
+
+export function expenseForAdvance(advance) {
+  return {
+    id: advanceExpenseId(advance),
+    category: PAYROLL_CATEGORY,
+    amount: round2(number(advance.amount)),
+    currency: advance.currency || currencyCode(),
+    date_incurred: advance.date,
+    description: `Salary advance: ${advance.person_name}`,
+    vendor: advance.person_name,
+    advance_id: advance.id,
+    status: "paid",
+  };
+}
+
+// --- Deducted from salaries, still to be paid to the government -----------------
+
+/** Deductions withheld from pay that belong to the government until they are paid over. */
+export const STATUTORY = [
+  { key: "pf", label: "PF" },
+  { key: "esi", label: "ESI" },
+  { key: "professional_tax", label: "Professional tax" },
+  { key: "tds", label: "TDS" },
+];
+export const statutoryLabel = (key) => STATUTORY.find((item) => item.key === key)?.label || key;
+
+/**
+ * Per type: deducted on approved and paid payslips, paid to the government
+ * (expenses with statutory_type), and still to pay. `months` limits both to
+ * payslips and payments for those payroll months.
+ * @returns {{ rows: {key, label, currency, deducted, paid, left, payslips, payments}[], left: number }}
+ */
+export function statutoryOwed({ payslips = [], expenses = [], inMonth = () => true, currency = currencyCode() }) {
+  const issued = payslips.filter((slip) => slip.status && slip.status !== "draft" && inMonth(slip.month) && (slip.currency || currencyCode()) === currency);
+  const payments = expenses.filter((expense) => expense.statutory_type && inMonth(expense.statutory_month) && (expense.currency || currencyCode()) === currency);
+  const rows = STATUTORY.map(({ key, label }) => {
+    const slips = issued.filter((slip) => number(slip[key]) > 0);
+    const paidTo = payments.filter((expense) => expense.statutory_type === key);
+    const deducted = round2(slips.reduce((sum, slip) => sum + number(slip[key]), 0));
+    const paid = round2(paidTo.reduce((sum, expense) => sum + number(expense.amount), 0));
+    return { key, label, currency, deducted, paid, left: round2(deducted - paid), payslips: slips, payments: paidTo };
+  }).filter((row) => row.deducted > 0 || row.paid > 0);
+  return { rows, left: round2(rows.reduce((sum, row) => sum + row.left, 0)) };
+}
+
+/** A payment to the government of what was deducted from salaries: a Payroll expense. */
+export function expenseForStatutory({ type, month, amount, date, reference = "", currency = currencyCode() }) {
+  return {
+    category: PAYROLL_CATEGORY,
+    amount: round2(number(amount)),
+    currency,
+    date_incurred: date,
+    description: `${statutoryLabel(type)} for ${monthLabel(month)} paid to the government`,
+    vendor: "Government",
+    reference: String(reference || "").trim(),
+    statutory_type: type,
+    statutory_month: month,
+    status: "paid",
+  };
 }
 
 // --- Needs attention -------------------------------------------------------------

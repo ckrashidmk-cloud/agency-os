@@ -27,7 +27,7 @@ vi.mock("@/lib/dataClient", () => {
   return { db: { entities: new Proxy({}, { get: (_t, name) => entity(String(name)) }) } };
 });
 
-import { approvePayslip, correctPayslip, deleteDraftPayslip, ensureExpense, recordSalaryPayment, removeSalaryPayment, savePayslip, startMonth } from "./payrollActions";
+import { approvePayslip, correctPayslip, deleteAdvance, deleteDraftPayslip, ensureAdvanceExpense, ensureExpense, recordAdvance, recordSalaryPayment, recordStatutoryPayment, removeSalaryPayment, savePayslip, startMonth } from "./payrollActions";
 import { payrollPeople, payslipFigures } from "./payroll";
 
 const people = payrollPeople(
@@ -142,5 +142,65 @@ describe("locks and corrections", () => {
     await startMonth("2026-12", people, []);
     const slip = slips()[0];
     await expect(savePayslip(slip, { advance_recovered: 5000 }, { advances: [{ person_key: slip.person_key, amount: 3000 }] })).rejects.toThrow("Only ₹3,000.00 of salary advances is left");
+  });
+});
+
+describe("salary advances are expenses, counted once", () => {
+  const advanceFor = (amount, date = "2026-12-05") => ({ person_key: "user:u1", person_name: "Anu", user_id: "u1", currency: "INR", date, amount, note: "" });
+
+  it("3,000 advance + 7,000 net pay = 10,000 total expense", async () => {
+    const { advance } = await recordAdvance(advanceFor(3000));
+    await startMonth("2026-12", people, []);
+    let slip = slips().find((item) => item.person_key === "user:u1");
+    slip = await savePayslip(slip, { base_salary: 10000, advance_recovered: 3000 }, { advances: [advance], payslips: slips() });
+    slip = await approvePayslip(slip, { advances: [advance], payslips: slips() });
+    expect(payslipFigures(slip).net).toBe(7000);
+    await recordSalaryPayment(slip, { date: "2026-12-31", amount: 7000 });
+    expect(expenses().map((expense) => [expense.amount, expense.date_incurred])).toEqual([[3000, "2026-12-05"], [7000, "2026-12-31"]]);
+    expect(expenses().reduce((sum, expense) => sum + expense.amount, 0)).toBe(10000);
+  });
+
+  it("an advance's expense has a fixed id, dated when given, and is never made twice", async () => {
+    const { advance } = await recordAdvance(advanceFor(2500));
+    await ensureAdvanceExpense(advance);
+    await ensureAdvanceExpense(advance);
+    expect(expenses()).toEqual([expect.objectContaining({ id: `payroll-advance-${advance.id}`, amount: 2500, date_incurred: "2026-12-05", category: "payroll", advance_id: advance.id })]);
+  });
+
+  it("deleting the advance removes its expense", async () => {
+    const { advance } = await recordAdvance(advanceFor(2500));
+    await deleteAdvance(advance);
+    expect(expenses()).toEqual([]);
+    expect(mocks.store[`SalaryAdvance:${advance.id}`]).toBeUndefined();
+  });
+
+  it("can link an expense already logged instead; deleting the advance then only unlinks it", async () => {
+    mocks.store["Expense:e1"] = { id: "e1", category: "payroll", amount: 2500, date_incurred: "2026-12-05" };
+    const { advance } = await recordAdvance(advanceFor(2500), { linkExpenseId: "e1" });
+    expect(expenses()).toEqual([expect.objectContaining({ id: "e1", advance_id: advance.id })]);
+    await deleteAdvance(advance);
+    expect(expenses()).toEqual([expect.objectContaining({ id: "e1", advance_id: null })]);
+  });
+
+  it("an older advance without an expense gets one when asked, once", async () => {
+    mocks.store["SalaryAdvance:old"] = { id: "old", ...advanceFor(1000, "2026-10-01") };
+    await ensureAdvanceExpense(mocks.store["SalaryAdvance:old"]);
+    await ensureAdvanceExpense(mocks.store["SalaryAdvance:old"]);
+    expect(expenses()).toHaveLength(1);
+    expect(mocks.store["SalaryAdvance:old"].expense_id).toBe("payroll-advance-old");
+  });
+
+  it("if the expense fails, the advance is kept and can be retried", async () => {
+    mocks.failNextExpense = true;
+    const { advance, expenseError } = await recordAdvance(advanceFor(500));
+    expect(expenseError).toBeTruthy();
+    expect(expenses()).toHaveLength(0);
+    await ensureAdvanceExpense(advance);
+    expect(expenses()).toHaveLength(1);
+  });
+
+  it("paying PF to the government is a Payroll expense for that month", async () => {
+    await recordStatutoryPayment({ type: "pf", month: "2026-12", date: "2027-01-15", amount: 1800, reference: "CH-1" });
+    expect(expenses()).toEqual([expect.objectContaining({ category: "payroll", amount: 1800, date_incurred: "2027-01-15", statutory_type: "pf", statutory_month: "2026-12", description: "PF for December 2026 paid to the government" })]);
   });
 });

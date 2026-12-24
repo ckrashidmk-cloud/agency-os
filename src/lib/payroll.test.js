@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  advanceBalance, draftPayslip, expenseForPayment, leaveSuggestion, payableIn, paymentProblem, payrollPeople,
+  advanceBalance, draftPayslip, statutoryOwed, expenseForPayment, leaveSuggestion, payableIn, paymentProblem, payrollPeople,
   payslipFigures, payslipId, payslipProblem, salariesDue, unlinkedPayrollExpenses,
 } from "./payroll";
 
@@ -96,6 +96,8 @@ describe("advances, expenses and salaries due", () => {
       { id: "e2", category: "payroll", date_incurred: "2027-01-06", payslip_id: "x" },
       { id: "e3", category: "software", date_incurred: "2027-01-06" },
       { id: "e4", category: "payroll", date_incurred: "2026-12-30" },
+      { id: "e5", category: "payroll", date_incurred: "2027-01-07", advance_id: "a1" },
+      { id: "e6", category: "payroll", date_incurred: "2027-01-08", statutory_type: "pf" },
     ];
     expect(unlinkedPayrollExpenses(expenses, "2027-01").map((expense) => expense.id)).toEqual(["e1"]);
   });
@@ -110,5 +112,22 @@ describe("advances, expenses and salaries due", () => {
     const due = salariesDue({ payslips: [], people: list, today: "2026-12-24" });
     expect(due).toMatchObject({ count: 1, missingMonth: "2026-11" });
     expect(due.missingPeople.map((person) => person.name)).toEqual(["Anu"]);
+  });
+});
+
+describe("deducted from salaries, still to be paid to the government", () => {
+  it("deducted on approved and paid payslips, less what was paid over", () => {
+    const payslips = [
+      { id: "a", month: "2026-12", status: "paid", pf: 1800, tds: 500, currency: "INR" },
+      { id: "b", month: "2026-12", status: "approved", pf: 1200, professional_tax: 200, currency: "INR" },
+      { id: "c", month: "2026-12", status: "draft", pf: 9999, currency: "INR" },
+      { id: "d", month: "2026-11", status: "paid", esi: 300, currency: "INR" },
+    ];
+    const expenses = [{ id: "x", statutory_type: "pf", statutory_month: "2026-12", amount: 1800, currency: "INR" }];
+    const owed = statutoryOwed({ payslips, expenses, inMonth: (month) => month === "2026-12" });
+    expect(owed.rows.map((row) => [row.label, row.deducted, row.paid, row.left])).toEqual([
+      ["PF", 3000, 1800, 1200], ["Professional tax", 200, 0, 200], ["TDS", 500, 0, 500],
+    ]);
+    expect(owed.left).toBe(1900);
   });
 });

@@ -21,6 +21,7 @@ import { AGEING_BUCKETS, buildStatements } from "@/lib/statements";
 import { calculateHourlyRate } from "@/lib/staffRates";
 import { taskClientId } from "@/lib/taskClient";
 import { formatExpenseCategory } from "@/lib/expenseCategories";
+import { monthLabel, statutoryOwed } from "@/lib/payroll";
 
 // --- Periods -------------------------------------------------------------------
 
@@ -183,7 +184,7 @@ function missingSection(rows) {
  * Everything the reports read, worked out once.
  * @param {{ invoices, incomeEntries, expenses, timeLogs, tasks, users, clients, projects }} data
  */
-export function reportInputs({ invoices = [], incomeEntries = [], expenses = [], timeLogs = [], tasks = [], users = [], clients = [], projects = [] }) {
+export function reportInputs({ invoices = [], incomeEntries = [], expenses = [], timeLogs = [], tasks = [], users = [], clients = [], projects = [], payslips = [] }) {
   const real = invoices.filter(countsInTotals);
   // The same call as Financials and Targets: paid invoices plus logged income,
   // a linked invoice counted once, tax kept apart, TDS counted as income.
@@ -195,6 +196,7 @@ export function reportInputs({ invoices = [], incomeEntries = [], expenses = [],
     incomeEntries,
     expenses,
     timeLogs,
+    payslips,
     income,
     invoicesById,
     clientMap: map(clients),
@@ -236,7 +238,9 @@ export function periodTotals(inputs, range) {
     entry.total += base;
     entry.records.push(expenseRow(expense, base));
   }
+  const owed = owedInPeriod(inputs, range);
   return {
+    owed,
     income: cell(add(items.map((item) => item.net)), rows),
     received: cell(add(items.map((item) => item.base)), rows),
     tax: cell(add(items.map((item) => item.tax)), rows.filter((_, index) => items[index].tax > 0)),
@@ -245,6 +249,23 @@ export function periodTotals(inputs, range) {
     categories,
     missing: [...missingIncomeRows(inputs, range), ...missingExpenses],
   };
+}
+
+// --- Deducted from salaries, still to be paid to the government --------------------
+
+/** A payroll month counts in a period when it starts inside it. */
+const monthIn = (range) => (month) => /^\d{4}-\d{2}$/.test(month || "") && `${month}-01` >= range.from && `${month}-01` <= range.to;
+
+function owedInPeriod(inputs, range) {
+  const owed = statutoryOwed({ payslips: inputs.payslips, expenses: inputs.expenses, inMonth: monthIn(range) });
+  const rows = owed.rows.map((row) => ({
+    ...row,
+    records: [
+      ...row.payslips.map((slip) => ({ kind: `${row.label} deducted`, id: slip.id, date: `${slip.month}-01`, label: `${slip.payslip_number || "Payslip"} · ${slip.person_name} · ${monthLabel(slip.month)}`, amount: round2(Number(slip[row.key]) || 0), currency: slip.currency || currencyCode(), base: round2(Number(slip[row.key]) || 0), to: `/payroll?month=${slip.month}` })),
+      ...row.payments.map((expense) => ({ ...expenseRow(expense), kind: `${row.label} paid to the government`, base: -round2(Number(expense.amount) || 0), to: "/payroll?tab=government" })),
+    ],
+  }));
+  return { left: owed.left, rows, value: owed.left, records: rows.flatMap((row) => row.records) };
 }
 
 const MONEY = "money";
@@ -265,7 +286,7 @@ export function profitAndLoss(inputs, range, previous) {
   return {
     id: "profit",
     title: "Profit and loss",
-    summary: { income: now.income.value, expenses: now.expenses.value, profit: round2(now.income.value - now.expenses.value), tax: now.tax.value, tds: now.tds.value, received: now.received.value },
+    summary: { income: now.income.value, expenses: now.expenses.value, profit: round2(now.income.value - now.expenses.value), tax: now.tax.value, tds: now.tds.value, received: now.received.value, owedToGovernment: now.owed.left },
     sections: [
       {
         title: "Summary",
@@ -274,8 +295,13 @@ export function profitAndLoss(inputs, range, previous) {
           compareRow("Income (without tax)", now.income, before.income),
           compareRow("Expenses", now.expenses, before.expenses),
           compareRow("Net profit", profit(now), profit(before)),
+          ...(now.owed.left || before.owed.left ? [compareRow(
+            "Net profit after paying what is deducted from salaries",
+            cell(now.income.value - now.expenses.value - now.owed.left, now.owed.records),
+            cell(before.income.value - before.expenses.value - before.owed.left, before.owed.records),
+          )] : []),
         ],
-        note: "Income includes TDS deducted by clients. Tax is collected for the government, so it is not income or profit.",
+        note: "Income includes TDS deducted by clients. Tax is collected for the government, so it is not income or profit. Salary expenses are the advances given and the net pay paid; PF, ESI, professional tax and TDS deducted from salaries become expenses when paid to the government.",
       },
       {
         title: "Shown apart from profit",
@@ -284,6 +310,7 @@ export function profitAndLoss(inputs, range, previous) {
           compareRow("Tax collected (inside money received)", now.tax, before.tax),
           compareRow("TDS deducted by clients (part of income)", now.tds, before.tds),
           compareRow("Money received, with tax", now.received, before.received),
+          compareRow("Deducted from salaries, still to be paid to the government", cell(now.owed.left, now.owed.records), cell(before.owed.left, before.owed.records)),
         ],
       },
       {
@@ -673,6 +700,24 @@ export function taxAndTds(inputs, range) {
         title: "Tax inside money received",
         columns: [{ key: "line", label: "" }, { key: "amount", label: "Amount", type: MONEY }],
         rows: [{ line: "Tax collected (the same as Financials)", amount: received.tax }],
+      },
+      {
+        title: "Deducted from salaries, still to be paid to the government",
+        columns: [
+          { key: "tax", label: "Deduction" },
+          { key: "deducted", label: "Deducted", type: MONEY },
+          { key: "paid", label: "Paid to the government", type: MONEY },
+          { key: "left", label: "Still to pay", type: MONEY },
+        ],
+        rows: received.owed.rows.map((row) => ({
+          tax: row.label,
+          deducted: cell(row.deducted, row.records.filter((record) => record.base > 0)),
+          paid: cell(row.paid, row.records.filter((record) => record.base < 0)),
+          left: cell(row.left, row.records),
+        })),
+        total: { tax: "Total", deducted: cell(add(received.owed.rows.map((row) => row.deducted)), []), paid: cell(add(received.owed.rows.map((row) => row.paid)), []), left: cell(received.owed.left, received.owed.records) },
+        note: "PF, ESI, professional tax and TDS on approved payslips for payroll months in this period. Record payments on Payroll > Government.",
+        empty: "Nothing deducted from salaries in this period.",
       },
       {
         title: "TDS deducted by clients",

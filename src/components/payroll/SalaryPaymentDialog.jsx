@@ -4,10 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatCurrency, formatDate, todayISO } from "@/lib/format";
-import { PAYMENT_METHODS, monthLabel, paymentProblem, payslipFigures, unlinkedPayrollExpenses } from "@/lib/payroll";
-
-const NEW = "__new__";
+import { formatCurrency, todayISO } from "@/lib/format";
+import { PAYMENT_METHODS, monthLabel, paymentProblem, payslipFigures } from "@/lib/payroll";
+import ExpenseLinkChoice, { NEW_EXPENSE as NEW } from "@/components/payroll/ExpenseLinkChoice";
 
 /**
  * Record a salary payment. Before the first payroll expense of a month, it lists
@@ -28,7 +27,6 @@ export default function SalaryPaymentDialog({ slip, open, onOpenChange, expenses
     setError("");
   }, [open, slip?.id]);
   if (!slip) return null;
-  const candidates = unlinkedPayrollExpenses(expenses, (form.date || "").slice(0, 7));
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   const submit = async (event) => {
@@ -80,20 +78,7 @@ export default function SalaryPaymentDialog({ slip, open, onOpenChange, expenses
             </div>
           </div>
 
-          {candidates.length > 0 && (
-            <fieldset className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
-              <legend className="px-1 font-medium">Payroll expenses already logged in {monthLabel(form.date.slice(0, 7))}</legend>
-              <p className="mb-2 text-xs text-amber-900 dark:text-amber-200">If one of these is this salary, link it, so it is not counted twice.</p>
-              <div className="space-y-1">
-                {[{ id: NEW, label: "Make a new Payroll expense for this payment" }, ...candidates.map((expense) => ({ id: expense.id, label: `Link: ${expense.description || "Payroll expense"} · ${formatCurrency(expense.amount, expense.currency || slip.currency)} · ${formatDate(expense.date_incurred)}` }))].map((option) => (
-                  <label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8">
-                    <input type="radio" name="salary-expense" value={option.id} checked={link === option.id} onChange={() => setLink(option.id)} />
-                    <span>{option.label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
+          <ExpenseLinkChoice expenses={expenses} month={(form.date || "").slice(0, 7)} value={link} onChange={setLink} currency={slip.currency} what="this salary" name="salary-expense" />
 
           {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
           <DialogFooter className="mt-4">

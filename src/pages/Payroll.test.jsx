@@ -83,6 +83,30 @@ describe("Payroll: admin", () => {
   });
 });
 
+describe("Payroll: advances and the government", () => {
+  it("an older advance with no expense says so, and recording it adds one Payroll expense", async () => {
+    mocks.store["SalaryAdvance:a1"] = { id: "a1", person_key: "user:u1", person_name: "Anu", currency: "INR", date: "2026-10-01", amount: 3000 };
+    const user = userEvent.setup();
+    renderAt("/payroll?tab=advances");
+    await user.click(await screen.findByRole("button", { name: "Not counted as an expense yet: record it" }));
+    await waitFor(() => expect(mocks.store["Expense:payroll-advance-a1"]).toMatchObject({ amount: 3000, date_incurred: "2026-10-01", category: "payroll" }));
+    expect(await screen.findByText("Counted as a Payroll expense")).toBeInTheDocument();
+  });
+
+  it("Government lists what was deducted and is still to be paid, and records a payment as an expense", async () => {
+    mocks.store["Payslip:s1"] = { id: "s1", person_key: "user:u1", person_name: "Anu", month: "2026-12", status: "paid", currency: "INR", base_salary: 30000, pf: 1800, tds: 500, payments: [{ amount: 27700 }] };
+    const user = userEvent.setup();
+    renderAt("/payroll?tab=government");
+    const section = await screen.findByRole("region", { name: "Deductions for December 2026" });
+    expect(section).toHaveTextContent("₹2,300.00 still to pay");
+    await user.click(within(section).getByRole("button", { name: "Record PF payment for December 2026" }));
+    expect(await screen.findByLabelText(/Amount/)).toHaveValue(1800);
+    await user.click(screen.getByRole("button", { name: "Record payment" }));
+    await waitFor(() => expect(Object.values(mocks.store).find((record) => record.statutory_type === "pf")).toMatchObject({ amount: 1800, statutory_month: "2026-12", category: "payroll" }));
+    expect(await screen.findByText("₹500.00 still to pay")).toBeInTheDocument();
+  });
+});
+
 describe("Payroll: staff and customers", () => {
   it("staff see only their own approved and paid payslips, never drafts or anyone else's", async () => {
     mocks.user = { id: "u1", role: "user" };

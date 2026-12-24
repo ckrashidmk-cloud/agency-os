@@ -4,8 +4,8 @@
 import { db } from "@/lib/dataClient";
 import { isNumberTaken } from "@/lib/invoices";
 import {
-  DEFAULT_PAYSLIP_PREFIX, advanceBalance, correctionEntry, draftPayslip, expenseForPayment, expenseIdFor,
-  nextPayslipNumber, payableIn, payslipFigures, payslipProblem, runId,
+  DEFAULT_PAYSLIP_PREFIX, advanceBalance, advanceExpenseId, correctionEntry, draftPayslip, expenseForAdvance,
+  expenseForPayment, expenseForStatutory, expenseIdFor, nextPayslipNumber, payableIn, payslipFigures, payslipProblem, runId,
 } from "@/lib/payroll";
 
 const paymentId = () => `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -127,4 +127,59 @@ export async function deleteDraftPayslip(slip) {
   if (!current) return;
   if ((current.status || "draft") !== "draft") throw new Error("Only draft payslips can be deleted.");
   await db.entities.Payslip.delete(slip.id);
+}
+
+// --- Advances -------------------------------------------------------------------
+
+/**
+ * Record an advance, then its expense: a new one with a fixed id, dated when it
+ * was given, or an existing unlinked Payroll expense the admin chose.
+ * @returns {{ advance, expenseError }}
+ */
+export async function recordAdvance(data, { linkExpenseId = "" } = {}) {
+  const advance = await db.entities.SalaryAdvance.create(data);
+  const expenseId = linkExpenseId || advanceExpenseId(advance);
+  const saved = await db.entities.SalaryAdvance.update(advance.id, { expense_id: expenseId });
+  try {
+    await ensureAdvanceExpense({ ...advance, ...saved, expense_id: expenseId });
+    return { advance: saved, expenseError: null };
+  } catch (error) {
+    return { advance: saved, expenseError: error };
+  }
+}
+
+/** Make or link an advance's expense. Safe to repeat. Older advances without one get it now. */
+export async function ensureAdvanceExpense(advance, { linkExpenseId = "" } = {}) {
+  let expenseId = advance.expense_id;
+  if (linkExpenseId || !expenseId) {
+    expenseId = linkExpenseId || advanceExpenseId(advance);
+    await db.entities.SalaryAdvance.update(advance.id, { expense_id: expenseId });
+  }
+  if (expenseId !== advanceExpenseId(advance)) {
+    return db.entities.Expense.update(expenseId, { advance_id: advance.id });
+  }
+  try {
+    return await db.entities.Expense.create(expenseForAdvance(advance));
+  } catch (error) {
+    if (isNumberTaken(error)) return null; // Already made.
+    throw error;
+  }
+}
+
+/** Delete an advance and its expense (deleted if the advance made it, unlinked if it was an existing one). */
+export async function deleteAdvance(advance) {
+  await db.entities.SalaryAdvance.delete(advance.id);
+  const expenseId = advance.expense_id || advanceExpenseId(advance);
+  if (expenseId === advanceExpenseId(advance)) {
+    await db.entities.Expense.delete(expenseId).catch((error) => { if (!/not found/i.test(error?.message || "")) throw error; });
+  } else {
+    await db.entities.Expense.update(expenseId, { advance_id: null });
+  }
+}
+
+// --- Paying the government --------------------------------------------------------
+
+/** Record a payment of PF, ESI, professional tax or TDS deducted from salaries, as a Payroll expense. */
+export async function recordStatutoryPayment(payment) {
+  return db.entities.Expense.create(expenseForStatutory(payment));
 }
