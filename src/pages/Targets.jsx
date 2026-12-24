@@ -78,7 +78,8 @@ export default function Targets() {
       (taskAgg.rows || []).forEach((r) => { if (r.assigned_to) counts[r.assigned_to] = r.count; });
       setTaskCounts(counts);
       // This month's income, counted as Financials counts it: paid invoices plus
-      // logged income, a linked invoice only once, in the workspace currency.
+      // logged income, a linked invoice only once, in the workspace currency,
+      // without tax (tax is never revenue).
       // Records in another currency without a rate are left out and named.
       const revenue = incomeForMonth(invoiceRows || [], incomeRows || [], currentMonth);
       setCompanyRev(revenue.total);
@@ -143,6 +144,7 @@ export default function Targets() {
             <div className="text-right">
               <p className="font-heading text-2xl font-bold">{formatCurrency(companyRev)}</p>
               <p className="text-sm text-muted-foreground">of {formatCurrency(companyTarget?.target_revenue || 0)}</p>
+              {revenueMissing?.tax > 0 && <p className="text-xs text-muted-foreground">Without {formatCurrency(revenueMissing.tax)} tax collected</p>}
             </div>
           </div>
           <MissingRateNotice

@@ -16,6 +16,7 @@ export const SETTINGS_GROUPS = [
       { id: "business", label: "Business details" },
       { id: "region", label: "Region and currency" },
       { id: "proposal-terms", label: "Proposal terms" },
+      { id: "invoices", label: "Invoices" },
     ],
   },
   {

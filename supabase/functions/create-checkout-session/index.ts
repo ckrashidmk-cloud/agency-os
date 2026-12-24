@@ -68,9 +68,15 @@ Deno.serve(async (request) => {
   if (!storedInvoice) return response({ error: "Invoice not found." }, 404, origin);
 
   const invoice = storedInvoice.payload;
-  const amount = Math.round(Number(invoice.total_amount) * 100);
-  if (!Number.isSafeInteger(amount) || amount < 100) return response({ error: "Invoice amount must be at least 1.00 in the configured currency." }, 400, origin);
+  if (invoice.is_template) return response({ error: "A template cannot be paid." }, 400, origin);
+  if (invoice.invoice_type === "proforma") return response({ error: "A proforma invoice is not paid online. Create the invoice from it first." }, 400, origin);
   if (invoice.status === "paid") return response({ error: "This invoice is already paid." }, 409, origin);
+  if (invoice.status === "cancelled") return response({ error: "This invoice is cancelled." }, 409, origin);
+  if (!invoice.status || invoice.status === "draft") return response({ error: "Mark the invoice as sent before taking payment, so it has its number." }, 409, origin);
+  // Charge what is still owed: the balance after any advance (older invoices: the total).
+  const owed = invoice.balance_due != null ? Number(invoice.balance_due) : Number(invoice.total_amount);
+  const amount = Math.round(owed * 100);
+  if (!Number.isSafeInteger(amount) || amount < 100) return response({ error: "Invoice amount must be at least 1.00 in the configured currency." }, 400, origin);
 
   const currency = String(invoice.currency || "INR").toLowerCase();
   const params = new URLSearchParams({
@@ -102,7 +108,8 @@ Deno.serve(async (request) => {
 
   const { error: updateError } = await service
     .from("agency_records")
-    .update({ payload: { ...invoice, payment_link: checkout.url, status: "sent" }, updated_at: new Date().toISOString() })
+    // The status is left as it is: a sent invoice is already numbered and locked.
+    .update({ payload: { ...invoice, payment_link: checkout.url }, updated_at: new Date().toISOString() })
     .eq("entity", "Invoice").eq("record_id", invoiceId);
   if (updateError) return response({ error: "Checkout was created but the invoice payment link could not be saved." }, 500, origin);
   return response({ url: checkout.url }, 200, origin);

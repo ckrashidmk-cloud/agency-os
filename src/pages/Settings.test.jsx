@@ -481,6 +481,23 @@ describe("Settings > Business details", () => {
     expect(screen.getByLabelText("GSTIN")).toHaveValue("32ABC");
   });
 
+  it("invoice prefixes: saves a valid one in capitals, refuses a clash with the proforma prefix", async () => {
+    const user = userEvent.setup();
+    renderSettings("/settings/invoices");
+    const prefix = await screen.findByLabelText("Invoice number prefix");
+    await user.clear(prefix);
+    await user.type(prefix, "pi");
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    expect(within(bar()).getByRole("alert")).toHaveTextContent("Use different prefixes for invoices and proformas");
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    await user.clear(prefix);
+    await user.type(prefix, "pmt");
+    expect(screen.getByText(/For example PMT\/\d{4}-\d{2}\/0001/)).toBeInTheDocument();
+    await user.click(within(bar()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({ invoice_prefix: "PMT" });
+  });
+
   it("saves bank details to the admin-only record, not to workspace settings", async () => {
     mocks.bank.load.mockResolvedValue({ available: true, bank: { ...EMPTY_BANK, uae_bank_name: "Emirates NBD" } });
     const user = userEvent.setup();

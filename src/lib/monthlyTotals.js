@@ -31,16 +31,21 @@ export function paidInvoiceBaseForMonth(invoices, month) {
 }
 
 /**
- * Income for `month` ("YYYY-MM") in the workspace currency, as Financials counts it:
+ * Income for `month` ("YYYY-MM") in the workspace currency, without tax, as Financials counts it:
  * paid invoices plus logged income. An invoice linked from an income entry is
  * counted through that entry only. Records in another currency without a rate are
  * left out and returned, for the page to name.
  * @returns {{ total: number, missingInvoices: object[], missingIncome: object[] }}
  */
 export function incomeForMonth(invoices, incomeEntries, month) {
-  const income = incomeItems((invoices || []).filter((invoice) => invoice.status === "paid"), incomeEntries || []);
+  const income = incomeItems((invoices || []).filter((invoice) => invoice.status === "paid"), incomeEntries || [], undefined, { invoices });
+  const inMonth = income.items.filter((item) => monthOf(item.date) === month);
+  const add = (key) => Math.round(inMonth.reduce((sum, item) => sum + item[key], 0) * 100) / 100;
   return {
-    total: Math.round(income.items.filter((item) => monthOf(item.date) === month).reduce((sum, item) => sum + item.base, 0) * 100) / 100,
+    // Income without tax: tax is passed on, never revenue or profit.
+    total: add("net"),
+    tax: add("tax"),
+    received: add("base"),
     missingInvoices: income.missingInvoices.filter((invoice) => monthOf(invoice.paid_date || invoice.updated_date || invoice.created_date) === month),
     missingIncome: income.missingIncome.filter((entry) => monthOf(entry.date_received) === month),
   };

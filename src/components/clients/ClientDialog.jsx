@@ -60,6 +60,8 @@ const EMPTY_FORM = {
   budget_type: "none",
   budget_amount: "",
   currency: "__default__",
+  billing_address: "",
+  tax_id: "",
   notes: "",
   logo_url: "",
   monthly_content_target: 0,
@@ -113,6 +115,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
         budget_type: client.budget_type || "none",
         budget_amount: client.budget_amount ?? "",
         currency: client.currency || "__default__",
+        billing_address: client.billing_address || "",
+        tax_id: client.tax_id || "",
         notes: client.notes || "",
         logo_url: client.logo_url || "",
         monthly_content_target: client.monthly_content_target ?? 0,
@@ -235,12 +239,16 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       monthly_content_target: target,
       budget_amount: form.budget_amount ? Number(form.budget_amount) : undefined,
       currency: form.currency === "__default__" ? null : form.currency,
+      billing_address: String(form.billing_address || "").trim(),
+      tax_id: String(form.tax_id || "").replace(/\s+/g, "").toUpperCase(),
     };
     if (!isAdmin) {
       // Leave the stored values untouched.
       delete data.budget_type;
       delete data.budget_amount;
       delete data.currency;
+      delete data.billing_address;
+      delete data.tax_id;
     }
     setSaving(true);
     try {
@@ -498,6 +506,17 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">New invoices, proposals, projects and income for this client use it. Existing records keep their own currency.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="client-billing-address">Billing address</Label>
+              <Textarea id="client-billing-address" rows={2} maxLength={500} value={form.billing_address || ""} onChange={(event) => set("billing_address", event.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="client-tax-id">Client GSTIN or TRN</Label>
+              <Input id="client-tax-id" value={form.tax_id || ""} onChange={(event) => set("tax_id", event.target.value)} />
+            </div>
+            <p className="self-end text-xs text-muted-foreground">Printed on invoices. An invoice keeps the details it was sent with.</p>
           </div>
           </>)}
 

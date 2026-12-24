@@ -12,7 +12,7 @@ import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatCurrency, formatDuration, formatDate, addDaysISO, todayISO } from "@/lib/format";
-import { missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
+import { missingRateNotices, recordCurrency, sumInvoices } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import {
   FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
@@ -24,6 +24,7 @@ import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib
 import { isOverdueTask, needsAttention } from "@/lib/attention";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
+import { balanceDue, countsInTotals, displayNumber } from "@/lib/invoices";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -170,12 +171,13 @@ export default function Dashboard() {
   const attentionSection = <NeedsAttention loading={loadingFirst} items={attention.items} unchecked={attention.unchecked} />;
 
   const activeProjects = data.projects.filter((p) => p.status === "active");
-  const pendingInvoices = data.invoices.filter((i) => i.status === "sent" || i.status === "overdue");
+  // Proformas and templates are never counted.
+  const pendingInvoices = data.invoices.filter((i) => countsInTotals(i) && ["sent", "viewed", "overdue"].includes(i.status));
   const unbilled = data.timeLogs
     .filter((l) => l.is_billable)
     .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
   // In the workspace currency; invoices in another currency without a rate are left out.
-  const pending = sumInBase(pendingInvoices, "total_amount");
+  const pending = sumInvoices(pendingInvoices);
   const pendingAmount = pending.total;
   const pendingNotices = missingRateNotices(pending.missing, { one: "invoice", many: "invoices" });
   const overdueTasks = data.tasks.filter((t) => isOverdueTask(t));
@@ -295,13 +297,13 @@ export default function Dashboard() {
             {pendingInvoices.slice(0, 6).map((inv) => (
               <div key={inv.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{inv.invoice_number}</p>
+                  <p className="truncate text-sm font-medium">{displayNumber(inv)}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {lookups.clientMap[inv.client_id]?.company_name || "Client"} · Due {formatDate(inv.due_date)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-sm font-semibold">{formatCurrency(inv.total_amount, recordCurrency(inv))}</span>
+                  <span className="text-sm font-semibold">{formatCurrency(balanceDue(inv), recordCurrency(inv))}</span>
                   <StatusBadge status={inv.status} />
                 </div>
               </div>

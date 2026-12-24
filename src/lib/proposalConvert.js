@@ -65,15 +65,25 @@ export async function createAdvanceInvoice(proposal, project, { db = defaultDb, 
   if (!(amount > 0)) throw new Error("Set an advance percentage on the proposal first.");
   const description = `Advance (${Number(proposal.advance_percent)}%) for ${proposal.title || proposal.proposal_number || "the proposal"}`;
   const { record: invoice, created } = await getOrCreate(db.entities.Invoice, advanceInvoiceIdForProposal(proposal.id), {
-    invoice_number: `INV-${Date.now().toString().slice(-6)}`,
+    // Numbered when it is marked as sent.
+    invoice_number: "",
+    invoice_type: "invoice",
     client_id: proposal.client_id,
     project_id: project?.id,
     proposal_id: proposal.id,
     billing_basis: "project",
     status: "draft",
     issue_date: today,
-    items: [{ description, quantity: 1, rate: amount, amount }],
+    items: [{ description, unit: "", hsn_sac: "", quantity: 1, rate: amount, amount }],
+    subtotal: amount,
+    discount_amount: 0,
+    taxable_amount: amount,
+    taxes: [],
+    tax_amount: 0,
     total_amount: amount,
+    advance_paid: 0,
+    balance_due: amount,
+    tax_enabled: false,
     currency: recordCurrency(proposal),
     notes: proposal.proposal_number ? `Advance for proposal ${proposal.proposal_number}.` : "Advance for the accepted proposal.",
   });

@@ -58,6 +58,11 @@ export const REQUIRED_SCHEMA = {
     "function:touch_agency_private_settings",
     "trigger:agency_private_settings_touch",
   ],
+  "20270106000000_invoice_numbers.sql": [
+    "function:next_invoice_number",
+    "function:enforce_invoice_lock",
+    "trigger:agency_records_enforce_invoice_lock",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

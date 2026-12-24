@@ -34,7 +34,6 @@ vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => (
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/components/clients/ClientDialog", () => ({ default: () => null }));
 vi.mock("@/components/clients/DeleteClientDialog", () => ({ default: () => null }));
-vi.mock("@/components/invoices/InvoiceDialog", () => ({ default: () => null }));
 vi.mock("@/components/income/IncomeDialog", () => ({ default: () => null }));
 vi.mock("@/components/expenses/ExpenseDialog", () => ({ default: () => null }));
 vi.mock("recharts", () => {
@@ -139,17 +138,18 @@ describe("a failed load shows an error with Retry, not 0", () => {
     expect(screen.queryByText("No clients yet")).not.toBeInTheDocument();
   });
 
-  it("Invoices: invoices failing shows the error; tasks failing still shows invoices", async () => {
+  it("Invoices: invoices failing shows the error; otherwise the invoices show", async () => {
     mocks.lists = { Invoice: fail, Task: ok([]) };
     const { unmount } = renderPage(Invoices);
     expect(await screen.findByText(/Couldn’t load invoices/)).toBeInTheDocument();
     expect(screen.queryByText("No invoices yet")).not.toBeInTheDocument();
     unmount();
 
+    // The list no longer needs tasks (the invoice page loads what it needs).
     mocks.lists = { Invoice: ok([{ id: "i1", invoice_number: "INV-7", status: "sent", total_amount: 100 }]), Task: fail };
     renderPage(Invoices);
     expect(await screen.findByText("INV-7")).toBeInTheDocument();
-    expect(screen.getByText(/Couldn’t load:/)).toHaveTextContent("Tasks");
+    expect(screen.queryByText(/Couldn’t load:/)).not.toBeInTheDocument();
   });
 
   it("Financials: everything failed shows one error; expenses failing shows — for expenses and profit", async () => {

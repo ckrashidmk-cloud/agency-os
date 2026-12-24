@@ -28,6 +28,7 @@ import { withTimeout } from "@/lib/withTimeout";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { currencyOptionLabel, currencySymbol, formatCurrency } from "@/lib/format";
 import { recordsWithOtherBase } from "@/lib/money";
+import { PREFIX_PATTERN, sampleNumber } from "@/lib/invoices";
 
 // Records that can store a base amount in the workspace currency.
 const BASE_AMOUNT_ENTITIES = [
@@ -78,6 +79,8 @@ const DEFAULT_FORM = {
   default_landing_page: "/",
   portal_hide_assignee_names: false,
   proposal_default_terms: "",
+  invoice_prefix: "INV",
+  proforma_prefix: "PI",
   enabled_modules: {},
 };
 const FORM_KEYS = Object.keys(DEFAULT_FORM);
@@ -98,6 +101,8 @@ const FIELD_LABELS = {
   default_landing_page: "Default landing page",
   portal_hide_assignee_names: "Hide staff names in the customer portal",
   proposal_default_terms: "Default proposal terms",
+  invoice_prefix: "Invoice number prefix",
+  proforma_prefix: "Proforma number prefix",
   enabled_modules: "Modules",
 };
 const AUTH_LABELS = {
@@ -119,13 +124,15 @@ const CLEAN = {
   timezone: (value) => String(value || "").trim() || "Asia/Kolkata",
   currency_display: (value) => (value === "code" ? "code" : "symbol"),
   proposal_default_terms: (value) => String(value || "").slice(0, 5000),
+  invoice_prefix: (value) => String(value || "").trim().toUpperCase(),
+  proforma_prefix: (value) => String(value || "").trim().toUpperCase(),
 };
 const CLEAN_BANK = Object.fromEntries(BANK_FORM_KEYS.map((key) => [key, /_(ifsc|iban|swift)$/.test(key)
   ? (value) => String(value || "").replace(/\s+/g, "").toUpperCase()
   : (value) => String(value || "").trim()]));
 
 /** A message for the first changed field that is not valid, or "". */
-function invalidField(changes) {
+function invalidField(changes, form = {}) {
   const checks = {
     agency_email: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Check the agency email: enter a valid email address."],
     gstin: [/^[0-9]{2}[A-Z0-9]{13}$/, "Check the GSTIN: it has 15 letters and digits, starting with 2 digits."],
@@ -134,7 +141,14 @@ function invalidField(changes) {
     india_ifsc: [/^[A-Z]{4}0[A-Z0-9]{6}$/, "Check the IFSC: 11 characters, such as HDFC0001234."],
     uae_iban: [/^AE[0-9]{21}$/, "Check the IBAN: AE followed by 21 digits."],
     uae_swift: [/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/, "Check the SWIFT / BIC code: 8 or 11 letters and digits."],
+    invoice_prefix: [PREFIX_PATTERN, "Check the invoice prefix: 1 to 3 capital letters or digits, such as INV. This keeps numbers within 16 characters."],
+    proforma_prefix: [PREFIX_PATTERN, "Check the proforma prefix: 1 to 3 capital letters or digits, such as PI."],
   };
+  if (changes.invoice_prefix != null && changes.invoice_prefix === "") return "Enter an invoice prefix, such as INV.";
+  if (changes.proforma_prefix != null && changes.proforma_prefix === "") return "Enter a proforma prefix, such as PI.";
+  const invoicePrefix = String(changes.invoice_prefix ?? form.invoice_prefix ?? "INV").toUpperCase();
+  const proformaPrefix = String(changes.proforma_prefix ?? form.proforma_prefix ?? "PI").toUpperCase();
+  if ((changes.invoice_prefix || changes.proforma_prefix) && invoicePrefix === proformaPrefix) return "Use different prefixes for invoices and proformas, so their numbers never clash.";
   for (const [key, [pattern, message]] of Object.entries(checks)) {
     if (changes[key] && !pattern.test(changes[key])) return message;
   }
@@ -230,7 +244,7 @@ function EmailStatusBadge({ status, onRetry }) {
 }
 
 // Sections edited through the shared workspace form and saved together.
-const WORKSPACE_FORM_SECTIONS = ["business", "region", "proposal-terms", "modules", "team-access"];
+const WORKSPACE_FORM_SECTIONS = ["business", "region", "proposal-terms", "invoices", "modules", "team-access"];
 
 function AdminShortcut({ to, children }) {
   return <Button asChild variant="outline" className="gap-2"><Link to={to}>{children}<ArrowUpRight className="h-4 w-4" /></Link></Button>;
@@ -472,7 +486,7 @@ export default function Settings() {
     // Only the fields changed on this page are sent, tidied first.
     const changes = Object.fromEntries(Object.entries(formChanges).map(([key, value]) => [key, CLEAN[key] ? CLEAN[key](value) : value]));
     const bankEdits = Object.fromEntries(Object.entries(bankChanges).map(([key, value]) => [key, CLEAN_BANK[key](value)]));
-    const invalid = invalidField({ ...changes, ...bankEdits });
+    const invalid = invalidField({ ...changes, ...bankEdits }, form);
     if (invalid) {
       setSaveError(invalid);
       return;
@@ -690,6 +704,28 @@ export default function Settings() {
               <Textarea id="settings-proposal-terms" rows={4} maxLength={5000} value={form.proposal_default_terms || ""} onChange={(event) => update("proposal_default_terms", event.target.value)} placeholder="For example: 50% advance, balance before final files. Prices valid for 15 days." />
               <p className="text-xs text-muted-foreground">Fills the Terms section of each new proposal. Existing proposals keep their own terms. Staff can read workspace settings, so keep prices and private notes out of this text.</p>
             </div>
+          </SettingsCard>
+          </fieldset>
+      </>
+    ),
+    "invoices": () => (
+      <>
+        {workspaceStatus}
+          <fieldset disabled={isPreview} className="min-w-0 space-y-4 border-0 p-0">
+          <SettingsCard title="Invoice numbers" description="Invoices are numbered when they are first marked as sent. Drafts show “Draft”." icon={Check}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="settings-invoice-prefix">Invoice number prefix</Label>
+                <Input id="settings-invoice-prefix" maxLength={3} value={form.invoice_prefix || ""} onChange={(event) => update("invoice_prefix", event.target.value.toUpperCase())} aria-describedby="settings-invoice-prefix-sample" />
+                <p id="settings-invoice-prefix-sample" className="text-xs text-muted-foreground">For example {sampleNumber(PREFIX_PATTERN.test(form.invoice_prefix || "") ? form.invoice_prefix : "INV")}</p>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="settings-proforma-prefix">Proforma number prefix</Label>
+                <Input id="settings-proforma-prefix" maxLength={3} value={form.proforma_prefix || ""} onChange={(event) => update("proforma_prefix", event.target.value.toUpperCase())} aria-describedby="settings-proforma-prefix-sample" />
+                <p id="settings-proforma-prefix-sample" className="text-xs text-muted-foreground">For example {sampleNumber(PREFIX_PATTERN.test(form.proforma_prefix || "") ? form.proforma_prefix : "PI")}. Proformas have their own series and never count as income.</p>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Numbers count up within each financial year (April to March), are never repeated and never longer than 16 characters, so prefixes have at most 3 characters. Changing a prefix starts a new series; existing invoices keep their numbers.</p>
           </SettingsCard>
           </fieldset>
       </>

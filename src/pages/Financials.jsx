@@ -22,7 +22,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import {
-  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2,
+  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2, Receipt,
 } from "lucide-react";
 import { formatCurrency, formatCurrencyThousands, formatDate, addMonthsISO, monthISO } from "@/lib/format";
 import {
@@ -36,6 +36,7 @@ import { incomeItems, missingRateNotices, recordCurrency, sumInBase } from "@/li
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isRealInvoice } from "@/lib/invoices";
 
 
 
@@ -106,17 +107,19 @@ export default function Financials() {
       label: new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" }),
       income: 0,
       expenses: 0,
+      tax: 0,
     });
   }
 
   // Income in the workspace currency: paid invoices plus logged income, by base amount.
   // An invoice linked from an income entry is counted through that entry only.
   // Records in another currency without a rate are left out and listed below.
-  const income = incomeItems(invoices.filter((invoice) => invoice.status === "paid"), incomeEntries);
+  const income = incomeItems(invoices.filter((invoice) => invoice.status === "paid"), incomeEntries, undefined, { invoices });
   // Same month rule as Targets (incomeForMonth), so both pages agree.
-  income.items.forEach(({ date, base }) => {
+  // Income and profit leave tax out: it is collected for the government, not earned.
+  income.items.forEach(({ date, net, tax }) => {
     const m = months.find((month) => month.key === monthOf(date));
-    if (m) m.income += base;
+    if (m) { m.income += net; m.tax += tax; }
   });
   const rateNotices = [
     ...missingRateNotices(income.missingInvoices, { one: "paid invoice", many: "paid invoices" }),
@@ -134,6 +137,7 @@ export default function Financials() {
   const currentMonth = months[months.length - 1];
   const monthIncome = currentMonth.income;
   const monthExpenses = currentMonth.expenses;
+  const monthTax = Math.round(currentMonth.tax * 100) / 100;
   const netProfit = monthIncome - monthExpenses;
 
   // Category breakdown (all expenses)
@@ -222,10 +226,11 @@ export default function Financials() {
       {nothingLoaded ? <LoadErrorPanel what="financial records" onRetry={load} retrying={loading} /> : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <SummaryRow label="Financial summary" focusable className="mb-6 sm:grid-cols-3">
-        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" {...statState("invoices", "income")} />
+      <SummaryRow label="Financial summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={`Income · ${currentMonth.label}`} value={formatCurrency(monthIncome)} icon={IndianRupee} tone="success" hint="Without tax" {...statState("invoices", "income")} />
         <StatCard label={`Expenses · ${currentMonth.label}`} value={formatCurrency(monthExpenses)} icon={TrendingDown} tone="danger" {...statState("expenses")} />
         <StatCard label="Net Profit" value={formatCurrency(netProfit)} icon={TrendingUp} tone={netProfit >= 0 ? "primary" : "danger"} {...statState("invoices", "income", "expenses")} />
+        <StatCard label={`Tax collected · ${currentMonth.label}`} value={formatCurrency(monthTax)} icon={Receipt} hint="GST or VAT, not income" {...statState("invoices", "income")} />
       </SummaryRow>
       {!firstLoad && (
         <MissingRateNotice
@@ -425,7 +430,7 @@ export default function Financials() {
           onOpenChange={setIncomeDialogOpen}
           income={editingIncome}
           clients={lookups.clients}
-          invoices={invoices}
+          invoices={invoices.filter(isRealInvoice)}
           onSave={saveIncome}
         />
       )}

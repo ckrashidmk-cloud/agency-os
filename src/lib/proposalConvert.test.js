@@ -64,7 +64,10 @@ describe("advance invoice", () => {
     expect(first.invoice).toMatchObject({
       id: "proposal-p1-advance", status: "draft", total_amount: 6000, currency: "AED", client_id: "c1", project_id: project.id, proposal_id: "p1", issue_date: "2026-12-23",
     });
-    expect(first.invoice.items).toEqual([{ description: "Advance (50%) for Desk calendar", quantity: 1, rate: 6000, amount: 6000 }]);
+    expect(first.invoice.items).toEqual([{ description: "Advance (50%) for Desk calendar", unit: "", hsn_sac: "", quantity: 1, rate: 6000, amount: 6000 }]);
+    // A draft has no number yet: it is numbered when marked as sent.
+    expect(first.invoice.invoice_number).toBe("");
+    expect(first.invoice.balance_due).toBe(6000);
     const second = await createAdvanceInvoice(PROPOSAL, project, { db });
     expect(second.created).toBe(false);
     expect(db.tables.Invoice.size).toBe(1);

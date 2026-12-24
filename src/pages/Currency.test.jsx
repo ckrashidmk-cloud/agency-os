@@ -30,7 +30,6 @@ vi.mock("@/hooks/useLookups", () => ({
 }));
 vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: {}, isModuleEnabled: () => true }) }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock("@/components/invoices/InvoiceDialog", () => ({ default: () => null }));
 vi.mock("@/components/income/IncomeDialog", () => ({ default: () => null }));
 vi.mock("@/components/expenses/ExpenseDialog", () => ({ default: () => null }));
 vi.mock("@/components/projects/ProjectDialog", () => ({ default: () => null }));
@@ -41,13 +40,15 @@ vi.mock("recharts", () => {
   return { ResponsiveContainer: Pass, BarChart: Pass, CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null, Legend: () => null, Bar: () => null };
 });
 
+import { monthISO } from "@/lib/format";
 import Invoices from "./Invoices";
 import Financials from "./Financials";
 import Dashboard from "./Dashboard";
 import Projects from "./Projects";
 import Targets from "./Targets";
 
-const thisMonth = new Date().toISOString().slice(0, 7);
+// The month in the workspace timezone, as the pages count it.
+const thisMonth = monthISO();
 const day = `${thisMonth}-01`;
 const renderPage = (Page, path = "/") => render(<MemoryRouter initialEntries={[path]}><Page /></MemoryRouter>);
 const stat = async (label) => (await screen.findAllByText(label))[0].closest("div.rounded-xl");
@@ -196,5 +197,49 @@ describe("Targets", () => {
     await screen.findAllByText(/target/i);
     expect(mocks.loaded).not.toContain("Invoice");
     expect(mocks.loaded).not.toContain("Income");
+  });
+});
+
+// Tax, proformas and templates on the money pages.
+describe("tax, proformas and templates", () => {
+  const TAXED = {
+    id: "i-tax", invoice_number: "INV/2026-27/0001", status: "paid", currency: "INR", paid_date: day,
+    items: [{ description: "Social media", quantity: 1, rate: 10000, amount: 10000 }],
+    subtotal: 10000, discount_amount: 0, taxable_amount: 10000, taxes: [{ label: "IGST", rate: 18, amount: 1800 }],
+    tax_amount: 1800, total_amount: 11800, advance_paid: 0, balance_due: 11800, tax_enabled: true, tax_type: "igst", tax_rate: 18,
+  };
+  const PROFORMA = { ...TAXED, id: "i-pro", invoice_number: "PI/2026-27/0001", invoice_type: "proforma", status: "sent" };
+  const TEMPLATE = { id: "tpl", is_template: true, template_name: "Logo package", status: "draft", items: [{ description: "Logo", quantity: 1, rate: 9000 }], total_amount: 9000 };
+  const DRAFT = { id: "i-draft", invoice_number: "", status: "draft", currency: "INR", items: [{ description: "Website", quantity: 1, rate: 5000, amount: 5000 }], total_amount: 5000, subtotal: 5000, tax_amount: 0, balance_due: 5000, advance_paid: 0 };
+
+  it("Invoices: templates are not listed or counted, proformas are listed but not counted, drafts show Draft", async () => {
+    mocks.lists = { Invoice: [TAXED, PROFORMA, TEMPLATE, DRAFT] };
+    renderPage(Invoices);
+    expect(await within(await stat("Collected")).findByText("₹11,800.00")).toBeInTheDocument();
+    expect(within(await stat("Collected")).getByText("Includes ₹1,800.00 tax")).toBeInTheDocument();
+    expect(within(await stat("Outstanding")).getByText("₹0.00")).toBeInTheDocument();
+    expect(within(await stat("Draft")).getByText("₹5,000.00")).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("link", { name: "PI/2026-27/0001" })).toBeInTheDocument();
+    expect(within(table).getByText("Proforma, not income")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Draft" })).toBeInTheDocument();
+    expect(within(table).queryByText("Logo package")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Templates (1)" })).toBeInTheDocument();
+  });
+
+  it("Financials: income and profit leave the tax out, and tax collected shows on its own", async () => {
+    mocks.lists = { Invoice: [TAXED, PROFORMA, TEMPLATE], Income: [], Expense: [] };
+    renderPage(Financials);
+    expect(await within(await stat(/^Income ·/)).findByText("₹10,000.00")).toBeInTheDocument();
+    expect(within(await stat("Net Profit")).getByText("₹10,000.00")).toBeInTheDocument();
+    expect(within(await stat(/^Tax collected ·/)).getByText("₹1,800.00")).toBeInTheDocument();
+  });
+
+  it("Targets: company revenue leaves the tax out", async () => {
+    mocks.lists = { Invoice: [TAXED, PROFORMA], Income: [], "IncentiveTarget:filter": [{ id: "t1", target_type: "company", month: thisMonth, target_revenue: 100000 }] };
+    renderPage(Targets);
+    const revenue = (await screen.findByText("Company Revenue Target")).closest("div.rounded-xl");
+    expect(await within(revenue).findByText("₹10,000.00")).toBeInTheDocument();
+    expect(within(revenue).getByText("Without ₹1,800.00 tax collected")).toBeInTheDocument();
   });
 });

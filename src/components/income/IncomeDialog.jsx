@@ -142,7 +142,7 @@ export default function IncomeDialog({ open, onOpenChange, income, clients = [],
                 <SelectTrigger aria-label="Linked invoice"><SelectValue placeholder="No linked invoice" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_INVOICE}>No linked invoice</SelectItem>
-                  {clientInvoices.map((invoice) => <SelectItem key={invoice.id} value={invoice.id}>{invoice.invoice_number || "Invoice"} · {formatCurrency(invoice.total_amount, recordCurrency(invoice))}{invoice.status === "paid" ? " · paid" : ""}</SelectItem>)}
+                  {clientInvoices.map((invoice) => <SelectItem key={invoice.id} value={invoice.id}>{invoice.invoice_number || "Draft invoice"}{invoice.invoice_type === "proforma" ? " (proforma)" : ""} · {formatCurrency(invoice.balance_due ?? invoice.total_amount, recordCurrency(invoice))}{invoice.status === "paid" ? " · paid" : ""}</SelectItem>)}
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">A linked invoice is counted through this entry only, never twice.</p>

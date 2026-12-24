@@ -36,7 +36,7 @@ describe("invoice PDF", () => {
     const texts = recordText((doc) => buildInvoicePdf(invoice, { company_name: "Acme Corp" }, agencyDetails(), { doc }));
     expect(texts).toEqual(expect.arrayContaining(["Pumpkin Media", "hello@example.com", "+91 90000 00000", "Acme Corp"]));
     expect(texts.some((t) => t.startsWith("Issue date: ") && t !== "Issue date: ")).toBe(true);
-    expect(texts).toContain("Total: AED 0.00");
+    expect(texts).toEqual(expect.arrayContaining(["Total", "AED 0.00"]));
   });
 });
 
