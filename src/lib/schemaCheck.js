@@ -76,6 +76,15 @@ export const REQUIRED_SCHEMA = {
     "function:enforce_recurring_invoice_period",
     "trigger:agency_records_enforce_recurring_period",
   ],
+  "20270110000000_payroll.sql": [
+    "function:enforce_user_pay_fields",
+    "trigger:agency_records_enforce_user_pay_fields",
+    "function:enforce_payslip_rules",
+    "trigger:agency_records_enforce_payslip_rules",
+    "function:prevent_deleting_issued_payslip",
+    "trigger:agency_records_prevent_deleting_issued_payslip",
+    "function:next_payslip_number",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

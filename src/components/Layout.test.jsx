@@ -106,19 +106,27 @@ describe("grouped menu", () => {
       { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
       { heading: "Sales", links: ["Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
       { heading: "Money", links: ["Financials", "Targets", "Reports"] },
-      { heading: "Team", links: ["Staff", "Daily updates"] },
+      { heading: "Team", links: ["Staff", "Payroll", "Daily updates"] },
       { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
     ]);
   });
 
   it("drops headings with no visible links for staff and for switched-off modules", () => {
     mocks.user = { id: "u2", role: "user" };
-    mocks.disabledModules = ["targets", "staff", "reports"];
+    mocks.disabledModules = ["targets", "staff", "reports", "payroll"];
     renderLayout();
     const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
     expect(groups.map((group) => group.heading)).toEqual(["Work", "Sales", "Setup"]);
     expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Clients", "Services"]);
     expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
+  });
+
+  it("staff see Payroll (their own payslips) under Team", () => {
+    mocks.user = { id: "u2", role: "user" };
+    mocks.disabledModules = [];
+    renderLayout();
+    const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.find((group) => group.heading === "Team").links).toEqual(["Staff", "Payroll", "Daily updates"]);
   });
 
   it("Reports follows the Financials module switch", () => {

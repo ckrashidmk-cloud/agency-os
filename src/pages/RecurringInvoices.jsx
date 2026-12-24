@@ -25,14 +25,14 @@ const repeatLabel = (schedule) => {
   return `${repeat}, day ${day}${day >= 29 ? " (or the month's last day)" : ""}`;
 };
 
-export function NotReadyPanel({ state, onRecheck, what = "Recurring invoices" }) {
+export function NotReadyPanel({ state, onRecheck, what = "Recurring invoices", migration = RECURRING_MIGRATION }) {
   if (state === "checking") return <ListSkeleton rows={3} label="Checking the database" />;
   return (
     <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
       <p className="font-medium">{state === "missing" ? "Database update needed" : "The database could not be checked"}</p>
       <p className="mt-1">
         {state === "missing"
-          ? <>{what} are kept where only admins can read them. Run <code>{RECURRING_MIGRATION}</code>, then check again. Nothing is saved until then.</>
+          ? <>{what} are kept where only admins can read them. Run <code>{migration}</code>, then check again. Nothing is saved until then.</>
           : "Nothing is saved until the check confirms the database update has run."}
       </p>
       <Button size="sm" variant="outline" className="mt-3" onClick={onRecheck}>Check again</Button>

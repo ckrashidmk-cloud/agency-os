@@ -81,6 +81,7 @@ const DEFAULT_FORM = {
   proposal_default_terms: "",
   invoice_prefix: "INV",
   proforma_prefix: "PI",
+  payslip_prefix: "PS",
   enabled_modules: {},
 };
 const FORM_KEYS = Object.keys(DEFAULT_FORM);
@@ -103,6 +104,7 @@ const FIELD_LABELS = {
   proposal_default_terms: "Default proposal terms",
   invoice_prefix: "Invoice number prefix",
   proforma_prefix: "Proforma number prefix",
+  payslip_prefix: "Payslip number prefix",
   enabled_modules: "Modules",
 };
 const AUTH_LABELS = {
@@ -126,6 +128,7 @@ const CLEAN = {
   proposal_default_terms: (value) => String(value || "").slice(0, 5000),
   invoice_prefix: (value) => String(value || "").trim().toUpperCase(),
   proforma_prefix: (value) => String(value || "").trim().toUpperCase(),
+  payslip_prefix: (value) => String(value || "").trim().toUpperCase(),
 };
 const CLEAN_BANK = Object.fromEntries(BANK_FORM_KEYS.map((key) => [key, /_(ifsc|iban|swift)$/.test(key)
   ? (value) => String(value || "").replace(/\s+/g, "").toUpperCase()
@@ -143,9 +146,11 @@ function invalidField(changes, form = {}) {
     uae_swift: [/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/, "Check the SWIFT / BIC code: 8 or 11 letters and digits."],
     invoice_prefix: [PREFIX_PATTERN, "Check the invoice prefix: 1 to 3 capital letters or digits, such as INV. This keeps numbers within 16 characters."],
     proforma_prefix: [PREFIX_PATTERN, "Check the proforma prefix: 1 to 3 capital letters or digits, such as PI."],
+    payslip_prefix: [PREFIX_PATTERN, "Check the payslip prefix: 1 to 3 capital letters or digits, such as PS."],
   };
   if (changes.invoice_prefix != null && changes.invoice_prefix === "") return "Enter an invoice prefix, such as INV.";
   if (changes.proforma_prefix != null && changes.proforma_prefix === "") return "Enter a proforma prefix, such as PI.";
+  if (changes.payslip_prefix != null && changes.payslip_prefix === "") return "Enter a payslip prefix, such as PS.";
   const invoicePrefix = String(changes.invoice_prefix ?? form.invoice_prefix ?? "INV").toUpperCase();
   const proformaPrefix = String(changes.proforma_prefix ?? form.proforma_prefix ?? "PI").toUpperCase();
   if ((changes.invoice_prefix || changes.proforma_prefix) && invoicePrefix === proformaPrefix) return "Use different prefixes for invoices and proformas, so their numbers never clash.";
@@ -723,6 +728,11 @@ export default function Settings() {
                 <Label htmlFor="settings-proforma-prefix">Proforma number prefix</Label>
                 <Input id="settings-proforma-prefix" maxLength={3} value={form.proforma_prefix || ""} onChange={(event) => update("proforma_prefix", event.target.value.toUpperCase())} aria-describedby="settings-proforma-prefix-sample" />
                 <p id="settings-proforma-prefix-sample" className="text-xs text-muted-foreground">For example {sampleNumber(PREFIX_PATTERN.test(form.proforma_prefix || "") ? form.proforma_prefix : "PI")}. Proformas have their own series and never count as income.</p>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="settings-payslip-prefix">Payslip number prefix</Label>
+                <Input id="settings-payslip-prefix" maxLength={3} value={form.payslip_prefix || ""} onChange={(event) => update("payslip_prefix", event.target.value.toUpperCase())} aria-describedby="settings-payslip-prefix-sample" />
+                <p id="settings-payslip-prefix-sample" className="text-xs text-muted-foreground">For example {sampleNumber(PREFIX_PATTERN.test(form.payslip_prefix || "") ? form.payslip_prefix : "PS")}. Payslips are numbered when approved.</p>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">Numbers count up within each financial year (April to March), are never repeated and never longer than 16 characters, so prefixes have at most 3 characters. Changing a prefix starts a new series; existing invoices keep their numbers.</p>

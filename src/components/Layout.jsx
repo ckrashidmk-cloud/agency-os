@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Sun, CheckSquare, Clock, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
-  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen,
+  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -48,6 +48,8 @@ export const NAV_GROUPS = [
   ] },
   { heading: "Team", items: [
     { to: "/staff", icon: Users, label: "Staff" },
+    // Admins run payroll; staff see only their own payslips there.
+    { to: "/payroll", icon: Wallet, label: "Payroll" },
     { to: "/reports", icon: NotebookPen, label: "Daily updates" },
   ] },
   { heading: "Setup", items: [

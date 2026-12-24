@@ -26,6 +26,8 @@ import { isOverdueTask, needsAttention } from "@/lib/attention";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 import { countsInTotals, displayNumber } from "@/lib/invoices";
+import { useMigrationReady } from "@/hooks/useMigrationReady";
+import { PAYROLL_MIGRATION } from "@/lib/payroll";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -161,6 +163,19 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [isAdmin]);
 
+  // Payslips and people without a login, for "Salaries due". Best effort, like the
+  // schedules: they need the payroll database update, so never a load error.
+  const [payroll, setPayroll] = useState(undefined);
+  const payrollReady = useMigrationReady(isAdmin ? user?.id : null, PAYROLL_MIGRATION).state === "ready";
+  useEffect(() => {
+    if (!isAdmin || !payrollReady || !isModuleEnabled("payroll")) return undefined;
+    let active = true;
+    Promise.all([db.entities.Payslip.list("-month", 2000), db.entities.PayrollPerson.list()])
+      .then(([payslips, people]) => { if (active) setPayroll({ payslips: payslips || [], people: people || [] }); })
+      .catch((error) => { console.warn("Payroll could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [isAdmin, payrollReady]);
+
   // Until a list has loaded, its numbers are unknown: show a placeholder, not 0.
   const loadingFirst = !data.loaded;
   const has = (key) => data.loadedKeys.includes(key);
@@ -179,6 +194,7 @@ export default function Dashboard() {
       timeLogs: listIfLoaded("timeLogs"),
       invitations: listIfLoaded("invitations"),
       ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
+      ...(isAdmin && payroll ? { payslips: payroll.payslips, payrollPeople: payroll.people, users: listIfLoaded("users") } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },

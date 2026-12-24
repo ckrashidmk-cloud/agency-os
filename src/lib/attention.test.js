@@ -105,3 +105,23 @@ describe("recurring invoices", () => {
     expect(byKey(needsAttention({ isAdmin: false, userId: "me", now: NOW, lists: { ...lists, recurring: [schedule] } })).recurring_missed).toBeUndefined();
   });
 });
+
+describe("salaries due", () => {
+  const base = { tasks: [], posts: [], timeLogs: [], invitations: [], proposals: [] };
+  const users = [{ id: "u1", full_name: "Anu", role: "user", status: "active", monthly_salary: 30000 }];
+  const at = new Date("2026-12-24T06:00:00Z");
+
+  it("admins: approved payslips with a balance, and last month without payslips, link to that month", () => {
+    const missing = needsAttention({ isAdmin: true, userId: "me", lists: { ...base, payslips: [], payrollPeople: [], users }, now: at });
+    expect(missing.items.find((item) => item.key === "salaries_due")).toEqual({ key: "salaries_due", count: 1, label: "1 salary is due", to: "/payroll?month=2026-11" });
+    const unpaid = needsAttention({ isAdmin: true, userId: "me", lists: { ...base, users, payrollPeople: [], payslips: [
+      { id: "a", person_key: "user:u1", month: "2026-11", status: "approved", base_salary: 30000 },
+    ] }, now: at });
+    expect(unpaid.items.find((item) => item.key === "salaries_due")).toMatchObject({ count: 1, to: "/payroll?month=2026-11" });
+  });
+
+  it("is not checked before payroll is ready, nor for staff", () => {
+    expect(needsAttention({ isAdmin: true, userId: "me", lists: base, now: at }).items.some((item) => item.key === "salaries_due")).toBe(false);
+    expect(needsAttention({ isAdmin: false, userId: "u1", lists: { ...base, payslips: [], users }, now: at }).items.some((item) => item.key === "salaries_due")).toBe(false);
+  });
+});

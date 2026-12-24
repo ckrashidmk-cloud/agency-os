@@ -7,6 +7,7 @@ import { effectiveStatus, isRealProposal, needsFollowUp } from "@/lib/proposals"
 import { isBeforeToday, todayISO } from "@/lib/format";
 import { paymentsDue } from "@/lib/payments";
 import { isRecurringDraft, missedPeriods } from "@/lib/recurring";
+import { payrollPeople, salariesDue } from "@/lib/payroll";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -97,6 +98,17 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       label: (count) => plural(count, "recurring draft is ready to check", "recurring drafts are ready to check"),
       to: "/invoices?filter=recurring_drafts",
     }] : []),
+    // Only when payslips loaded (they need the database update).
+    ...(isAdmin && Array.isArray(lists.payslips) ? [(() => {
+      const due = salariesDue({ payslips: lists.payslips, people: payrollPeople(lists.users || [], lists.payrollPeople || []), today });
+      const month = due.missingMonth || due.unpaid[0]?.month || "";
+      return {
+        key: "salaries_due", list: "payslips", needs: "users", what: "salaries due",
+        count: () => due.count,
+        label: (count) => plural(count, "salary is due", "salaries are due"),
+        to: month ? `/payroll?month=${month}` : "/payroll",
+      };
+    })()] : []),
     // Only when the schedules loaded (they need the database update).
     ...(isAdmin && Array.isArray(lists.recurring) ? [{
       key: "recurring_missed", list: "recurring", what: "recurring invoices",

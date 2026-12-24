@@ -18,6 +18,7 @@ export const APP_MODULES = [
   { key: "time", label: "Time Tracking", path: "/time" },
   { key: "reports", label: "Daily updates", path: "/reports" },
   { key: "staff", label: "Staff", path: "/staff" },
+  { key: "payroll", label: "Payroll", path: "/payroll" },
   { key: "clients", label: "Clients", path: "/clients" },
   { key: "projects", label: "Projects", path: "/projects" },
   { key: "proposals", label: "Proposals", path: "/proposals" },
