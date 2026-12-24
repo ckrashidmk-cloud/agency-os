@@ -16,7 +16,7 @@ export const APP_MODULES = [
   { key: "my-day", label: "My Day", path: "/my-day" },
   { key: "tasks", label: "Tasks", path: "/tasks" },
   { key: "time", label: "Time Tracking", path: "/time" },
-  { key: "reports", label: "Status Reports", path: "/reports" },
+  { key: "reports", label: "Daily updates", path: "/reports" },
   { key: "staff", label: "Staff", path: "/staff" },
   { key: "clients", label: "Clients", path: "/clients" },
   { key: "projects", label: "Projects", path: "/projects" },

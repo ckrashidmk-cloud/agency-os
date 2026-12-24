@@ -80,7 +80,7 @@ export default function StatusReports() {
 
   return (
     <div>
-      <PageHeader title="Status Reports" description="Daily updates and weekly roll-ups" />
+      <PageHeader title="Daily updates" description="What each person did today, and weekly roll-ups" />
 
       <Tabs defaultValue="submit">
         <TabsList>

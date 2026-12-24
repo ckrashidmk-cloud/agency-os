@@ -2,10 +2,10 @@ import PageLoader from "@/components/PageLoader";
 import { PageErrorBoundary } from "@/components/NewVersionNotice";
 import { Outlet, NavLink, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard, Sun, CheckSquare, Clock, FileText, Users, Building2,
+  LayoutDashboard, Sun, CheckSquare, Clock, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, ChevronLeft, ChevronRight,
-  LogOut, Menu, Plus, Repeat, FileSpreadsheet,
+  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -43,10 +43,12 @@ export const NAV_GROUPS = [
   { heading: "Money", items: [
     { to: "/financials", icon: DollarSign, label: "Financials" },
     { to: "/targets", icon: Target, label: "Targets" },
+    // Follows the Financials module switch.
+    { to: "/financial-reports", icon: BarChart3, label: "Reports", module: "financials" },
   ] },
   { heading: "Team", items: [
     { to: "/staff", icon: Users, label: "Staff" },
-    { to: "/reports", icon: FileText, label: "Status Reports" },
+    { to: "/reports", icon: NotebookPen, label: "Daily updates" },
   ] },
   { heading: "Setup", items: [
     { to: "/workflows", icon: GitBranch, label: "Workflows" },

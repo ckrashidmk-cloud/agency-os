@@ -105,8 +105,8 @@ describe("grouped menu", () => {
     expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
       { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
       { heading: "Sales", links: ["Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
-      { heading: "Money", links: ["Financials", "Targets"] },
-      { heading: "Team", links: ["Staff", "Status Reports"] },
+      { heading: "Money", links: ["Financials", "Targets", "Reports"] },
+      { heading: "Team", links: ["Staff", "Daily updates"] },
       { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
     ]);
   });
@@ -119,6 +119,14 @@ describe("grouped menu", () => {
     expect(groups.map((group) => group.heading)).toEqual(["Work", "Sales", "Setup"]);
     expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Clients", "Services"]);
     expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
+  });
+
+  it("Reports follows the Financials module switch", () => {
+    mocks.user = { id: "u1", role: "admin" };
+    mocks.disabledModules = ["financials"];
+    renderLayout();
+    const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.find((group) => group.heading === "Money").links).toEqual(["Targets"]);
   });
 
   it("Recurring invoices and Statements follow the Invoices module switch", () => {
