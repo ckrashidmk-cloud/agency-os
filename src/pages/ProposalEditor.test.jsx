@@ -226,3 +226,20 @@ describe("existing proposals", () => {
     expect(screen.queryByText("Secret")).not.toBeInTheDocument();
   });
 });
+
+describe("proposal from a lead", () => {
+  it("uses the lead's details and currency, saves without a client, and moves the lead to Proposal sent when sent", async () => {
+    mocks.store["Lead:L1"] = { id: "L1", name: "Ravi", company: "Ravi Traders", email: "ravi@traders.ae", service: "Website", stage: "meeting", owner_id: "admin-1" };
+    mocks.store["LeadValue:L1"] = { id: "L1", lead_id: "L1", amount: 8000, currency: "AED" };
+    const user = userEvent.setup();
+    renderAt("/proposals/new?lead=L1");
+    expect(await screen.findByLabelText("Title *")).toHaveValue("Website for Ravi Traders");
+    expect(screen.getByRole("link", { name: "Ravi Traders" })).toHaveAttribute("href", "/leads?lead=L1");
+    expect(screen.queryByRole("combobox", { name: "Client" })).not.toBeInTheDocument();
+    expect(screen.getByText("Rate (AED)")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Item 1 description"), "Five-page website");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await waitFor(() => expect(mocks.store["Lead:L1"].stage).toBe("proposal_sent"));
+    expect(Object.values(mocks.store).find((record) => record.proposal_number)).toMatchObject({ lead_id: "L1", client_id: null, currency: "AED", status: "sent" });
+  });
+});

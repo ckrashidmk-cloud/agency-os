@@ -5,6 +5,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
+import MyLeadFollowUps from "@/components/leads/MyLeadFollowUps";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import StatCard from "@/components/StatCard";
@@ -366,6 +367,8 @@ export default function MyDay() {
         </div>
         {quickError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{quickError}</p>}
       </form>
+
+      {user?.id && <MyLeadFollowUps userId={user.id} services={lookups.services || []} />}
 
       {myContentCount > 0 && (
         <section className="mb-6 rounded-xl border p-4" aria-labelledby="my-content-heading">

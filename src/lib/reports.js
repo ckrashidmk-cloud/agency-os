@@ -22,6 +22,7 @@ import { calculateHourlyRate } from "@/lib/staffRates";
 import { taskClientId } from "@/lib/taskClient";
 import { formatExpenseCategory } from "@/lib/expenseCategories";
 import { monthLabel, statutoryOwed } from "@/lib/payroll";
+import { closedOn, leadName, leadStage, leadsBySource, stageLabel } from "@/lib/leads";
 
 // --- Periods -------------------------------------------------------------------
 
@@ -739,6 +740,69 @@ export function taxAndTds(inputs, range) {
 }
 
 /** All six reports for a period. */
+// --- Leads --------------------------------------------------------------------------
+
+/** Leads by source: added, won and lost in the period, win rate, and value won. */
+export function leadsReport({ leads = [], leadValues = [] }, range) {
+  const workspace = currencyCode();
+  const { rows, total, valueOf } = leadsBySource(leads, leadValues, range, { currency: workspace });
+  const record = (lead, kind) => {
+    const value = valueOf.get(lead.id);
+    const amount = round2(Number(value?.amount) || 0);
+    const currency = value?.currency || workspace;
+    return {
+      kind,
+      id: lead.id,
+      date: kind === "Added" ? dayOf(lead.created_date) : closedOn(lead),
+      label: `${leadName(lead)} · ${stageLabel(leadStage(lead))}`,
+      amount,
+      currency,
+      base: currency === workspace ? amount : null,
+      to: `/leads?lead=${lead.id}`,
+    };
+  };
+  const count = (list, kind) => ({ value: list.length, records: list.map((lead) => record(lead, kind)) });
+  const rate = (value) => (value == null ? "" : `${value}%`);
+  const columns = [
+    { key: "source", label: "Source" },
+    { key: "added", label: "Added", type: "number" },
+    { key: "won", label: "Won", type: "number" },
+    { key: "lost", label: "Lost", type: "number" },
+    { key: "winRate", label: "Win rate" },
+    { key: "valueWon", label: `Value won (${workspace})`, type: MONEY },
+  ];
+  const line = (name, row) => ({
+    source: name,
+    added: count(row.added, "Added"),
+    won: count(row.won, "Won"),
+    lost: count(row.lost, "Lost"),
+    winRate: rate(row.winRate),
+    valueWon: cell(row.valueWon, row.won.filter((lead) => (valueOf.get(lead.id)?.currency || workspace) === workspace).map((lead) => record(lead, "Won"))),
+  });
+  const other = total.other;
+  return {
+    id: "leads",
+    title: "Leads",
+    summary: { added: total.added.length, won: total.won.length, lost: total.lost.length, winRate: total.winRate, valueWon: total.valueWon },
+    sections: [
+      {
+        title: "By source",
+        columns,
+        rows: rows.map((row) => line(row.label, row)),
+        total: line("Total", total),
+        note: "Win rate is won ÷ (won + lost), for leads closed in this period. Value won counts the expected value of leads won in this period.",
+        empty: "No leads were added, won or lost in this period.",
+      },
+      ...(other.length ? [{
+        title: "Won in another currency (not in Value won)",
+        columns: [{ key: "lead", label: "Lead" }, { key: "value", label: "Expected value" }],
+        rows: other.map((lead) => ({ lead: leadName(lead), value: `${valueOf.get(lead.id).currency} ${round2(valueOf.get(lead.id).amount).toFixed(2)}` })),
+        note: "Leads have no exchange rate, so these are listed apart.",
+      }] : []),
+    ],
+  };
+}
+
 export function buildReports(data, range, { today = todayISO(), previous = previousRange(range) } = {}) {
   const inputs = reportInputs(data);
   return [
@@ -748,6 +812,7 @@ export function buildReports(data, range, { today = todayISO(), previous = previ
     clientProfit(inputs, range),
     staffTime(inputs, range),
     taxAndTds(inputs, range),
+    leadsReport({ leads: data.leads, leadValues: data.leadValues }, range),
   ];
 }
 

@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -104,7 +104,7 @@ describe("grouped menu", () => {
     renderLayout();
     expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
       { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
-      { heading: "Sales", links: ["Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
+      { heading: "Sales", links: ["Leads", "Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
       { heading: "Money", links: ["Financials", "Targets", "Reports"] },
       { heading: "Team", links: ["Staff", "Payroll", "Daily updates"] },
       { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
@@ -117,7 +117,7 @@ describe("grouped menu", () => {
     renderLayout();
     const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
     expect(groups.map((group) => group.heading)).toEqual(["Work", "Sales", "Setup"]);
-    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Clients", "Services"]);
+    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Leads", "Clients", "Services"]);
     expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
   });
 
@@ -127,6 +127,19 @@ describe("grouped menu", () => {
     renderLayout();
     const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
     expect(groups.find((group) => group.heading === "Team").links).toEqual(["Staff", "Payroll", "Daily updates"]);
+  });
+
+  it("Leads is first under Sales, for staff too, and follows its own module switch", () => {
+    mocks.user = { id: "u2", role: "user" };
+    mocks.disabledModules = [];
+    renderLayout();
+    let groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.find((group) => group.heading === "Sales").links[0]).toBe("Leads");
+    cleanup();
+    mocks.disabledModules = ["leads"];
+    renderLayout();
+    groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
+    expect(groups.find((group) => group.heading === "Sales").links).not.toContain("Leads");
   });
 
   it("Reports follows the Financials module switch", () => {
@@ -142,7 +155,7 @@ describe("grouped menu", () => {
     mocks.disabledModules = ["invoices"];
     renderLayout();
     const groups = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]);
-    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Proposals", "Clients", "Services"]);
+    expect(groups.find((group) => group.heading === "Sales").links).toEqual(["Leads", "Proposals", "Clients", "Services"]);
   });
 
   it("collapsed: icons only, each link named for screen readers and shown in a tooltip", async () => {

@@ -27,6 +27,7 @@ const REPORTS = [
   { id: "client-profit", label: "Client profit", needs: ["invoices", "income", "expenses", "timeLogs", "tasks"] },
   { id: "time", label: "Staff time", needs: ["timeLogs", "tasks"] },
   { id: "tax", label: "Tax and TDS", needs: ["invoices", "income", "expenses", "payslips"] },
+  { id: "leads", label: "Leads", needs: ["leads", "leadValues"] },
 ];
 const LISTS = {
   invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 5000) },
@@ -35,6 +36,8 @@ const LISTS = {
   timeLogs: { label: "Time entries", load: () => db.entities.TimeLog.list("-created_date", 5000) },
   tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 5000) },
   payslips: { label: "Payslips", load: () => db.entities.Payslip.list("-month", 5000) },
+  leads: { label: "Leads", load: () => db.entities.Lead.list("-created_date", 5000) },
+  leadValues: { label: "Lead values", load: () => db.entities.LeadValue.list("-created_date", 5000) },
 };
 
 function download(filename, content, type) {
@@ -204,6 +207,8 @@ export default function FinancialReports() {
       clients: lookups.clients || [],
       projects: lookups.projects || [],
       payslips: data.payslips || [],
+      leads: data.leads || [],
+      leadValues: data.leadValues || [],
     }, range, { today, previous });
   }, [data, lookups.users, lookups.clients, lookups.projects, range?.from, range?.to, previous?.from, today]);
   const report = ready ? reports?.find((item) => item.id === reportId) : null;

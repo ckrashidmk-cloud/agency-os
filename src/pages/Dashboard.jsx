@@ -28,6 +28,7 @@ import { staffInvitationService } from "@/lib/staffInvitationService";
 import { countsInTotals, displayNumber } from "@/lib/invoices";
 import { useMigrationReady } from "@/hooks/useMigrationReady";
 import { PAYROLL_MIGRATION } from "@/lib/payroll";
+import { LEADS_MIGRATION } from "@/lib/leads";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -176,6 +177,18 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [isAdmin, payrollReady]);
 
+  // Leads, for follow-ups due. Best effort: they need the leads database update.
+  const [leads, setLeads] = useState(undefined);
+  const leadsReady = useMigrationReady(user?.id, LEADS_MIGRATION).state === "ready";
+  useEffect(() => {
+    if (!leadsReady || !isModuleEnabled("leads")) return undefined;
+    let active = true;
+    db.entities.Lead.list("-created_date", 5000)
+      .then((rows) => { if (active) setLeads(rows || []); })
+      .catch((error) => { console.warn("Leads could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [leadsReady]);
+
   // Until a list has loaded, its numbers are unknown: show a placeholder, not 0.
   const loadingFirst = !data.loaded;
   const has = (key) => data.loadedKeys.includes(key);
@@ -195,6 +208,7 @@ export default function Dashboard() {
       invitations: listIfLoaded("invitations"),
       ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
       ...(isAdmin && payroll ? { payslips: payroll.payslips, payrollPeople: payroll.people, users: listIfLoaded("users") } : {}),
+      ...(leads ? { leads } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },

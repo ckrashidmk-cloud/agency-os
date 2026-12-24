@@ -143,7 +143,7 @@ export default function Proposals() {
                 <h3 className="font-heading font-semibold">
                   <Link to={`/proposals/${proposal.id}`} className="hover:text-primary hover:underline">{proposal.title || "Untitled proposal"}</Link>
                 </h3>
-                <p className="text-sm text-muted-foreground">{lookups.clientMap[proposal.client_id]?.company_name || "—"}</p>
+                <p className="text-sm text-muted-foreground">{lookups.clientMap[proposal.client_id]?.company_name || (proposal.lead_id ? "From a lead (no client yet)" : "—")}</p>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="font-heading text-lg font-bold">{formatCurrency(proposalValue(proposal), recordCurrency(proposal))}</span>
                   <span className="text-xs text-muted-foreground">{proposal.valid_until ? `Valid until ${formatDate(proposal.valid_until)}` : formatDate(proposal.issue_date || proposal.created_date)}</span>

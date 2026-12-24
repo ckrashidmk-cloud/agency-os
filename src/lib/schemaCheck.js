@@ -92,6 +92,20 @@ export const REQUIRED_SCHEMA = {
     "function:private_file_entity",
     "function:admin_set_account_photo",
   ],
+  "20270112000000_leads.sql": [
+    "function:is_lead_member",
+    "function:can_see_lead",
+    "function:enforce_lead_rules",
+    "trigger:agency_records_enforce_lead_rules",
+    "function:log_lead_stage",
+    "trigger:agency_records_log_lead_stage",
+    "function:enforce_lead_value_owner",
+    "trigger:agency_records_enforce_lead_value_owner",
+    "function:sync_lead_value_owner",
+    "trigger:agency_records_sync_lead_value_owner",
+    "function:enforce_lead_activity_rules",
+    "trigger:agency_records_enforce_lead_activity_rules",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

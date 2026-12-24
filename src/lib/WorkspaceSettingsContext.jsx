@@ -21,6 +21,7 @@ export const APP_MODULES = [
   { key: "payroll", label: "Payroll", path: "/payroll" },
   { key: "clients", label: "Clients", path: "/clients" },
   { key: "projects", label: "Projects", path: "/projects" },
+  { key: "leads", label: "Leads", path: "/leads" },
   { key: "proposals", label: "Proposals", path: "/proposals" },
   { key: "invoices", label: "Invoices", path: "/invoices" },
   { key: "financials", label: "Financials", path: "/financials" },

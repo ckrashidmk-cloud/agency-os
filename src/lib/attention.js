@@ -8,6 +8,7 @@ import { isBeforeToday, todayISO } from "@/lib/format";
 import { paymentsDue } from "@/lib/payments";
 import { isRecurringDraft, missedPeriods } from "@/lib/recurring";
 import { payrollPeople, salariesDue } from "@/lib/payroll";
+import { followUpsDue, wonWithoutClient } from "@/lib/leads";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -109,6 +110,22 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
         to: month ? `/payroll?month=${month}` : "/payroll",
       };
     })()] : []),
+    // Only when leads loaded (they need the database update). Staff: their own leads.
+    ...(Array.isArray(lists.leads) ? [{
+      key: "lead_follow_ups", list: "leads", what: "lead follow-ups",
+      count: (leads) => {
+        const due = followUpsDue(leads, { today, userId, isAdmin });
+        return due.today.length + due.overdue.length;
+      },
+      label: (count) => plural(count, "lead follow-up is due", "lead follow-ups are due"),
+      to: "/leads?filter=follow_up",
+    }] : []),
+    ...(isAdmin && Array.isArray(lists.leads) ? [{
+      key: "won_leads", list: "leads", what: "won leads",
+      count: (leads) => wonWithoutClient(leads).length,
+      label: (count) => plural(count, "won lead needs a client", "won leads need a client"),
+      to: "/leads?stage=won",
+    }] : []),
     // Only when the schedules loaded (they need the database update).
     ...(isAdmin && Array.isArray(lists.recurring) ? [{
       key: "recurring_missed", list: "recurring", what: "recurring invoices",

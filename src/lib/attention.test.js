@@ -125,3 +125,26 @@ describe("salaries due", () => {
     expect(needsAttention({ isAdmin: false, userId: "u1", lists: { ...base, payslips: [], users }, now: at }).items.some((item) => item.key === "salaries_due")).toBe(false);
   });
 });
+
+describe("lead follow-ups", () => {
+  const base = { tasks: [], posts: [], timeLogs: [], invitations: [], proposals: [] };
+  const at = new Date("2026-12-25T06:00:00Z");
+  const leads = [
+    { id: "a", stage: "new", owner_id: "me", next_follow_up: "2026-12-25" },
+    { id: "b", stage: "contacted", owner_id: "other", next_follow_up: "2026-12-20" },
+    { id: "c", stage: "won", owner_id: "other" },
+  ];
+
+  it("admins: every follow-up due, and won leads that need a client", () => {
+    const items = needsAttention({ isAdmin: true, userId: "admin", lists: { ...base, leads }, now: at }).items;
+    expect(items.find((item) => item.key === "lead_follow_ups")).toEqual({ key: "lead_follow_ups", count: 2, label: "2 lead follow-ups are due", to: "/leads?filter=follow_up" });
+    expect(items.find((item) => item.key === "won_leads")).toMatchObject({ count: 1, label: "1 won lead needs a client", to: "/leads?stage=won" });
+  });
+
+  it("staff: only their own, and never the won-lead check; not checked before leads load", () => {
+    const items = needsAttention({ isAdmin: false, userId: "me", lists: { ...base, leads }, now: at }).items;
+    expect(items.find((item) => item.key === "lead_follow_ups")).toMatchObject({ count: 1 });
+    expect(items.some((item) => item.key === "won_leads")).toBe(false);
+    expect(needsAttention({ isAdmin: true, userId: "admin", lists: base, now: at }).items.some((item) => item.key.includes("lead"))).toBe(false);
+  });
+});

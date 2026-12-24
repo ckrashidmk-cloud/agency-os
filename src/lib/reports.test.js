@@ -264,3 +264,24 @@ describe("salary deductions owed to the government", () => {
     expect(owed.rows.map((row) => [row.tax, row.deducted.value, row.paid.value, row.left.value])).toEqual([["PF", 1800, 1000, 800], ["TDS", 700, 0, 700]]);
   });
 });
+
+describe("leads report", () => {
+  it("by source: added, won, lost, win rate and value won; numbers open the leads behind them", () => {
+    const data = sample();
+    data.leads = [
+      { id: "1", name: "Ravi", source: "instagram", stage: "won", closed_on: "2026-12-10", created_date: "2026-12-01T10:00:00Z" },
+      { id: "2", name: "Meera", source: "instagram", stage: "lost", closed_on: "2026-12-11", created_date: "2026-12-02T10:00:00Z", lost_reason: "Budget" },
+      { id: "3", name: "Sam", source: "uae", stage: "won", closed_on: "2026-12-12", created_date: "2026-11-02T10:00:00Z" },
+    ];
+    data.leadValues = [{ lead_id: "1", amount: 30000, currency: "INR" }, { lead_id: "3", amount: 5000, currency: "AED" }];
+    const report = buildReports(data, december(), { today: TODAY }).find((item) => item.id === "leads");
+    const [bySource, other] = report.sections;
+    expect(bySource.rows.map((row) => [row.source, row.added.value, row.won.value, row.lost.value, row.winRate, row.valueWon.value])).toEqual([
+      ["Instagram", 2, 1, 1, "50%", 30000],
+      ["UAE", 0, 1, 0, "100%", 0],
+    ]);
+    expect(bySource.total).toMatchObject({ winRate: "66.7%", valueWon: { value: 30000 } });
+    expect(bySource.rows[0].won.records).toEqual([expect.objectContaining({ label: "Ravi · Won", to: "/leads?lead=1", amount: 30000 })]);
+    expect(other.rows).toEqual([{ lead: "Sam", value: "AED 5000.00" }]);
+  });
+});

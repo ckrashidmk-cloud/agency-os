@@ -31,6 +31,8 @@ vi.mock("@/lib/dataClient", () => ({
   },
 }));
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
+// Lead follow-ups have their own tests (MyLeadFollowUps.test.jsx).
+vi.mock("@/components/leads/MyLeadFollowUps", () => ({ default: () => null }));
 // The server only returns the clients and projects this user can access.
 vi.mock("@/hooks/useLookups", () => ({
   useLookups: () => ({

@@ -25,6 +25,7 @@ import {
 import { convertProposal, createAdvanceInvoice } from "@/lib/proposalConvert";
 import { noticeStaleBuild } from "@/lib/staleBuild";
 import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
+import { setLeadStage } from "@/lib/leadActions";
 
 const NO_CLIENT = "__none__";
 const SECTION_KEYS = PROPOSAL_SECTIONS.map((section) => section.key);
@@ -37,6 +38,8 @@ function blankForm(settings, today = localDateString()) {
     proposal_number: "",
     title: "",
     client_id: "",
+    // A proposal made from a lead, before the lead became a client.
+    lead_id: "",
     status: "draft",
     issue_date: today,
     valid_until: addDays(today, PROPOSAL_VALID_DAYS),
@@ -94,12 +97,13 @@ export default function ProposalEditor() {
 
   const [record, setRecord] = useState(null);
   const [form, setForm] = useState(() => blankForm(settings));
-  const [loading, setLoading] = useState(!isNew || Boolean(searchParams.get("template")));
+  const [loading, setLoading] = useState(!isNew || Boolean(searchParams.get("template")) || Boolean(searchParams.get("lead")));
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [numberNote, setNumberNote] = useState("");
+  const [lead, setLead] = useState(null);
 
   const load = async () => {
     setLoading(true);
@@ -108,13 +112,28 @@ export default function ProposalEditor() {
       if (isNew) {
         const templateId = searchParams.get("template");
         const template = templateId ? await db.entities.Proposal.get(templateId) : null;
+        const leadId = searchParams.get("lead");
+        const fromLead = leadId ? await db.entities.Lead.get(leadId) : null;
+        if (leadId && !fromLead) throw new Error("That lead was not found. It may have been deleted.");
+        const leadValue = fromLead ? await db.entities.LeadValue.get(fromLead.id).catch(() => null) : null;
         setRecord(null);
-        setForm({ ...blankForm(settings), ...(template ? templateFields(formFrom(template)) : {}) });
+        setLead(fromLead);
+        setForm({
+          ...blankForm(settings),
+          ...(template ? templateFields(formFrom(template)) : {}),
+          ...(fromLead ? {
+            lead_id: fromLead.id,
+            client_id: fromLead.client_id || "",
+            title: template?.title || [fromLead.service, fromLead.company || fromLead.name].filter(Boolean).join(" for ") || "Proposal",
+            currency: fromLead.client_id ? "" : leadValue?.currency || "",
+          } : {}),
+        });
       } else {
         const found = await db.entities.Proposal.get(id);
         if (!found) throw new Error("This proposal was not found. It may have been deleted.");
         setRecord(found);
         setForm(formFrom(found));
+        setLead(found.lead_id && !found.client_id ? await db.entities.Lead.get(found.lead_id).catch(() => null) : null);
       }
     } catch (loadFailure) {
       console.error("Proposal load failed:", loadFailure);
@@ -130,7 +149,9 @@ export default function ProposalEditor() {
   const setItem = (index, key, value) => set("items", form.items.map((item, i) => (i === index ? { ...item, [key]: value } : item)));
 
   // A saved proposal keeps its currency; a new one takes the client's.
-  const currency = record?.id ? recordCurrency(record) : currencyForClient(clients.find((client) => client.id === form.client_id));
+  const currency = record?.id
+    ? recordCurrency(record)
+    : !form.client_id && form.lead_id && form.currency ? form.currency : currencyForClient(clients.find((client) => client.id === form.client_id));
   const totals = useMemo(() => proposalTotals(form), [form]);
   const money = (value) => formatCurrency(value, currency);
   const status = form.status;
@@ -141,7 +162,7 @@ export default function ProposalEditor() {
 
   const validate = () => {
     if (!form.title.trim()) return "Enter a title.";
-    if (!isTemplate && !form.client_id) return "Choose a client.";
+    if (!isTemplate && !form.client_id && !form.lead_id) return "Choose a client.";
     if (!form.items.length || form.items.some((item) => !String(item.description).trim())) return "Give every line item a description.";
     if (form.items.some((item) => Number(item.quantity) < 0 || Number(item.rate) < 0)) return "Quantities and rates cannot be negative.";
     for (const key of ["discount_percent", "tax_percent", "advance_percent"]) {
@@ -160,6 +181,7 @@ export default function ProposalEditor() {
       proposal_number: next.proposal_number || null,
       title: next.title.trim(),
       client_id: next.client_id || null,
+      lead_id: next.lead_id || null,
       status: next.status,
       issue_date: next.issue_date || null,
       valid_until: next.valid_until || null,
@@ -222,6 +244,15 @@ export default function ProposalEditor() {
   const markAsSent = async () => {
     const saved = await save({ status: "sent", sent_date: localDateString() });
     if (saved) toast({ title: "Marked as sent", description: `Sent on ${formatDate(saved.sent_date)}.` });
+    // The lead it came from moves to "Proposal sent", unless it is further along.
+    if (saved?.lead_id) {
+      try {
+        const source = await db.entities.Lead.get(saved.lead_id);
+        if (source && ["new", "contacted", "meeting"].includes(source.stage || "new")) await setLeadStage(source, "proposal_sent");
+      } catch (leadError) {
+        console.warn("The lead's stage could not be updated:", leadError?.message || leadError);
+      }
+    }
   };
 
   const extendValidity = () => {
@@ -255,7 +286,8 @@ export default function ProposalEditor() {
       const logo = await loadLogo(agency.logoUrl);
       if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
       const data = { ...buildData(), currency };
-      const client = clients.find((item) => item.id === form.client_id);
+      const client = clients.find((item) => item.id === form.client_id)
+        || (lead ? { company_name: lead.company || lead.name, contact_person: lead.company ? lead.name : "", email: lead.email, phone: lead.phone } : undefined);
       buildProposalPdf(data, client, agency, { logo }).save(`${data.proposal_number || "proposal"}.pdf`);
     } catch (pdfError) {
       console.error("Proposal PDF failed:", pdfError);
@@ -375,7 +407,16 @@ export default function ProposalEditor() {
               <Label htmlFor="proposal-title">Title *</Label>
               <Input id="proposal-title" value={form.title} onChange={(event) => set("title", event.target.value)} placeholder="2027 desk calendar design" maxLength={200} />
             </div>
-            {!isTemplate && (
+            {!isTemplate && form.lead_id && !form.client_id && (
+              <div className="grid gap-1.5">
+                <Label>For lead</Label>
+                <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  <Link className="font-medium text-primary hover:underline" to={`/leads?lead=${form.lead_id}`}>{lead ? lead.company || lead.name : "Open the lead"}</Link>
+                  <span className="block text-xs text-muted-foreground">The client is added when the lead is won. Currency: <strong>{currency}</strong>.</span>
+                </p>
+              </div>
+            )}
+            {!isTemplate && !(form.lead_id && !form.client_id) && (
               <div className="grid gap-1.5">
                 <Label>Client *</Label>
                 <Select value={form.client_id || NO_CLIENT} onValueChange={(value) => set("client_id", value === NO_CLIENT ? "" : value)} disabled={readOnly}>

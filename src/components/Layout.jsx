@@ -4,7 +4,7 @@ import { Outlet, NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Sun, CheckSquare, Clock, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
-  Calendar, Wrench, Target, ChevronLeft, ChevronRight,
+  Calendar, Wrench, Target, Magnet, ChevronLeft, ChevronRight,
   LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
@@ -32,6 +32,7 @@ export const NAV_GROUPS = [
     { to: "/projects", icon: FolderOpen, label: "Projects" },
   ] },
   { heading: "Sales", items: [
+    { to: "/leads", icon: Magnet, label: "Leads" },
     { to: "/proposals", icon: ScrollText, label: "Proposals" },
     { to: "/invoices", icon: Receipt, label: "Invoices" },
     // Both follow the Invoices module switch.
