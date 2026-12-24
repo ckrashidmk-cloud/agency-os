@@ -24,6 +24,7 @@ import { usePaymentActions } from "@/components/invoices/usePaymentActions";
 import ConvertAdvanceDialog from "@/components/invoices/ConvertAdvanceDialog";
 import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
 import { convertProblem, unrecordedAdvance } from "@/lib/advanceConvert";
+import { canReviseOrCancel, deleteDraftConfirmation, deleteDraftInvoice } from "@/lib/invoiceActions";
 import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Ban, CheckCircle2, Copy, Eye, FileDown, FilePlus2, Lock, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
 import { currencyCode, formatCurrency, formatDate, nowISO, todayISO } from "@/lib/format";
@@ -163,6 +164,9 @@ function copyOf(source, mode) {
     // A revised copy and an invoice from a proforma keep the original's currency.
     currency: recordCurrency(source),
     template_name: "",
+    // A copy is its own invoice: no link to a template, and no dates of the original.
+    template_id: "",
+    payment_schedule: form.payment_schedule.map((part) => ({ ...part, due_date: "" })),
   };
 }
 
@@ -215,7 +219,7 @@ function Section({ title, children, id }) {
 export default function InvoiceEditor() {
   const { id } = useParams();
   const isNew = !id || id === "new";
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { settings } = useWorkspaceSettings();
@@ -309,7 +313,9 @@ export default function InvoiceEditor() {
     }
   };
 
-  useEffect(() => { load(); }, [id, searchParams.toString()]);
+  // ?action=send|cancel (from the Invoices list menu) is not part of what is loaded.
+  const loadKey = (() => { const params = new URLSearchParams(searchParams); params.delete("action"); return params.toString(); })();
+  useEffect(() => { load(); }, [id, loadKey]);
 
   // Bank details are admin-only; the preview and PDF leave them out if they cannot load.
   useEffect(() => {
@@ -616,11 +622,14 @@ export default function InvoiceEditor() {
   };
 
   const deleteDraft = async () => {
-    const what = isTemplate ? `the template “${record.template_name || "Untitled"}”` : "this draft";
-    if (!(await confirmAction({ title: `Delete ${what}?`, description: "It is removed for good.", confirmLabel: isTemplate ? "Delete template" : "Delete draft", destructive: true }))) return;
+    const confirmation = isTemplate
+      ? { title: `Delete the template “${record.template_name || "Untitled"}”?`, description: "It is removed for good.", confirmLabel: "Delete template", destructive: true }
+      : deleteDraftConfirmation(record, client?.company_name || client?.name || "");
+    if (!(await confirmAction(confirmation))) return;
     setBusy("delete");
     try {
-      await db.entities.Invoice.delete(record.id);
+      // Checked again against the saved record: only drafts (and templates) are deleted.
+      await deleteDraftInvoice(record.id, { allowTemplate: isTemplate });
       leaving.current = true;
       navigate("/invoices", { replace: true });
     } catch (deleteError) {
@@ -685,6 +694,16 @@ export default function InvoiceEditor() {
 
   // --- Page -------------------------------------------------------------------
 
+  // The Invoices list's "Mark as sent" and "Cancel invoice" open this page and run
+  // the same actions here, once the invoice has loaded.
+  const requested = searchParams.get("action");
+  useEffect(() => {
+    if (loading || !record?.id || !requested) return;
+    setSearchParams((params) => { const next = new URLSearchParams(params); next.delete("action"); return next; }, { replace: true });
+    if (requested === "send" && !locked && !isTemplate) markAsSent();
+    if (requested === "cancel" && canReviseOrCancel(record, payments)) cancelInvoice();
+  }, [loading, record?.id, requested]);
+
   if (loading) return <ListSkeleton rows={6} label="Loading invoice" />;
   if (loadError) {
     return (
@@ -702,7 +721,7 @@ export default function InvoiceEditor() {
   // An invoice with payments is not revised or cancelled until they are moved or deleted.
   // An advance that is not a payment is converted, never carried into a revised copy.
   const advance = record?.id ? unrecordedAdvance(record) : 0;
-  const canRevise = locked && ["sent", "viewed", "overdue"].includes(status) && payments.length === 0 && !advance;
+  const canRevise = canReviseOrCancel(record, payments);
   const whyNoConvert = advance ? (paymentsError || convertProblem(record, payments)) : "";
   const shownStatus = locked && !proforma && status !== "cancelled" ? paymentState.status : status;
 

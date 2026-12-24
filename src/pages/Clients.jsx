@@ -14,9 +14,8 @@ import {
 } from "@/components/ui/select";
 import {
   Plus, Search, Briefcase, Mail, Phone, MessageCircle, Wallet,
-  Globe, Trash2, Building2, CalendarDays, ListPlus,
+  Globe, Trash2, Building2, CalendarDays, ListPlus, Pencil,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { mailHref, phoneHref, websiteHref, websiteLabel, whatsappHref } from "@/lib/contactLinks";
 import { PLATFORM_MAP } from "@/components/content/platforms";
@@ -24,6 +23,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { formatCurrency } from "@/lib/format";
 import { CardGridSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
+import RowActions from "@/components/RowActions";
 
 
 
@@ -105,11 +105,6 @@ export default function Clients() {
       console.error("Client save error:", e);
       throw e;
     }
-  };
-
-  const askDelete = (e, client) => {
-    e.stopPropagation();
-    setDeleting(client);
   };
 
   const deleteClient = async (client) => {
@@ -220,19 +215,8 @@ export default function Clients() {
                 className="group relative flex cursor-pointer flex-col rounded-xl border bg-card p-5 transition-shadow hover:shadow-md"
                 onClick={() => openEdit(c)}
               >
-                {/* Delete button on hover */}
-                <button
-                  type="button"
-                  onClick={(e) => askDelete(e, c)}
-                  aria-label={`Delete ${name}`}
-                  className="absolute top-2 right-2 flex md:hidden md:group-hover:flex md:group-focus-within:flex h-11 w-11 md:top-3 md:right-3 md:h-7 md:w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 transition-colors"
-                  title="Delete client"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-
-                {/* Header (phones leave room for the always-visible delete button) */}
-                <div className="flex items-start justify-between max-md:pr-11">
+                {/* Header */}
+                <div className="flex items-start justify-between">
                   {/* White, padded box: logos keep their shape and stay visible in dark mode. */}
                   {c.logo_url
                     ? <img src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />
@@ -272,25 +256,19 @@ export default function Clients() {
                   ))}
                 </div>
 
-                {/* Quick actions */}
-                {(isModuleEnabled("tasks") || isModuleEnabled("content-calendar")) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {isModuleEnabled("tasks") && (
-                      <Button asChild size="sm" variant="outline" className="max-md:min-h-11">
-                        <Link to={`/tasks?new=1&client=${encodeURIComponent(c.id)}`} onClick={stop} aria-label={`New task for ${name}`}>
-                          <ListPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New task
-                        </Link>
-                      </Button>
-                    )}
-                    {isModuleEnabled("content-calendar") && (
-                      <Button asChild size="sm" variant="outline" className="max-md:min-h-11">
-                        <Link to={`/content-calendar?client=${encodeURIComponent(c.id)}`} onClick={stop} aria-label={`Open calendar for ${name}`}>
-                          <CalendarDays className="mr-1.5 h-4 w-4" aria-hidden="true" />Open calendar
-                        </Link>
-                      </Button>
-                    )}
-                  </div>
-                )}
+                {/* Actions: one main button and a "More actions" menu */}
+                <RowActions
+                  className="mt-3 justify-start"
+                  name={name}
+                  main={isModuleEnabled("tasks")
+                    ? { label: "New task", to: `/tasks?new=1&client=${encodeURIComponent(c.id)}`, icon: ListPlus }
+                    : { label: "Edit", onClick: () => openEdit(c), icon: Pencil }}
+                  items={[
+                    isModuleEnabled("tasks") && { label: "Edit", onSelect: () => openEdit(c), icon: Pencil },
+                    isModuleEnabled("content-calendar") && { label: "Open calendar", to: `/content-calendar?client=${encodeURIComponent(c.id)}`, icon: CalendarDays },
+                    { label: "Delete", onSelect: () => setDeleting(c), icon: Trash2, destructive: true, separatorBefore: true },
+                  ]}
+                />
 
                 {/* Footer — budget + projects */}
                 <div className="mt-auto pt-3">

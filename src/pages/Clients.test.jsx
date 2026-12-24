@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -59,17 +59,23 @@ describe("client cards", () => {
     expect(screen.getByRole("link", { name: /Open Acme's website/ })).toHaveAttribute("href", "https://acme.test/");
   });
 
-  it("has New task and Open calendar buttons for the client", async () => {
+  it("has New task as the main button, and Edit, Open calendar and Delete in More actions", async () => {
+    const user = userEvent.setup();
     renderClients();
-    expect(await screen.findByRole("link", { name: "New task for Acme" })).toHaveAttribute("href", "/tasks?new=1&client=c1");
-    expect(screen.getByRole("link", { name: "Open calendar for Acme" })).toHaveAttribute("href", "/content-calendar?client=c1");
+    expect(await screen.findByRole("link", { name: "New task: Acme" })).toHaveAttribute("href", "/tasks?new=1&client=c1");
+    await user.click(screen.getByRole("button", { name: "More actions for Acme" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Edit", "Open calendar", "Delete"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open calendar" })).toHaveAttribute("href", "/content-calendar?client=c1");
   });
 
   it("hides a quick button when its module is switched off", async () => {
     mocks.disabled = ["content-calendar"];
     renderClients();
-    expect(await screen.findByRole("link", { name: "New task for Acme" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open calendar for Acme" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    expect(await screen.findByRole("link", { name: "New task: Acme" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "More actions for Acme" }));
+    expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "Open calendar" })).not.toBeInTheDocument();
   });
 
   it("clicking a contact link does not open the client form; the name button does", async () => {

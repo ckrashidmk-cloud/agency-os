@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import React, { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useLookups } from "@/hooks/useLookups";
 import PageHeader from "@/components/PageHeader";
@@ -8,11 +8,10 @@ import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
-import { Plus, Receipt, CreditCard, FileDown, CheckCircle2, Clock, IndianRupee, Copy, Pencil, Star, Trash2, Wallet } from "lucide-react";
+import { Ban, CheckCircle2, Clock, Copy, CreditCard, Eye, FileDown, FilePlus2, IndianRupee, MessageCircle, Pencil, Plus, Printer, Receipt, ReceiptText, Send, Star, Trash2, Wallet } from "lucide-react";
 import { formatCurrency, formatDate, todayISO } from "@/lib/format";
-import { privateSettingsService } from "@/lib/privateSettingsService";
 import { incomeItems, missingRateNotices, recordCurrency, sumInvoices, sumOpenBalances } from "@/lib/money";
-import { canTakePayments, invoicePaymentState, paymentsDue } from "@/lib/payments";
+import { invoicePaymentState, paymentsDue, paymentsFor } from "@/lib/payments";
 import { usePaymentActions } from "@/components/invoices/usePaymentActions";
 import { countsInTotals, displayNumber, isProforma, isRealInvoice, round2, storedTotals, templateFields } from "@/lib/invoices";
 import MissingRateNotice from "@/components/MissingRateNotice";
@@ -21,13 +20,17 @@ import { confirmAction } from "@/components/ConfirmDialog";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
-import { noticeStaleBuild } from "@/lib/staleBuild";
 import { isRecurringDraft } from "@/lib/recurring";
+import RowActions, { rowOpener, useIsPhone } from "@/components/RowActions";
+import { downloadInvoicePdf, printInvoicePdf } from "@/components/invoices/invoicePdfActions";
+import { canDeleteInvoice, canRecordPayment, canReviseOrCancel, deleteDraftConfirmation, deleteDraftInvoice, invoiceWhatsappMessage } from "@/lib/invoiceActions";
 
 const STATUS_LABELS = { part_paid: "Part paid" };
 
 export default function Invoices() {
   const lookups = useLookups();
+  const navigate = useNavigate();
+  const phone = useIsPhone();
   const [records, setRecords] = useState([]);
   const [incomeEntries, setIncomeEntries] = useState([]);
   const [incomeLoaded, setIncomeLoaded] = useState(false);
@@ -100,30 +103,6 @@ export default function Invoices() {
     }
   };
 
-  const exportPDF = async (inv) => {
-    try {
-      // Loaded only now: jsPDF and the embedded font are large.
-      const [{ buildInvoicePdf, agencyDetails }, { loadLogo }] = await Promise.all([import("@/lib/invoicePdf"), import("@/lib/pdfAssets")]);
-      const agency = agencyDetails();
-      // Bank details are admin-only, so they are read only when a PDF is made.
-      const [logo, bank] = await Promise.all([
-        loadLogo(agency.logoUrl),
-        privateSettingsService.load().then((result) => result.bank).catch((error) => {
-          console.error("Bank details load failed:", error);
-          toast({ title: "Bank details left out", description: "They could not be loaded, so the PDF was made without them." });
-          return null;
-        }),
-      ]);
-      if (agency.logoUrl && !logo) toast({ title: "Logo left out", description: "The logo could not be loaded, so the PDF was made without it." });
-      const state = stateOf(inv);
-      buildInvoicePdf(inv, clientMap[inv.client_id], agency, { logo, bank, payments: { received: state.received, tds: state.tds } }).save(`${(inv.invoice_number || "draft-invoice").replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
-    } catch (error) {
-      console.error("Invoice PDF error:", error);
-      if (noticeStaleBuild(error)) return;
-      toast({ title: "Could not make the PDF", description: error.message || "Please try again.", variant: "destructive" });
-    }
-  };
-
   // --- Templates ---------------------------------------------------------------
 
   const duplicateTemplate = async (template) => {
@@ -190,6 +169,105 @@ export default function Invoices() {
   else if (filter === "recurring_drafts") shownInvoices = recurringDrafts;
   const taxHint = (sum) => (sum.tax > 0 ? `Includes ${formatCurrency(sum.tax)} tax` : undefined);
 
+  // --- Row actions: one main button and a "More actions" menu per invoice -------
+
+  const clientNameOf = (inv) => clientMap[inv.client_id]?.company_name || clientMap[inv.client_id]?.name || inv.client_snapshot?.name || "";
+  const rowOf = (inv) => {
+    const totals = storedTotals(inv);
+    const state = stateOf(inv);
+    const currency = recordCurrency(inv);
+    const notCounted = isProforma(inv) || ["draft", "cancelled"].includes(inv.status);
+    return {
+      totals, state, currency,
+      clientName: clientNameOf(inv),
+      payments: paymentsFor(inv, incomeEntries),
+      shownStatus: notCounted ? inv.status : state.status,
+      receivedText: isProforma(inv) || inv.status === "draft" ? "—" : formatCurrency(state.legacyPaid ? state.payable : state.received, currency),
+      balanceText: notCounted ? "—" : formatCurrency(state.balance, currency),
+    };
+  };
+
+  const removeDraft = async (inv, row) => {
+    if (!(await confirmAction(deleteDraftConfirmation(inv, row.clientName)))) return;
+    setBusy(inv.id);
+    try {
+      // Checked again against the saved invoice: only drafts are ever deleted.
+      await deleteDraftInvoice(inv.id);
+      toast({ title: "Draft deleted", description: row.clientName ? `The draft for ${row.clientName} was removed.` : "The draft was removed." });
+      await load();
+    } catch (error) {
+      toast({ title: "Could not delete the draft", description: error?.message || "Please try again.", variant: "destructive" });
+    } finally { setBusy(""); }
+  };
+
+  const copyWhatsapp = async (inv, row) => {
+    try {
+      await navigator.clipboard.writeText(invoiceWhatsappMessage(inv, row.state, clientMap[inv.client_id]?.contact_person || row.clientName));
+      toast({ title: "Message copied", description: "Paste it into WhatsApp. Nothing was sent." });
+    } catch {
+      toast({ title: "Could not copy the message", description: "Your browser did not allow copying. Open the invoice and copy the details from there.", variant: "destructive" });
+    }
+  };
+
+  const actionsFor = (inv, row) => {
+    const { state, payments } = row;
+    const client = clientMap[inv.client_id];
+    const view = { label: "View", to: `/invoices/${inv.id}`, icon: Eye };
+    const common = [
+      { label: "Duplicate", to: `/invoices/new?copy=${encodeURIComponent(inv.id)}&mode=duplicate`, icon: Copy },
+      { label: "Export as PDF", onSelect: () => downloadInvoicePdf(inv, client, state, toast), icon: FileDown },
+      { label: "Print", onSelect: () => printInvoicePdf(inv, client, state, toast), icon: Printer },
+    ];
+    if ((inv.status || "draft") === "draft") {
+      return {
+        main: { label: "Mark as sent", to: `/invoices/${inv.id}?action=send`, icon: Send },
+        items: [
+          view,
+          { label: "Edit", to: `/invoices/${inv.id}`, icon: Pencil },
+          ...common,
+          canDeleteInvoice(inv) && { label: "Delete", onSelect: () => removeDraft(inv, row), icon: Trash2, destructive: true, separatorBefore: true, disabled: busy === inv.id },
+        ],
+      };
+    }
+    if (inv.status === "cancelled") return { main: view, items: common };
+    if (row.shownStatus === "paid") {
+      const withReceipts = payments.filter((payment) => Number(payment.amount) > 0 || Number(payment.tds_amount) > 0);
+      return {
+        main: view,
+        items: [
+          withReceipts.length > 0 && {
+            label: "Receipts", icon: ReceiptText,
+            children: withReceipts.map((payment) => ({
+              key: payment.id,
+              label: `${payment.receipt_number || "Receipt"} · ${formatCurrency(payment.amount, recordCurrency(payment))} · ${formatDate(payment.date_received)}`,
+              onSelect: () => paymentActions.receipt(inv, payment),
+            })),
+          },
+          ...common,
+        ],
+      };
+    }
+    // Sent, viewed, part paid, overdue.
+    const record = canRecordPayment(inv, state, incomeLoaded);
+    const revisable = incomeLoaded && canReviseOrCancel(inv, payments);
+    // Online payment charges the full total until the updated payment function
+    // is deployed, so it is offered only when nothing is paid and no advance is deducted.
+    const canPay = record && !(row.totals.advance > 0) && state.credited === 0;
+    return {
+      main: record ? { label: "Record payment", onClick: () => paymentActions.record(inv), icon: Wallet, disabled: Boolean(paymentActions.busy) } : view,
+      items: [
+        record && view,
+        ...common,
+        { label: "Copy WhatsApp message", onSelect: () => copyWhatsapp(inv, row), icon: MessageCircle },
+        record && { label: "Mark as paid", onSelect: () => paymentActions.record(inv, { final: true }), icon: CheckCircle2, disabled: Boolean(paymentActions.busy) },
+        canPay && { label: paying === inv.id ? "Starting payment…" : "Pay online", onSelect: () => sendPaymentLink(inv), icon: CreditCard, disabled: paying === inv.id },
+        isProforma(inv) && { label: "Create invoice from this proforma", to: `/invoices/new?copy=${encodeURIComponent(inv.id)}&mode=invoice`, icon: FilePlus2 },
+        revisable && { label: "Create revised copy", to: `/invoices/new?copy=${encodeURIComponent(inv.id)}&mode=revise`, icon: Pencil, separatorBefore: true },
+        revisable && { label: "Cancel invoice", to: `/invoices/${inv.id}?action=cancel`, icon: Ban, destructive: true },
+      ],
+    };
+  };
+
   return (
     <div>
       <PageHeader
@@ -236,6 +314,31 @@ export default function Invoices() {
 
       {!invoicesLoaded ? (
         <ListSkeleton rows={5} label="Loading invoices" />
+      ) : phone ? (
+        <ul className="space-y-3" aria-label="Invoices">
+          {shownInvoices.map((inv) => {
+            const row = rowOf(inv);
+            return (
+              <li key={inv.id} className="cursor-pointer rounded-xl border bg-card p-4" onClick={rowOpener(() => navigate(`/invoices/${inv.id}`))}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link to={`/invoices/${inv.id}`} className="font-medium hover:text-primary hover:underline">{displayNumber(inv)}</Link>
+                    <p className="truncate text-sm text-muted-foreground">{row.clientName || "No client"}</p>
+                  </div>
+                  <StatusBadge status={row.shownStatus} label={STATUS_LABELS[row.shownStatus]} />
+                </div>
+                <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                  <div><dt className="text-xs text-muted-foreground">Total</dt><dd className="font-semibold">{formatCurrency(row.state.payable, row.currency)}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Received</dt><dd>{row.receivedText}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Balance</dt><dd className="font-semibold">{row.balanceText}</dd></div>
+                </dl>
+                <p className="mt-2 text-xs text-muted-foreground">{inv.due_date ? `Due ${formatDate(inv.due_date)}` : "No due date"}</p>
+                <RowActions name={displayNumber(inv)} {...actionsFor(inv, row)} className="mt-3 justify-start" />
+              </li>
+            );
+          })}
+          {invoices.length === 0 && <li className="py-8 text-center text-muted-foreground">No invoices yet</li>}
+        </ul>
       ) : (
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[880px] text-sm">
@@ -253,59 +356,31 @@ export default function Invoices() {
             </thead>
             <tbody>
               {shownInvoices.map((inv) => {
-                const totals = storedTotals(inv);
-                const state = stateOf(inv);
-                const currency = recordCurrency(inv);
-                const shownStatus = isProforma(inv) || ["draft", "cancelled"].includes(inv.status) ? inv.status : state.status;
-                const open = canTakePayments(inv) && state.balance > 0 && incomeLoaded;
-                // Online payment charges the full total until the updated payment
-                // function is deployed, so it is offered only when nothing has been
-                // paid and no advance is deducted.
-                const canPay = open && !(totals.advance > 0) && state.credited === 0;
+                const row = rowOf(inv);
+                const { totals, state, currency } = row;
                 return (
-                  <tr key={inv.id} className="border-t">
+                  <tr key={inv.id} className="cursor-pointer border-t hover:bg-muted/40" onClick={rowOpener(() => navigate(`/invoices/${inv.id}`))}>
                     <td className="px-4 py-3">
                       <Link to={`/invoices/${inv.id}`} className="font-medium hover:text-primary hover:underline">{displayNumber(inv)}</Link>
                       {isProforma(inv) && <span className="block text-xs text-muted-foreground">Proforma, not income</span>}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{clientMap[inv.client_id]?.company_name || inv.client_snapshot?.name || "No client"}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{row.clientName || "No client"}</td>
                     <td className="px-4 py-3 font-semibold">
                       {formatCurrency(state.payable, currency)}
                       {totals.advance > 0 && <span className="block text-xs font-normal text-muted-foreground">After advance, of {formatCurrency(totals.total, currency)}</span>}
                       {leftOutIds.has(inv.id) && <span className="block text-xs font-normal text-amber-700 dark:text-amber-400">No exchange rate</span>}
                     </td>
                     <td className="px-4 py-3">
-                      {isProforma(inv) || inv.status === "draft" ? "—" : formatCurrency(state.legacyPaid ? state.payable : state.received, currency)}
+                      {row.receivedText}
                       {state.tds > 0 && <span className="block text-xs text-muted-foreground">+ TDS {formatCurrency(state.tds, currency)}</span>}
                     </td>
-                    <td className="px-4 py-3 font-semibold">{isProforma(inv) || ["draft", "cancelled"].includes(inv.status) ? "—" : formatCurrency(state.balance, currency)}</td>
+                    <td className="px-4 py-3 font-semibold">{row.balanceText}</td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={shownStatus} label={STATUS_LABELS[shownStatus]} />
+                      <StatusBadge status={row.shownStatus} label={STATUS_LABELS[row.shownStatus]} />
                       {state.checkPayments && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">Check payments</span>}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{formatDate(inv.due_date)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        {canPay && (
-                          <Button size="sm" variant="outline" onClick={() => sendPaymentLink(inv)} disabled={paying === inv.id}>
-                            <CreditCard className="mr-1 h-3 w-3" /> {paying === inv.id ? "…" : "Pay"}
-                          </Button>
-                        )}
-                        {open && (
-                          <Button size="sm" variant="ghost" onClick={() => paymentActions.record(inv)} disabled={Boolean(paymentActions.busy)} aria-label={`Record payment on ${displayNumber(inv)}`} title="Record payment">
-                            <Wallet className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {open && (
-                          <Button size="sm" variant="ghost" onClick={() => paymentActions.record(inv, { final: true })} disabled={Boolean(paymentActions.busy)} aria-label={`Mark ${displayNumber(inv)} paid`} title="Mark paid: record the final payment">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => exportPDF(inv)} aria-label={`Download PDF of ${displayNumber(inv)}`} title="Download PDF">
-                          <FileDown className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </td>
+                    <td className="px-4 py-3"><RowActions name={displayNumber(inv)} {...actionsFor(inv, row)} /></td>
                   </tr>
                 );
               })}

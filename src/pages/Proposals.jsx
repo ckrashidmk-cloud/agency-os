@@ -9,12 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/components/ui/use-toast";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { CardGridSkeleton, LoadErrorPanel } from "@/components/LoadingState";
-import { AlertTriangle, BellRing, FileText, Plus, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, BellRing, Eye, FileText, Plus, Send, Trash2 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { recordCurrency } from "@/lib/money";
 import { localDateString } from "@/lib/income";
 import { effectiveStatus, isRealProposal, needsFollowUp, proposalValue } from "@/lib/proposals";
 import { readProposal } from "@/lib/recordFields";
+import RowActions from "@/components/RowActions";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -150,14 +151,16 @@ export default function Proposals() {
                 {status === "expired" && <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">Expired on {formatDate(proposal.valid_until)}</p>}
                 {followUp && <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">Follow up: due {formatDate(proposal.follow_up_date)}</p>}
                 {proposal.sent_date && status === "sent" && !followUp && <p className="mt-2 text-xs text-muted-foreground">Sent on {formatDate(proposal.sent_date)}</p>}
-                <div className="mt-4 flex gap-2">
-                  <Button asChild size="sm" variant="outline" className="flex-1"><Link to={`/proposals/${proposal.id}`}>{status === "converted" ? "View" : "Open"}</Link></Button>
-                  {proposal.status === "draft" && status !== "expired" && (
-                    <Button size="sm" variant="outline" onClick={() => markAsSent(proposal)} disabled={sendingId === proposal.id} aria-label={`Mark ${proposal.title || "proposal"} as sent`}>
-                      <Send className="mr-1 h-3.5 w-3.5" /> {sendingId === proposal.id ? "…" : "Mark as sent"}
-                    </Button>
-                  )}
-                </div>
+                <RowActions
+                  className="mt-4 justify-start"
+                  name={proposal.title || "proposal"}
+                  {...(proposal.status === "draft" && status !== "expired"
+                    ? {
+                      main: { label: sendingId === proposal.id ? "Sending…" : "Mark as sent", onClick: () => markAsSent(proposal), icon: Send, disabled: sendingId === proposal.id },
+                      items: [{ label: "Open", to: `/proposals/${proposal.id}`, icon: Eye }],
+                    }
+                    : { main: { label: status === "converted" ? "View" : "Open", to: `/proposals/${proposal.id}`, icon: Eye }, items: [] })}
+                />
               </div>
             );
           })}

@@ -59,6 +59,7 @@ vi.mock("@/components/clients/ClientDialog", () => ({ default: () => null }));
 
 import InvoiceEditor from "./InvoiceEditor";
 import { AdminRoute } from "@/components/WorkspaceRouteGuard";
+import { todayISO } from "@/lib/format";
 
 function renderAt(path) {
   return render(
@@ -250,6 +251,27 @@ describe("sent invoices", () => {
     const [, , patch] = mocks.updates.find(([, id]) => id === "i1");
     expect(patch).toMatchObject({ status: "cancelled", cancel_reason: "Replaced by INV/2026-27/0005" });
     expect(mocks.creates[0][1]).toMatchObject({ invoice_number: "INV/2026-27/0005", revises_invoice_id: "i1" });
+  }, 20000);
+
+  it("Duplicate is a new draft dated today: no number, status, payments, advance, dates, recurring period or links", async () => {
+    mocks.store["Invoice:i1"] = {
+      ...sent, status: "paid", paid_date: "2026-11-20", advance_paid: 2000, recurring_id: "r1", recurring_period: "2026-11",
+      revises_invoice_id: "old", from_proforma_id: "pf", replaced_by: "x", cancel_reason: "", template_id: "t1",
+      payment_schedule: [{ id: "s1", label: "Advance", percent: 100, due_date: "2026-11-15" }],
+    };
+    const user = userEvent.setup();
+    renderAt("/invoices/new?copy=i1&mode=duplicate");
+    expect(await screen.findByLabelText("Description")).toHaveValue("Logo");
+    await user.type(screen.getByLabelText("Description"), " v2");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.creates.some(([name]) => name === "Invoice")).toBe(true));
+    const [, copy] = mocks.creates.find(([name]) => name === "Invoice");
+    expect(copy).toMatchObject({ status: "draft", issue_date: todayISO() });
+    expect(copy.invoice_number || "").toBe("");
+    expect(Number(copy.advance_paid) || 0).toBe(0);
+    for (const key of ["paid_date", "recurring_id", "recurring_period", "replaced_by", "template_id", "revises_invoice_id", "from_proforma_id"]) expect(copy[key] || "").toBe("");
+    expect(copy.payment_schedule.every((part) => !part.due_date)).toBe(true);
+    expect(mocks.creates.filter(([name]) => name === "Income")).toEqual([]);
   }, 20000);
 
   it("can be cancelled with a reason", async () => {

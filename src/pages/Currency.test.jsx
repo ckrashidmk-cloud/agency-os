@@ -268,7 +268,7 @@ describe("payments on the money pages", () => {
     expect(within(row).getByText("Part paid")).toBeInTheDocument();
     // Online payment would charge the full total until the new checkout is deployed.
     expect(within(row).queryByRole("button", { name: /^Pay/ })).not.toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Record payment on INV/2026-27/0007" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Record payment: INV/2026-27/0007" })).toBeInTheDocument();
   });
 
   it("Invoices: an older paid invoice with payments below its total is listed as Check payments, unchanged", async () => {

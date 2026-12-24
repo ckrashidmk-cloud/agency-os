@@ -62,7 +62,7 @@ describe("Proposals list", () => {
     mocks.rows = [{ id: "d", title: "Fresh", client_id: "c1", status: "draft", valid_until: addDays(today, 10), total: 100 }];
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "Mark Fresh as sent" }));
+    await user.click(await screen.findByRole("button", { name: "Mark as sent: Fresh" }));
     await waitFor(() => expect(mocks.updates).toEqual([["d", { status: "sent", sent_date: today }]]));
   });
 

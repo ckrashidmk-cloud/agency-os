@@ -17,6 +17,7 @@ import {
   REPEATS, RECURRING_MIGRATION, isRecurringDraft, nextPeriod, pausePatch, resolvePeriods, resumePatch,
   runRecurring, scheduleAction, skipNextPatch,
 } from "@/lib/recurring";
+import RowActions from "@/components/RowActions";
 
 const repeatLabel = (schedule) => {
   const repeat = REPEATS.find((item) => item.value === schedule.repeat)?.label || "Monthly";
@@ -221,14 +222,17 @@ export default function RecurringInvoices() {
                         <p className="text-sm text-muted-foreground">{client ? client.company_name || client.name : "No client"} · {formatCurrency(total, schedule.currency)} · {repeatLabel(schedule)}</p>
                         <p className="text-sm">{ended ? "No more periods." : paused ? `Paused. Next period: ${formatDate(next)}` : `Next draft: ${formatDate(next)}`}{count ? ` · ${count} draft${count === 1 ? "" : "s"} waiting` : ""}</p>
                       </div>
-                      <div className="flex flex-wrap gap-1">
-                        <Button asChild size="sm" variant="outline"><Link to={`/recurring-invoices/${schedule.id}`}><Pencil className="mr-1 h-4 w-4" aria-hidden="true" />Edit</Link></Button>
-                        {!ended && (paused
-                          ? <Button size="sm" variant="outline" disabled={Boolean(busyId)} onClick={() => change(schedule, resumePatch(), "Resumed. Periods from the pause are listed for you to choose.")}><Play className="mr-1 h-4 w-4" aria-hidden="true" />Resume</Button>
-                          : <Button size="sm" variant="outline" disabled={Boolean(busyId)} onClick={() => change(schedule, pausePatch(), "Paused. No drafts are made until you resume.")}><Pause className="mr-1 h-4 w-4" aria-hidden="true" />Pause</Button>)}
-                        {!ended && <Button size="sm" variant="outline" disabled={Boolean(busyId)} onClick={() => skipNext(schedule)}><SkipForward className="mr-1 h-4 w-4" aria-hidden="true" />Skip next</Button>}
-                        <Button size="sm" variant="ghost" className="text-destructive" disabled={Boolean(busyId)} onClick={() => remove(schedule)} aria-label={`Delete ${schedule.name || "schedule"}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
-                      </div>
+                      <RowActions
+                        name={schedule.name || "recurring invoice"}
+                        main={{ label: "Edit", to: `/recurring-invoices/${schedule.id}`, icon: Pencil }}
+                        items={[
+                          !ended && (paused
+                            ? { label: "Resume", onSelect: () => change(schedule, resumePatch(), "Resumed. Periods from the pause are listed for you to choose."), icon: Play, disabled: Boolean(busyId) }
+                            : { label: "Pause", onSelect: () => change(schedule, pausePatch(), "Paused. No drafts are made until you resume."), icon: Pause, disabled: Boolean(busyId) }),
+                          !ended && { label: "Skip next", onSelect: () => skipNext(schedule), icon: SkipForward, disabled: Boolean(busyId) },
+                          { label: "Delete", onSelect: () => remove(schedule), icon: Trash2, destructive: true, separatorBefore: true, disabled: Boolean(busyId) },
+                        ]}
+                      />
                     </div>
                   </li>
                 );

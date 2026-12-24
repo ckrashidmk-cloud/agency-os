@@ -112,11 +112,13 @@ describe("recurring invoices page", () => {
     const user = userEvent.setup();
     mocks.store["RecurringInvoice:r1"] = schedule({ last_period: monthsAgo(0) });
     renderAt("/recurring-invoices");
-    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    await user.click(await screen.findByRole("button", { name: "More actions for Monthly social media" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pause" }));
     await waitFor(() => expect(mocks.store["RecurringInvoice:r1"].status).toBe("paused"));
     // A month later, while paused: nothing is made.
     mocks.store["RecurringInvoice:r1"].last_period = monthsAgo(1);
-    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    await user.click(await screen.findByRole("button", { name: "More actions for Monthly social media" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Resume" }));
     expect(await screen.findByRole("region", { name: "Periods to choose" })).toBeInTheDocument();
     expect(drafts()).toHaveLength(0);
   }, 20000);
@@ -125,7 +127,8 @@ describe("recurring invoices page", () => {
     const user = userEvent.setup();
     mocks.store["RecurringInvoice:r1"] = schedule({ last_period: monthsAgo(0) });
     renderAt("/recurring-invoices");
-    await user.click(await screen.findByRole("button", { name: "Skip next" }));
+    await user.click(await screen.findByRole("button", { name: "More actions for Monthly social media" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Skip next" }));
     await user.click(await screen.findByRole("button", { name: "Skip it" }));
     await waitFor(() => expect(mocks.store["RecurringInvoice:r1"].last_period).toBe(addDaysISO(monthsAgo(-1), 0)));
   });
