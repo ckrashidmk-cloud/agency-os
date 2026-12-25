@@ -19,7 +19,13 @@
    Every new migration must also add the tables, columns, functions and triggers it creates
    to `REQUIRED_SCHEMA` in `src/lib/schemaCheck.js` (keyed by its file name, at most 200
    items in all), so admins see "Database update needed" when it has not been run.
-5. **Never print keys.** Do not read, print or paste `.env` / `.env.*` files, API keys,
+5. **No merge or push with a new migration until "migration done".** If anything to be
+   merged or pushed adds or changes a file in `supabase/migrations/`, never merge into
+   `main` and never run `git push` until the user writes the exact words
+   **"migration done"**. "push", "yes", "approve" or any other reply is not enough.
+   Stop, name each migration file, and wait. This applies to every push, including
+   follow-up commits on a branch that already holds an unconfirmed migration.
+6. **Never print keys.** Do not read, print or paste `.env` / `.env.*` files, API keys,
    service-role keys, tokens or other secrets, and never commit them. Refer to variables by
    name only (for example `VITE_SUPABASE_URL`).
 
