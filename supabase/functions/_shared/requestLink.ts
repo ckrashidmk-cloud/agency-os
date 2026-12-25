@@ -161,11 +161,15 @@ async function storedFiles(deps: Deps, jobId: string) {
     });
 }
 
-/** Unfinished uploads older than a day: their files are deleted (best effort). */
+/**
+ * Unfinished uploads older than a day: their files are deleted (best effort).
+ * The database hands over at most 20 sessions at a time and keeps the rest for
+ * the next start, so every one it hands over is cleaned here.
+ */
 async function cleanUp(deps: Deps) {
   try {
     const { data } = await deps.rpc("request_link_take_stale_sessions", {});
-    for (const jobId of (Array.isArray(data) ? data : []).slice(0, 20)) {
+    for (const jobId of Array.isArray(data) ? data : []) {
       const files = await storedFiles(deps, String(jobId)).catch(() => []);
       if (files.length) await deps.remove(files.map((file) => file.key));
     }

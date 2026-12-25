@@ -50,7 +50,7 @@ describe("request links migration", () => {
     }
     expect(fnOf(sql, "admin_new_request_link")).toContain("on conflict (client_id) do update set code = excluded.code, enabled = true");
     // Only an enabled link with that exact code finds a client.
-    expect(fnOf(sql, "request_link_client")).toContain("where link.code = link_code and link.enabled and link_code ~ '^[0-9a-f]{64}$';");
+    expect(fnOf(sql, "request_link_client")).toContain("where link.code = link_code and link.enabled and link_code ~ '^[0-9a-f]{64}$' and exists (");
   });
 
   it("upload sessions: no policy at all, and no access for anyone signed in or signed out", () => {
@@ -74,14 +74,34 @@ describe("request links migration", () => {
     expect(fnOf(sql, "request_link_info")).not.toMatch(/'(JobRequest|Client|Invoice)'/);
   });
 
-  it("limits: 10 requests an hour, 30 a day and 20 started uploads an hour per link, counted under a lock; 10 files a request", () => {
+  it("limits: 10 requests an hour, 30 a day, and 20 started uploads an hour and 40 a day per link, counted under a lock; 10 files a request", () => {
     const start = fnOf(sql, "request_link_start");
     expect(start).toContain("pg_advisory_xact_lock(hashtextextended('request-link:' || target_client, 0))");
-    expect(start).toContain("if sent_hour >= 10 or sent_day >= 30 or started_hour >= 20 then");
+    expect(start).toContain("if sent_hour >= 10 or sent_day >= 30 or started_hour >= 20 or started_day >= 40 then");
     const finish = fnOf(sql, "request_link_finish");
     expect(finish).toContain("if sent_hour >= 10 or sent_day >= 30 then return 'limit'; end if;");
     expect(finish).toContain("jsonb_array_length(coalesce(files, '[]'::jsonb)) > 10");
     expect(fnOf(sql, "request_link_file_slot")).toContain("and file_count < 10");
+  });
+
+  it("started uploads are limited per day too, sent or not: at most 40 a day", () => {
+    const start = fnOf(sql, "request_link_start");
+    // Counted from every session the link started in the last day, finished or not.
+    expect(start).toContain("count(*) filter (where created_at > now() - interval '1 day') into sent_hour, sent_day, started_hour, started_day from public.request_link_sessions where client_id = target_client and created_at > now() - interval '2 days';");
+    expect(start).toContain("started_day >= 40");
+  });
+
+  it("a link works only while its client still exists", () => {
+    expect(fnOf(sql, "request_link_client")).toContain("and exists ( select 1 from public.agency_records client where client.entity = 'Client' and client.record_id = link.client_id );");
+    // Every public step finds the client through it, so a deleted client's link gets "not valid".
+    for (const name of ["request_link_info", "request_link_start", "request_link_session_job", "request_link_file_slot", "request_link_finish"]) {
+      expect(fnOf(sql, name)).toContain("public.request_link_client(link_code)");
+    }
+  });
+
+  it("clean-up takes at most 20 stale sessions at a time and leaves the rest for the next start", () => {
+    const take = fnOf(sql, "request_link_take_stale_sessions");
+    expect(take).toContain("delete from public.request_link_sessions where id in ( select id from public.request_link_sessions where finished_at is null and expires_at < now() order by expires_at limit 20 for update skip locked ) returning job_id;");
   });
 
   it("a session belongs to one client: another link's code cannot use it", () => {

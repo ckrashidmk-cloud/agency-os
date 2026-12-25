@@ -28,6 +28,8 @@ let db: {
   requests: { client: string; job: string; title: string; message: string; files: unknown[] }[];
   stored: Record<string, { size: number; mimetype: string }>;
   calls: { name: string; args: Record<string, unknown> }[];
+  stale: string[];
+  removed: string[];
 };
 
 function deps(): Deps {
@@ -44,8 +46,10 @@ function deps(): Deps {
       switch (name) {
         case "request_link_info":
           return { data: [{ valid: Boolean(owner), agency_name: "Pumpkin Media", logo_url: "https://x/logo.png" }], error: null };
-        case "request_link_take_stale_sessions":
-          return { data: [], error: null };
+        case "request_link_take_stale_sessions": {
+          const taken = db.stale.splice(0, 20);
+          return { data: taken, error: null };
+        }
         case "request_link_start":
           if (!owner) return { data: [{ session_id: null, job_id: null, error: "invalid" }], error: null };
           if ((db.sentHour[owner] || 0) >= 10) return { data: [{ session_id: null, job_id: null, error: "limit" }], error: null };
@@ -76,7 +80,10 @@ function deps(): Deps {
       data: Object.entries(db.stored).filter(([key]) => key.startsWith(`${folder}/`)).map(([key, meta]) => ({ name: key.slice(folder.length + 1), metadata: meta })),
       error: null,
     }),
-    remove: async () => ({}),
+    remove: async (paths) => {
+      for (const path of paths) { db.removed.push(path); delete db.stored[path]; }
+      return {};
+    },
     randomId: () => "abcdef12-0000-4000-8000-000000000000",
     now: () => 1767000000000,
   };
@@ -88,7 +95,7 @@ const file = (data: Uint8Array, name: string, type = "") => ({ name, type, size:
 beforeEach(() => {
   db = {
     links: { [CODE_A]: { client: "client-a", enabled: true }, [CODE_B]: { client: "client-b", enabled: true }, [OFF_CODE]: { client: "client-a", enabled: false } },
-    sessions: {}, sentHour: {}, requests: [], stored: {}, calls: [],
+    sessions: {}, sentHour: {}, requests: [], stored: {}, calls: [], stale: [], removed: [],
   };
 });
 
@@ -219,6 +226,29 @@ describe("request link: limits", () => {
     expect(await run({ action: "start", code: CODE_A })).toEqual({ status: 429, body: { error: LIMIT_REACHED } });
     // Another client's link is not affected.
     expect((await run({ action: "start", code: CODE_B })).status).toBe(200);
+  });
+});
+
+describe("request link: clean-up of uploads never sent", () => {
+  it("deletes the files of every session the database hands over, and the rest on the next start", async () => {
+    // 25 stale sessions, each with a file. The database hands over 20 at a time.
+    for (let index = 0; index < 25; index += 1) {
+      db.stale.push(`stale-${index}`);
+      db.stored[`stale-${index}/link/1-aaaaaaaa-photo.jpg`] = { size: 1, mimetype: "image/jpeg" };
+    }
+    await run({ action: "start", code: CODE_A });
+    expect(db.removed).toHaveLength(20);
+    expect(db.stale).toHaveLength(5);
+    await run({ action: "start", code: CODE_A });
+    expect(db.removed).toHaveLength(25);
+    expect(Object.keys(db.stored).filter((key) => key.startsWith("stale-"))).toEqual([]);
+  });
+
+  it("a link whose client was deleted gets the same answer as a wrong link", async () => {
+    // The database finds no client for it, as for any code it does not know.
+    delete db.links[CODE_A];
+    expect(await run({ action: "info", code: CODE_A })).toEqual({ status: 200, body: { valid: false } });
+    expect(await run({ action: "start", code: CODE_A })).toEqual({ status: 404, body: { error: NOT_WORKING } });
   });
 });
 

@@ -125,6 +125,34 @@ begin
     perform public.request_link_finish(started.session_id, code_a, 'Test', 'Test', '', '[]'::jsonb);
   end loop;
   raise notice 'The 11th request in an hour is refused: %', case when (select error from public.request_link_start(code_a)) = 'limit' then 'PASS' else 'FAIL' end;
+
+  -- Started uploads, never sent: at most 40 a day. Ten are made to look an hour
+  -- old so the hourly limits do not answer first.
+  delete from public.request_link_sessions where client_id = client_a;
+  insert into public.request_link_sessions (client_id, job_id, created_at)
+  select client_a, 'test-start-' || n, now() - interval '2 hours' from generate_series(1, 39) n;
+  select * into started from public.request_link_start(code_a);
+  raise notice 'The 40th started upload in a day is allowed: %', case when started.session_id is not null then 'PASS' else 'FAIL' end;
+  raise notice 'The 41st started upload in a day is refused: %', case when (select error from public.request_link_start(code_a)) = 'limit' then 'PASS' else 'FAIL' end;
+
+  -- Clean-up hands over at most 20 stale sessions at a time and keeps the rest.
+  update public.request_link_sessions set expires_at = now() - interval '1 minute', finished_at = null where client_id = client_a;
+  select count(*) into seen from public.request_link_take_stale_sessions();
+  raise notice 'Clean-up takes 20 stale sessions at a time: %', case when seen = 20 then 'PASS' else 'FAIL' end;
+  select count(*) into seen from public.request_link_sessions where client_id = client_a;
+  raise notice 'The other stale sessions stay for the next start: %', case when seen = 20 then 'PASS' else 'FAIL' end;
+
+  -- A link stops working when its client is deleted.
+  insert into public.agency_records (entity, record_id, payload)
+  values ('Client', 'test-request-link-client', '{"id": "test-request-link-client", "company_name": "Test client"}'::jsonb);
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  select code into old_code from public.admin_request_link('test-request-link-client');
+  execute 'reset role';
+  delete from public.agency_records where entity = 'Client' and record_id = 'test-request-link-client';
+  raise notice 'A deleted client''s link stops working: %',
+    case when not (select valid from public.request_link_info(old_code))
+      and (select error from public.request_link_start(old_code)) = 'invalid' then 'PASS' else 'FAIL' end;
 end;
 $$;
 

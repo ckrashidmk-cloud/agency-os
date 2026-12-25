@@ -12,7 +12,7 @@
 --   * request_link_info / _start / _file_slot / _finish / _take_stale_sessions:
 --     used only by the request-link Edge Function (service_role). They find the
 --     client from the code, apply the limits (10 requests an hour and 30 a day
---     per link; 20 started uploads an hour; 10 files a request) and create a
+--     per link; 20 started uploads an hour and 40 a day; 10 files a request) and create a
 --     submitted JobRequest marked source = 'link'. A wrong, old or turned-off
 --     code gets the same answer: not valid. They never return jobs, prices,
 --     files or client details: only the agency name, its logo and valid or not.
@@ -356,7 +356,8 @@ alter table public.request_link_sessions enable row level security;
 -- No policies: no signed-in or signed-out role can read or change it.
 revoke all on public.request_link_sessions from public, anon, authenticated;
 
--- The enabled link for a code, or null. Wrong, old and turned-off codes look the same.
+-- The enabled link for a code, or null. Wrong, old and turned-off codes, and
+-- links whose client was deleted, look the same.
 create or replace function public.request_link_client(link_code text)
 returns text
 language sql
@@ -368,7 +369,11 @@ as $$
   from public.client_request_links link
   where link.code = link_code
     and link.enabled
-    and link_code ~ '^[0-9a-f]{64}$';
+    and link_code ~ '^[0-9a-f]{64}$'
+    and exists (
+      select 1 from public.agency_records client
+      where client.entity = 'Client' and client.record_id = link.client_id
+    );
 $$;
 
 -- What the link page may show: valid or not, and the agency's public name and logo.
@@ -403,6 +408,7 @@ declare
   sent_hour integer;
   sent_day integer;
   started_hour integer;
+  started_day integer;
   new_session public.request_link_sessions;
 begin
   if target_client is null then
@@ -413,11 +419,14 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('request-link:' || target_client, 0));
   select count(*) filter (where finished_at > now() - interval '1 hour'),
          count(*) filter (where finished_at > now() - interval '1 day'),
-         count(*) filter (where created_at > now() - interval '1 hour')
-    into sent_hour, sent_day, started_hour
+         count(*) filter (where created_at > now() - interval '1 hour'),
+         count(*) filter (where created_at > now() - interval '1 day')
+    into sent_hour, sent_day, started_hour, started_day
   from public.request_link_sessions
   where client_id = target_client and created_at > now() - interval '2 days';
-  if sent_hour >= 10 or sent_day >= 30 or started_hour >= 20 then
+  -- Started uploads count too, sent or not, so a leaked link cannot keep
+  -- uploading files it never sends.
+  if sent_hour >= 10 or sent_day >= 30 or started_hour >= 20 or started_day >= 40 then
     return query select null::uuid, null::text, 'limit'::text;
     return;
   end if;
@@ -546,8 +555,10 @@ begin
 end;
 $$;
 
--- Unfinished sessions older than a day: removed, and their request ids returned
--- so the Edge Function can delete the files they uploaded.
+-- Unfinished sessions older than a day, at most 20 at a time: removed, and
+-- their request ids returned so the Edge Function deletes the files they
+-- uploaded. The rest stay for the next start to take, so none is lost.
+-- skip locked: two starts at once take different sessions.
 create or replace function public.request_link_take_stale_sessions()
 returns setof text
 language sql
@@ -555,7 +566,13 @@ security definer
 set search_path = public
 as $$
   delete from public.request_link_sessions
-  where finished_at is null and expires_at < now()
+  where id in (
+    select id from public.request_link_sessions
+    where finished_at is null and expires_at < now()
+    order by expires_at
+    limit 20
+    for update skip locked
+  )
   returning job_id;
 $$;
 
