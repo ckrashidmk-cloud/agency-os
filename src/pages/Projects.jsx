@@ -74,7 +74,7 @@ export default function Projects() {
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <CustomerRequestsPanel clients={lookups.clients} onProjectCreated={load} canCreateProject={isAdmin} />
+      <CustomerRequestsPanel clients={lookups.clients} users={lookups.users} onProjectCreated={load} canCreateProject={isAdmin} />
 
       {loading ? (
         <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>

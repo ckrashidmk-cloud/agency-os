@@ -52,6 +52,9 @@ vi.mock("@/components/tasks/TaskKanban", () => ({
 vi.mock("@/components/tasks/TaskDialog", () => ({
   default: (props) => { mocks.dialogProps = props; return null; },
 }));
+vi.mock("@/components/requests/PasteFromWhatsAppDialog", () => ({
+  default: (props) => { mocks.pasteProps = props; return <p>Paste dialog open</p>; },
+}));
 vi.mock("@/components/tasks/TaskDetailsSheet", () => ({
   default: (props) => { mocks.sheetProps = props; return null; },
 }));
@@ -510,6 +513,14 @@ describe("Needs client (admin)", () => {
 
 describe("Needs client (staff)", () => {
   beforeEach(() => clientSetup({ user: { id: "staff-1", role: "user" }, clients: [ACME] }));
+
+  it("Paste from WhatsApp opens with only the clients they can access", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await user.click(await screen.findByRole("button", { name: "Paste from WhatsApp" }));
+    expect(screen.getByText("Paste dialog open")).toBeInTheDocument();
+    expect(mocks.pasteProps.clients).toEqual([ACME]);
+  });
 
   it("shows the label and a picker of only their clients on tasks they can edit, without the admin tools", async () => {
     const user = userEvent.setup();

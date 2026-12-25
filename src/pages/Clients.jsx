@@ -25,6 +25,7 @@ import { CardGridSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
 import RowActions from "@/components/RowActions";
 import { StoredImage } from "@/components/StoredFile";
+import { useClientRequestActions } from "@/components/requests/useClientRequestActions";
 
 
 
@@ -54,8 +55,9 @@ export default function Clients() {
   // Only admins add clients (the database refuses staff).
   const isAdmin = user?.role === "admin";
   const lookups = useLookups();
-  const { isModuleEnabled } = useWorkspaceSettings();
+  const { isModuleEnabled, settings } = useWorkspaceSettings();
   const [clients, setClients] = useState([]);
+  const requestActions = useClientRequestActions({ isAdmin, userId: user?.id, clients, agencyName: settings?.workspace_name });
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -267,6 +269,7 @@ export default function Clients() {
                   items={[
                     isModuleEnabled("tasks") && { label: "Edit", onSelect: () => openEdit(c), icon: Pencil },
                     isModuleEnabled("content-calendar") && { label: "Open calendar", to: `/content-calendar?client=${encodeURIComponent(c.id)}`, icon: CalendarDays },
+                    ...requestActions.itemsFor(c),
                     { label: "Delete", onSelect: () => setDeleting(c), icon: Trash2, destructive: true, separatorBefore: true },
                   ]}
                 />
@@ -302,6 +305,8 @@ export default function Clients() {
         onSave={handleSave}
         showCustomerInvitations
       />
+
+      {requestActions.dialog}
 
       <DeleteClientDialog
         client={deleting}

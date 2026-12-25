@@ -56,6 +56,7 @@ const CustomerJobs = lazyPage(() => import('@/pages/CustomerJobs'));
 const CustomerJobDetail = lazyPage(() => import('@/pages/CustomerJobDetail'));
 const CustomerProfile = lazyPage(() => import('@/pages/CustomerProfile'));
 const CustomerContent = lazyPage(() => import('@/pages/CustomerContent'));
+const RequestLink = lazyPage(() => import('@/pages/RequestLink'));
 
 const AuthenticatedApp = () => (
   <Suspense fallback={<PageLoader fullScreen />}>
@@ -66,6 +67,8 @@ const AuthenticatedApp = () => (
       <Route path="/forgot-password" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <ForgotPassword />} />
       <Route path="/reset-password" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <ResetPassword />} />
       <Route path="/invite/accept" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <AcceptInvitation />} />
+      {/* Public: a client's quick request link. No login; it can only send. */}
+      <Route path="/r/:code" element={<RequestLink />} />
       <Route path="/portal/invite/accept" element={isDevelopmentAuthBypass ? <Navigate to="/" replace /> : <AcceptCustomerInvitation />} />
       <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
         <Route element={<CustomerRoute />}>

@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.manage-resend-webhook]
 verify_jwt = false
+
+[functions.request-link]
+verify_jwt = false

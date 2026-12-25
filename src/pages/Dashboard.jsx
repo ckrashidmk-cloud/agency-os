@@ -189,6 +189,17 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [leadsReady]);
 
+  // Client requests, for "new client requests". Best effort, like the schedules.
+  const [jobRequests, setJobRequests] = useState(undefined);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    db.entities.JobRequest.list("-created_date", 500)
+      .then((rows) => { if (active) setJobRequests(rows || []); })
+      .catch((error) => { console.warn("Client requests could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [isAdmin]);
+
   // Until a list has loaded, its numbers are unknown: show a placeholder, not 0.
   const loadingFirst = !data.loaded;
   const has = (key) => data.loadedKeys.includes(key);
@@ -209,6 +220,7 @@ export default function Dashboard() {
       ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
       ...(isAdmin && payroll ? { payslips: payroll.payslips, payrollPeople: payroll.people, users: listIfLoaded("users") } : {}),
       ...(leads ? { leads } : {}),
+      ...(jobRequests ? { jobRequests } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
     },

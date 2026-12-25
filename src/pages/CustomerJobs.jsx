@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FilePlus2, Paperclip, Plus, UploadCloud } from "lucide-react";
+import { FilePlus2, Paperclip, Plus } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { useAuth } from "@/lib/AuthContext";
 import { useToast } from "@/components/ui/use-toast";
@@ -8,15 +8,17 @@ import { currencyLabel, formatCurrency as formatAmount } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import RequestForm, { EMPTY_REQUEST } from "@/components/requests/RequestForm";
+import { fileProblem } from "@/lib/requestLinks";
+import { titleFromMessage } from "@/lib/requestTitle";
 
+// "More details": all optional. The message, files and voice note are the request form.
 const EMPTY_FORM = {
   title: "",
   service_id: "",
   service_type: "",
-  description: "",
   budget_amount: "",
   deadline: "",
 };
@@ -57,7 +59,8 @@ export default function CustomerJobs() {
   const [editingJob, setEditingJob] = useState(null);
   const [currency, setCurrency] = useState("INR");
   const [form, setForm] = useState(EMPTY_FORM);
-  const [files, setFiles] = useState([]);
+  const [request, setRequest] = useState(EMPTY_REQUEST);
+  const [formError, setFormError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,7 +85,8 @@ export default function CustomerJobs() {
   const openNew = () => {
     setEditingJob(null);
     setForm(EMPTY_FORM);
-    setFiles([]);
+    setRequest(EMPTY_REQUEST);
+    setFormError("");
     setDialogOpen(true);
   };
 
@@ -92,11 +96,11 @@ export default function CustomerJobs() {
       title: job.title || "",
       service_id: job.service_id || (job.service_type ? "__other__" : ""),
       service_type: job.service_type || "",
-      description: job.description || "",
       budget_amount: job.budget_amount ?? "",
       deadline: job.deadline || "",
     });
-    setFiles([]);
+    setRequest({ ...EMPTY_REQUEST, message: job.description || "" });
+    setFormError("");
     setDialogOpen(true);
   };
 
@@ -109,31 +113,31 @@ export default function CustomerJobs() {
     setForm((current) => ({ ...current, service_id: serviceId, service_type: service?.name || "" }));
   };
 
-  const save = async (event, submitRequest) => {
-    event.preventDefault();
-    if (!form.title.trim()) {
-      toast({ title: "Add a job title", description: "A title is required to save a request." });
+  const save = async (submitRequest) => {
+    setFormError("");
+    const message = request.message.trim();
+    const hasFiles = request.files.length > 0 || Boolean(request.voice) || (editingJob?.attachments || []).length > 0;
+    if (submitRequest && !message && !hasFiles) {
+      setFormError("Write what you need, or add a file or voice note.");
       return;
     }
-    if (submitRequest && !form.service_type.trim()) {
-      toast({ title: "Choose a service type", description: "Select a service before submitting your request." });
+    if (!submitRequest && !message && !form.title.trim()) {
+      setFormError("Write what you need before saving a draft.");
       return;
     }
-    if (submitRequest && !form.description.trim()) {
-      toast({ title: "Add a description", description: "Describe the work before submitting your request." });
+    const problem = fileProblem([...request.files, ...(request.voice ? [request.voice] : [])]);
+    if (problem) {
+      setFormError(problem);
       return;
     }
-    if (files.some((file) => file.size > 20 * 1024 * 1024) || files.length > 10) {
-      toast({ title: "Attachment limit exceeded", description: "Choose up to 10 files, each no larger than 20 MB." });
-      return;
-    }
+    const files = [...request.files, ...(request.voice ? [request.voice] : [])];
     setSaving(true);
     try {
       const payload = {
-        title: form.title.trim(),
+        title: form.title.trim() || titleFromMessage(message, { hasVoice: Boolean(request.voice), hasFiles }),
         service_id: form.service_id === "__other__" ? "" : form.service_id || "",
         service_type: form.service_type.trim(),
-        description: form.description.trim(),
+        description: message,
         budget_amount: form.budget_amount === "" ? null : Number(form.budget_amount),
         deadline: form.deadline || "",
         ...(submitRequest ? { status: "submitted" } : { status: editingJob?.status || "draft" }),
@@ -150,11 +154,14 @@ export default function CustomerJobs() {
           attachments: [],
           quote_decision: "pending",
         });
+        // A retry after a failed upload updates this draft rather than making another.
+        setEditingJob(job);
       }
 
       const addedFiles = [];
       for (const file of files) {
-        addedFiles.push(await customerPortalService.uploadPrivateFile(file, job.id, user.id));
+        const stored = await customerPortalService.uploadPrivateFile(file, job.id, user.id);
+        addedFiles.push(file === request.voice ? { ...stored, voice_note: true } : stored);
       }
       if (addedFiles.length || submitRequest) {
         job = await customerPortalService.updateJob(job.id, {
@@ -162,15 +169,13 @@ export default function CustomerJobs() {
           ...(submitRequest ? { status: "submitted" } : {}),
         });
       }
-      toast({ title: submitRequest ? "Job request submitted" : "Draft saved" });
+      toast({ title: submitRequest ? "Request sent" : "Draft saved" });
+      setRequest(EMPTY_REQUEST);
       setDialogOpen(false);
       await load();
     } catch (error) {
-      toast({
-        title: "Could not save your job request",
-        description: error.message || "Please retry. Your draft may already have been saved.",
-        variant: "destructive",
-      });
+      // Keep what was typed.
+      setFormError(error.message || "Please retry. Your draft may already have been saved.");
     } finally {
       setSaving(false);
     }
@@ -226,53 +231,54 @@ export default function CustomerJobs() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{editingJob ? "Edit job request" : "New job request"}</DialogTitle></DialogHeader>
-          <form onSubmit={(event) => save(event, false)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="job-title">Job title *</Label>
-              <Input id="job-title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={200} required />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Service type</Label>
-                <Select value={form.service_id} onValueChange={updateService}>
-                  <SelectTrigger><SelectValue placeholder="Choose a service" /></SelectTrigger>
-                  <SelectContent>
-                    {services.map((service) => <SelectItem key={service.id} value={service.id}>{service.name}</SelectItem>)}
-                    <SelectItem value="__other__">Other</SelectItem>
-                  </SelectContent>
-                </Select>
+          <RequestForm
+            value={request}
+            onChange={setRequest}
+            onSubmit={() => save(true)}
+            busy={saving}
+            error={formError}
+            showNeededBy={false}
+            actions={(
+              <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+                <Button type="button" variant="outline" className="h-11" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button>
+                <Button type="button" variant="secondary" className="h-11" onClick={() => save(false)} disabled={saving}>{saving ? "Saving…" : "Save draft"}</Button>
+                <Button type="submit" className="h-11" disabled={saving}>{saving ? "Sending…" : "Send request"}</Button>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="job-budget">Optional budget ({currencyLabel(currency)})</Label>
-                <Input id="job-budget" type="number" min="0" step="0.01" value={form.budget_amount} onChange={(event) => setForm({ ...form, budget_amount: event.target.value })} />
+            )}
+          >
+            {editingJob?.attachments?.length > 0 && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip className="h-3 w-3" aria-hidden="true" />Files already added are kept.</p>
+            )}
+            <details className="rounded-lg border px-4 py-2" open={Boolean(editingJob && (form.title || form.service_id || form.budget_amount !== "" || form.deadline))}>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">More details (optional)</summary>
+              <div className="space-y-4 pb-3 pt-2">
+                <div className="space-y-2">
+                  <Label htmlFor="job-title">Title</Label>
+                  <Input id="job-title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={200} placeholder="We'll use the first words of your message" />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="job-service">Service</Label>
+                    <Select value={form.service_id} onValueChange={updateService}>
+                      <SelectTrigger id="job-service"><SelectValue placeholder="Not sure? Leave it to us" /></SelectTrigger>
+                      <SelectContent>
+                        {services.map((service) => <SelectItem key={service.id} value={service.id}>{service.name}</SelectItem>)}
+                        <SelectItem value="__other__">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="job-budget">Budget ({currencyLabel(currency)})</Label>
+                    <Input id="job-budget" type="number" min="0" step="0.01" value={form.budget_amount} onChange={(event) => setForm({ ...form, budget_amount: event.target.value })} />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="job-deadline">Deadline</Label>
+                  <Input id="job-deadline" type="date" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} />
+                </div>
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="job-description">Description</Label>
-              <Textarea id="job-description" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={10000} rows={5} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="job-deadline">Desired deadline</Label>
-              <Input id="job-deadline" type="date" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="job-files">Attachments</Label>
-              <label htmlFor="job-files" className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground hover:bg-slate-50">
-                <UploadCloud className="h-4 w-4" aria-hidden="true" />
-                Select files (up to 10, 20 MB each)
-              </label>
-              <Input id="job-files" type="file" multiple className="sr-only" onChange={(event) => setFiles(Array.from(event.target.files || []))} />
-              {files.length > 0 && <p className="text-xs text-muted-foreground">{files.map((file) => file.name).join(", ")}</p>}
-              {editingJob?.attachments?.length > 0 && (
-                <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip className="h-3 w-3" aria-hidden="true" />Existing attachments will be kept.</p>
-              )}
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button>
-              <Button type="submit" variant="secondary" disabled={saving}>{saving ? "Saving..." : "Save draft"}</Button>
-              <Button type="button" onClick={(event) => save(event, true)} disabled={saving}>{saving ? "Submitting..." : "Submit request"}</Button>
-            </div>
-          </form>
+            </details>
+          </RequestForm>
         </DialogContent>
       </Dialog>
     </div>

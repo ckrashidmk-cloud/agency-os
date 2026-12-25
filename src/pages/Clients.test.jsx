@@ -4,19 +4,33 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
-const mocks = vi.hoisted(() => ({ clients: [], dialogProps: null, disabled: [] }));
+const mocks = vi.hoisted(() => ({
+  clients: [], dialogProps: null, disabled: [], role: "admin", check: { status: "ok" },
+  rpc: vi.fn(), linkStates: [], confirm: vi.fn(), toast: vi.fn(),
+}));
+vi.mock("@/lib/supabaseClient", () => ({
+  supabase: null,
+  isDevelopmentAuthBypass: false,
+  isSupabaseConfigured: true,
+  requireSupabase: () => ({
+    rpc: (...args) => mocks.rpc(...args),
+    from: () => ({ select: async () => ({ data: mocks.linkStates, error: null }) }),
+  }),
+}));
+vi.mock("@/lib/schemaCheck", async (original) => ({ ...(await original()), checkSchemaOnce: async () => mocks.check }));
+vi.mock("@/components/ConfirmDialog", () => ({ confirmAction: (...args) => mocks.confirm(...args) }));
 
 vi.mock("@/lib/dataClient", () => ({
   db: { entities: { Client: { list: async () => mocks.clients } } },
 }));
-vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: `${mocks.role}-1`, role: mocks.role } }) }));
 vi.mock("@/hooks/useLookups", () => ({
   useLookups: () => ({ users: [], clients: [], projects: [], userMap: {}, clientMap: {}, projectMap: {} }),
 }));
 vi.mock("@/lib/WorkspaceSettingsContext", () => ({
-  useWorkspaceSettings: () => ({ settings: {}, isModuleEnabled: (key) => !mocks.disabled.includes(key) }),
+  useWorkspaceSettings: () => ({ settings: { workspace_name: "Pumpkin Media" }, isModuleEnabled: (key) => !mocks.disabled.includes(key) }),
 }));
-vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/components/clients/ClientDialog", () => ({ default: (props) => { mocks.dialogProps = props; return null; } }));
 vi.mock("@/components/clients/DeleteClientDialog", () => ({ default: () => null }));
 
@@ -37,6 +51,12 @@ beforeEach(() => {
   mocks.clients = [ACME];
   mocks.dialogProps = null;
   mocks.disabled = [];
+  mocks.role = "admin";
+  mocks.check = { status: "ok" };
+  mocks.linkStates = [];
+  mocks.rpc.mockReset();
+  mocks.confirm.mockReset();
+  mocks.toast.mockReset();
 });
 
 const renderClients = () => render(<MemoryRouter><Clients /></MemoryRouter>);
@@ -65,7 +85,7 @@ describe("client cards", () => {
     expect(await screen.findByRole("link", { name: "New task: Acme" })).toHaveAttribute("href", "/tasks?new=1&client=c1");
     await user.click(screen.getByRole("button", { name: "More actions for Acme" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Edit", "Open calendar", "Delete"]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Edit", "Open calendar", "Paste from WhatsApp", "Copy request link", "Send on WhatsApp", "Make new link", "Delete"]);
     expect(within(menu).getByRole("menuitem", { name: "Open calendar" })).toHaveAttribute("href", "/content-calendar?client=c1");
   });
 
@@ -86,5 +106,88 @@ describe("client cards", () => {
     await user.click(screen.getByRole("button", { name: "Acme" }));
     expect(mocks.dialogProps.open).toBe(true);
     expect(mocks.dialogProps.client).toMatchObject({ id: "c1" });
+  });
+});
+
+describe("client request link", () => {
+  const CODE = "a".repeat(64);
+  const openMenu = async (user) => {
+    await user.click(await screen.findByRole("button", { name: "More actions for Acme" }));
+    return screen.findByRole("menu");
+  };
+
+  it("staff see only Paste from WhatsApp, never the link actions", async () => {
+    mocks.role = "user";
+    const user = userEvent.setup();
+    renderClients();
+    const menu = await openMenu(user);
+    const labels = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels).toContain("Paste from WhatsApp");
+    expect(labels.filter((label) => /link|Send on WhatsApp/.test(label))).toEqual([]);
+  });
+
+  it("before the database update, admins don't see the link actions", async () => {
+    mocks.check = { status: "missing", migrations: ["20270113000000_request_links.sql"] };
+    const user = userEvent.setup();
+    renderClients();
+    const menu = await openMenu(user);
+    expect(within(menu).queryByRole("menuitem", { name: "Copy request link" })).not.toBeInTheDocument();
+  });
+
+  it("Copy request link copies /r/<code>, with no client id in it", async () => {
+    mocks.rpc.mockResolvedValue({ data: [{ code: CODE, enabled: true }], error: null });
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    renderClients();
+    await user.click(within(await openMenu(user)).getByRole("menuitem", { name: "Copy request link" }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/r/${CODE}`));
+    expect(mocks.rpc).toHaveBeenCalledWith("admin_request_link", { target_client_id: "c1" });
+    expect(writeText.mock.calls[0][0]).not.toContain("c1");
+  });
+
+  it("Send on WhatsApp opens WhatsApp to the client's number with a short message and the link", async () => {
+    mocks.rpc.mockResolvedValue({ data: [{ code: CODE, enabled: true }], error: null });
+    const tab = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab);
+    const user = userEvent.setup();
+    renderClients();
+    await user.click(within(await openMenu(user)).getByRole("menuitem", { name: "Send on WhatsApp" }));
+    await vi.waitFor(() => expect(tab.location.replace).toHaveBeenCalled());
+    const url = new URL(tab.location.replace.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe("https://wa.me/971501234567");
+    expect(url.searchParams.get("text")).toContain(`/r/${CODE}`);
+    expect(tab.opener).toBeNull();
+  });
+
+  it("Make new link asks first, then copies the new link", async () => {
+    mocks.confirm.mockResolvedValue(true);
+    mocks.rpc.mockResolvedValue({ data: "b".repeat(64), error: null });
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const user = userEvent.setup();
+    renderClients();
+    await user.click(within(await openMenu(user)).getByRole("menuitem", { name: "Make new link" }));
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("admin_new_request_link", { target_client_id: "c1" }));
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Make a new request link for Acme?", description: expect.stringContaining("The old link stops working at once.") }));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/r/${"b".repeat(64)}`);
+  });
+
+  it("Turn off link asks first; a turned-off link offers Turn on link instead of Copy and Send", async () => {
+    mocks.linkStates = [{ client_id: "c1", enabled: true }];
+    mocks.confirm.mockResolvedValue(true);
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    const user = userEvent.setup();
+    renderClients();
+    await vi.waitFor(async () => {
+      await user.click(await screen.findByRole("button", { name: "More actions for Acme" }));
+      expect(await screen.findByRole("menuitem", { name: "Turn off link" })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("menuitem", { name: "Turn off link" }));
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("admin_set_request_link_enabled", { target_client_id: "c1", turn_on: false }));
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true, confirmLabel: "Turn off link" }));
+    const menu = await openMenu(user);
+    const labels = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels).toContain("Turn on link");
+    expect(labels).not.toContain("Copy request link");
+    expect(labels).not.toContain("Send on WhatsApp");
   });
 });

@@ -1,5 +1,6 @@
 // The "Needs attention" counts on the Dashboard. Admins see the whole workspace;
 // staff see only their own work. Each item links to the page, filtered.
+import { isNewClientRequest } from "@/lib/requestRules";
 import { taskNeedsClient } from "@/lib/taskClient";
 import { isAssignedTo, postStage } from "@/lib/postRules";
 import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
@@ -125,6 +126,13 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       count: (leads) => wonWithoutClient(leads).length,
       label: (count) => plural(count, "won lead needs a client", "won leads need a client"),
       to: "/leads?stage=won",
+    }] : []),
+    // Requests from the link, pasted from WhatsApp or sent in the portal, not yet quoted.
+    ...(isAdmin && Array.isArray(lists.jobRequests) ? [{
+      key: "new_requests", list: "jobRequests", what: "client requests",
+      count: (jobs) => jobs.filter(isNewClientRequest).length,
+      label: (count) => plural(count, "new client request", "new client requests"),
+      to: "/projects",
     }] : []),
     // Only when the schedules loaded (they need the database update).
     ...(isAdmin && Array.isArray(lists.recurring) ? [{

@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import { currencyLabel, formatCurrency as formatAmount } from "@/lib/format";
+import RequestAttachments from "@/components/requests/RequestAttachments";
+import { isNewClientRequest, sourceLabel } from "@/lib/requestLinks";
 
 const LABELS = {
   draft: "Draft",
@@ -30,7 +32,7 @@ function formatCurrency(amount, currency) {
 }
 
 /** canCreateProject: only admins can create projects, so staff do not get that button. */
-export default function CustomerRequestsPanel({ clients = [], onProjectCreated, canCreateProject = true }) {
+export default function CustomerRequestsPanel({ clients = [], users = [], onProjectCreated, canCreateProject = true }) {
   const { toast } = useToast();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +41,7 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated, 
   const [quoteNotes, setQuoteNotes] = useState("");
   const [savingQuote, setSavingQuote] = useState(false);
   const [creatingProjectId, setCreatingProjectId] = useState("");
+  const [services, setServices] = useState([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +55,25 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated, 
   }, [toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Services, so our team can choose one for a request that came without it.
+  useEffect(() => {
+    let active = true;
+    db.entities.Service.list("name", 500)
+      .then((rows) => { if (active) setServices(rows || []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const chooseService = async (job, serviceId) => {
+    const service = services.find((item) => item.id === serviceId);
+    try {
+      const updated = await db.entities.JobRequest.update(job.id, { service_id: serviceId, service_type: service?.name || "" });
+      setRequests((current) => current.map((item) => (item.id === job.id ? { ...item, ...updated } : item)));
+    } catch (error) {
+      toast({ title: "Could not set the service", description: error.message || "Please retry.", variant: "destructive" });
+    }
+  };
 
   const openQuote = (job) => {
     setQuoteJob(job);
@@ -121,7 +143,7 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated, 
   const visibleRequests = requests.filter((request) => request.status !== "draft");
 
   return (
-    <section className="mb-6 rounded-xl border bg-card p-5">
+    <section id="customer-requests" className="mb-6 rounded-xl border bg-card p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Customer job requests</h2>
@@ -139,8 +161,12 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated, 
               <article key={job.id} className="rounded-lg border p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="font-semibold">{job.title}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">{client?.company_name || "Client"} · {job.service_type || "Service not specified"} · {job.status === "quoted" && job.quote_decision === "accepted" ? "Quote accepted" : LABELS[job.status] || job.status}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold">{job.title}</h3>
+                      {isNewClientRequest(job) && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">New</span>}
+                      {sourceLabel(job) && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900">{sourceLabel(job)}{job.added_by ? ` · added by ${users.find((member) => member.id === job.added_by)?.full_name || "our team"}` : ""}</span>}
+                    </div>
+                    <p className="mt-1 text-sm text-muted-foreground">{client?.company_name || "Client"} · {job.service_type || "Service not chosen yet"} · {job.status === "quoted" && job.quote_decision === "accepted" ? "Quote accepted" : LABELS[job.status] || job.status}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {["submitted", "quote_declined"].includes(job.status) && <Button type="button" size="sm" onClick={() => openQuote(job)}>{job.status === "submitted" ? "Prepare quote" : "Revise quote"}</Button>}
@@ -153,10 +179,25 @@ export default function CustomerRequestsPanel({ clients = [], onProjectCreated, 
                     {job.project_id && <Link to="/projects" className="inline-flex h-9 items-center gap-1 rounded-md border px-3 text-sm hover:bg-muted">Open projects <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>}
                   </div>
                 </div>
-                {job.description && <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{job.description}</p>}
+                {job.description && <p className="mt-3 whitespace-pre-wrap text-sm text-foreground/80">{job.description}</p>}
+                <RequestAttachments files={job.attachments || []} />
+                {job.status === "submitted" && !job.service_id && services.length > 0 && (
+                  <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span>Service:</span>
+                    <select
+                      className="h-11 rounded-md border bg-background px-2 text-sm"
+                      value=""
+                      onChange={(event) => event.target.value && chooseService(job, event.target.value)}
+                      aria-label={`Choose the service for ${job.title}`}
+                    >
+                      <option value="">Choose a service</option>
+                      {services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
                   <span>Budget: {formatCurrency(job.budget_amount, job.currency)}</span>
-                  {job.deadline && <span>Desired deadline: {new Date(`${job.deadline}T00:00:00`).toLocaleDateString()}</span>}
+                  {job.deadline && <span>Needed by: {new Date(`${job.deadline}T00:00:00`).toLocaleDateString()}</span>}
                   {job.quote_amount !== undefined && job.quote_amount !== null && <span>Quote: {formatCurrency(job.quote_amount, job.currency)}</span>}
                 </div>
                 {job.quote_decision === "declined" && job.quote_decline_reason && <p className="mt-2 text-sm text-amber-800">Decline reason: {job.quote_decline_reason}</p>}

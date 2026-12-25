@@ -106,6 +106,15 @@ export const REQUIRED_SCHEMA = {
     "function:enforce_lead_activity_rules",
     "trigger:agency_records_enforce_lead_activity_rules",
   ],
+  "20270113000000_request_links.sql": [
+    "table:client_request_links",
+    "table:request_link_sessions",
+    "function:admin_request_link",
+    "function:admin_new_request_link",
+    "function:admin_set_request_link_enabled",
+    "function:request_link_start",
+    "function:request_link_finish",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

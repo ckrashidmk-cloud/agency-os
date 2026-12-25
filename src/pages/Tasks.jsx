@@ -45,6 +45,8 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import { customerPortalService } from "@/lib/customerPortalService";
+import PasteFromWhatsAppDialog from "@/components/requests/PasteFromWhatsAppDialog";
+import { ClipboardPaste } from "lucide-react";
 
 
 const ALL = "__all__";
@@ -159,6 +161,7 @@ export default function Tasks() {
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkReport, setBulkReport] = useState(null);
   const [replaceExisting, setReplaceExisting] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const uploadedFileUrls = useRef(new Map());
   const isAdmin = user?.role === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -643,8 +646,14 @@ export default function Tasks() {
       <PageHeader
         title="Tasks"
         description={isAdmin ? "Manage delivery, ownership, and team progress" : managedMemberIds.length ? "Manage delivery and workload for your direct reports" : "Track tasks assigned to you"}
-        action={canManageTeamTasks ? <Button onClick={openNew} className="gap-2"><Plus className="h-4 w-4" />New Task</Button> : undefined}
+        action={(
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setPasteOpen(true)} className="gap-2"><ClipboardPaste className="h-4 w-4" aria-hidden="true" />Paste from WhatsApp</Button>
+            {canManageTeamTasks && <Button onClick={openNew} className="gap-2"><Plus className="h-4 w-4" />New Task</Button>}
+          </div>
+        )}
       />
+      {pasteOpen && <PasteFromWhatsAppDialog open onOpenChange={setPasteOpen} clients={lookups.clients} />}
 
       {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
 

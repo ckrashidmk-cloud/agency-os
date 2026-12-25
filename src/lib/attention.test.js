@@ -148,3 +148,23 @@ describe("lead follow-ups", () => {
     expect(needsAttention({ isAdmin: true, userId: "admin", lists: base, now: at }).items.some((item) => item.key.includes("lead"))).toBe(false);
   });
 });
+
+describe("new client requests", () => {
+  const base = { tasks: [], posts: [], timeLogs: [], invitations: [], proposals: [] };
+  const jobRequests = [
+    { id: "1", status: "submitted", source: "link" },
+    { id: "2", status: "submitted", source: "whatsapp" },
+    { id: "3", status: "submitted", quote_amount: 4000 },
+    { id: "4", status: "draft" },
+  ];
+
+  it("admins see requests from the link, WhatsApp and the portal that no one has quoted yet", () => {
+    const items = needsAttention({ isAdmin: true, userId: "admin", lists: { ...base, jobRequests } }).items;
+    expect(items.find((item) => item.key === "new_requests")).toEqual({ key: "new_requests", count: 2, label: "2 new client requests", to: "/projects" });
+  });
+
+  it("staff don't; and nothing is counted before requests load", () => {
+    expect(needsAttention({ isAdmin: false, userId: "me", lists: { ...base, jobRequests } }).items.some((item) => item.key === "new_requests")).toBe(false);
+    expect(needsAttention({ isAdmin: true, userId: "admin", lists: base }).items.some((item) => item.key === "new_requests")).toBe(false);
+  });
+});
