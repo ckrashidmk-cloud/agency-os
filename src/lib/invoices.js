@@ -49,6 +49,32 @@ export function displayNumber(record) {
   return record?.invoice_number || (record?.is_template ? "Template" : "Draft");
 }
 
+/** [financial year, number] from "INV/2026-27/0012", or [0, trailing number] for older numbers. */
+function numberParts(record) {
+  const text = String(record?.invoice_number || "");
+  const match = text.match(/(\d{4})-\d{2}\/(\d+)$/);
+  if (match) return [Number(match[1]), Number(match[2])];
+  const tail = text.match(/(\d+)\D*$/);
+  return [0, tail ? Number(tail[1]) : 0];
+}
+
+/**
+ * The Invoices list order: drafts (no number yet) on top, newest first; then by
+ * number, newest first (later financial year, then higher number).
+ */
+export function compareInvoicesForList(a, b) {
+  const aDraft = !a?.invoice_number;
+  const bDraft = !b?.invoice_number;
+  if (aDraft !== bDraft) return aDraft ? -1 : 1;
+  if (!aDraft) {
+    const [aYear, aNumber] = numberParts(a);
+    const [bYear, bNumber] = numberParts(b);
+    if (aYear !== bYear) return bYear - aYear;
+    if (aNumber !== bNumber) return bNumber - aNumber;
+  }
+  return String(b?.created_date || "").localeCompare(String(a?.created_date || ""));
+}
+
 /** "TAX INVOICE" only when tax is on; "PROFORMA INVOICE" for proformas. */
 export function invoiceTitle(record) {
   if (isProforma(record)) return "PROFORMA INVOICE";

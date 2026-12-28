@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { currencyCode, currencyLabel } from "@/lib/format";
 import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -15,6 +15,7 @@ import { customerPortalService } from "@/lib/customerPortalService";
 import { db } from "@/lib/dataClient";
 import { useAuth } from "@/lib/AuthContext";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
+import { customerAccountEmails, splitInvitationHistory } from "@/lib/invitationHistory";
 
 const STATUSES = ["lead", "active", "inactive", "churned"];
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "CAD", "AUD", "AED", "SGD"];
@@ -87,6 +88,13 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
   const [invitationEmail, setInvitationEmail] = useState("");
   const [invitationName, setInvitationName] = useState("");
   const [invitations, setInvitations] = useState([]);
+  // Revoked ones, and expired or failed ones replaced by a newer invitation or an account, are history.
+  const [showInvitationHistory, setShowInvitationHistory] = useState(false);
+  const invitationLists = useMemo(() => {
+    const accounts = customerAccountEmails(invitations);
+    return splitInvitationHistory(invitations, (email) => accounts.has(email));
+  }, [invitations]);
+  const shownInvitations = showInvitationHistory ? [...invitationLists.current, ...invitationLists.history] : invitationLists.current;
   const [loadingInvitations, setLoadingInvitations] = useState(false);
   const [sendingInvitation, setSendingInvitation] = useState(false);
   const [profileChangeRequests, setProfileChangeRequests] = useState([]);
@@ -347,18 +355,18 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           {/* Company name */}
           <div className="grid gap-1.5">
             <Label>Company Name *</Label>
-            <Input value={form.company_name} onChange={e => set("company_name", e.target.value)} placeholder="Acme Corp" autoFocus />
+            <Input value={form.company_name} onChange={e => set("company_name", e.target.value)} placeholder="Kochi Foods Pvt Ltd" autoFocus />
           </div>
 
           {/* Contact + Email */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Contact Person</Label>
-              <Input value={form.contact_person} onChange={e => set("contact_person", e.target.value)} placeholder="John Doe" />
+              <Input value={form.contact_person} onChange={e => set("contact_person", e.target.value)} placeholder="Anjali Menon" />
             </div>
             <div className="grid gap-1.5">
               <Label>Email</Label>
-              <Input type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="contact@acme.com" />
+              <Input type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="contact@kochifoods.in" />
             </div>
           </div>
 
@@ -366,11 +374,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Phone</Label>
-              <Input value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="+1 555 0100" />
+              <Input value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="+91 98470 12345" />
             </div>
             <div className="grid gap-1.5">
               <Label>WhatsApp</Label>
-              <Input value={form.whatsapp_number} onChange={e => set("whatsapp_number", e.target.value)} placeholder="+1 555 0100" />
+              <Input value={form.whatsapp_number} onChange={e => set("whatsapp_number", e.target.value)} placeholder="+91 98470 12345" />
             </div>
           </div>
 
@@ -437,7 +445,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           {/* Website */}
           <div className="grid gap-1.5">
             <Label>Website</Label>
-            <Input value={form.website} onChange={e => set("website", e.target.value)} placeholder="https://acme.com" />
+            <Input value={form.website} onChange={e => set("website", e.target.value)} placeholder="https://kochifoods.in" />
           </div>
 
           {/* Budget and currency: admins only */}
@@ -593,7 +601,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                   </Button>
                   {loadingInvitations ? <p className="text-xs text-muted-foreground">Loading portal accounts…</p> : (
                     <ul className="space-y-2">
-                      {invitations.map((invitation) => (
+                      {shownInvitations.map((invitation) => (
                         <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
                           <span className="min-w-0">
                             <span className="font-medium">{invitation.full_name || invitation.email}{invitation.customer_owner ? " · owner" : ""}</span>
@@ -608,6 +616,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {!loadingInvitations && invitationLists.history.length > 0 && (
+                    <Button type="button" size="sm" variant="ghost" className="justify-self-start" aria-expanded={showInvitationHistory} onClick={() => setShowInvitationHistory((shown) => !shown)}>
+                      {showInvitationHistory ? "Hide history" : `Show history (${invitationLists.history.length})`}
+                    </Button>
                   )}
                   {!loadingInvitations && invitations.length === 0 && <p className="text-xs text-muted-foreground">No portal accounts or invitations yet.</p>}
                   <div className="border-t pt-3">

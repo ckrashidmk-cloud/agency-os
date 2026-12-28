@@ -17,7 +17,8 @@ export function requestLinkUrl(code, origin = window.location.origin) {
 /** wa.me link with the short message and the link; to the client's WhatsApp number when it has one. */
 export function requestLinkWhatsappUrl(client, url, agencyName) {
   const who = String(client?.contact_person || "").trim().split(/\s+/)[0];
-  const text = `${who ? `Hi ${who}` : "Hi"}, you can send us new work here, with photos, files or a voice note: ${url}${agencyName ? `\n${agencyName}` : ""}`;
+  const agency = String(agencyName || "").trim();
+  const text = `${who ? `Hi ${who}` : "Hi"}, you can send us new work here, with photos, files or a voice note: ${url}${agency ? `\n${agency}` : ""}`;
   const base = whatsappHref(client?.whatsapp_number || client?.phone) || "https://wa.me/";
   return `${base}?text=${encodeURIComponent(text)}`;
 }

@@ -7,6 +7,20 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
 import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
+import { emailSettingsService } from "@/lib/emailSettingsService";
+
+/**
+ * True when the email settings say the sender domain is not verified. When the
+ * check cannot be made, the invite is not held up (the server still decides).
+ */
+export async function senderDomainUnverified() {
+  try {
+    const result = await emailSettingsService.load("status");
+    return result?.status?.senderDomainVerified === false;
+  } catch {
+    return false;
+  }
+}
 
 export default function InviteStaffDialog({
   open,
@@ -32,6 +46,11 @@ export default function InviteStaffDialog({
       toast({ title: "Invalid email address", description: "Enter a valid email before sending an invitation.", variant: "destructive" });
       return;
     }
+    if (await senderDomainUnverified() && !(await confirmAction({
+      title: "The sender domain is not verified",
+      description: "The invitation may go to spam or not arrive. You can verify the domain in Settings → Integrations → Email. Send it anyway?",
+      confirmLabel: "Send anyway",
+    }))) return;
     const access = [form.role === "admin" ? "Admin" : "Staff", form.department].filter(Boolean).join(" · ");
     if (!(await confirmInvitation({ email, name: form.full_name, client: "the agency team", details: [`Access: ${access}`] }))) return;
     setSaving(true);

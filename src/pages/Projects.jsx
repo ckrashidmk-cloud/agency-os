@@ -13,7 +13,7 @@ import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, FolderKanban } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
-import { baseAmountOf, isForeignCurrency, recordCurrency } from "@/lib/money";
+import { baseAmountOf, isForeignCurrency, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import { calculateHourlyRate } from "@/lib/staffRates";
 
 
@@ -35,9 +35,9 @@ export default function Projects() {
     setLoading(true);
     try {
       const { values, failed } = await loadSettled({
-        projects: { label: "Projects", load: () => db.entities.Project.list("-created_date", 200) },
+        projects: { label: "Projects", load: () => db.entities.Project.list("-created_date") },
         tasks: { label: "Tasks", load: () => db.entities.Task.list() },
-        logs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date", 500) },
+        logs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date") },
         // Expenses are admin-only; staff cards don't show costs.
         ...(isAdmin ? { expenses: { label: "Expenses", load: () => db.entities.Expense.list() } } : {}),
       });
@@ -56,7 +56,7 @@ export default function Projects() {
 
   const handleSave = async (formData) => {
     if (editing?.id) {
-      await db.entities.Project.update(editing.id, formData);
+      await db.entities.Project.update(editing.id, formData, { base: editing });
     } else {
       await db.entities.Project.create(formData);
     }
@@ -88,9 +88,11 @@ export default function Projects() {
             const laborCost = logs
               .filter((l) => taskIds.has(l.task_id))
               .reduce((sum, l) => sum + ((l.duration_minutes || 0) / 60) * calculateHourlyRate(lookups.userMap[l.user_id]), 0);
-            const expenseCost = expenses
-              .filter((e) => e.project_id === p.id)
-              .reduce((sum, e) => sum + (e.amount || 0), 0);
+            // In the workspace currency: an expense in another currency counts by its
+            // converted amount, and one without an exchange rate is left out and named below.
+            const projectExpenses = sumInBase(expenses.filter((e) => e.project_id === p.id), "amount");
+            const expenseCost = projectExpenses.total;
+            const expenseNotices = missingRateNotices(projectExpenses.missing, { one: "expense", many: "expenses" });
             const totalCost = laborCost + expenseCost;
             // Costs are in the workspace currency, so profit uses the budget's base amount.
             // A budget in another currency without a rate has no profit yet.
@@ -130,6 +132,9 @@ export default function Projects() {
                     <span className="text-muted-foreground">Expenses</span>
                     <span className="font-medium">{formatCurrency(expenseCost)}</span>
                   </div>
+                  {expenseNotices.map((notice) => (
+                    <p key={notice.currency} className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">{notice.text}.</p>
+                  ))}
                   {profit == null ? (
                     <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">
                       Budget in {recordCurrency(p)}: profit is not shown.{" "}

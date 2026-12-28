@@ -53,7 +53,7 @@ const TYPED = "Typed, then away";
 vi.setConfig({ testTimeout: 45000 });
 const FORMS = {
   task: { field: () => screen.getByLabelText("Task title *"), render: (copy) => <TaskDialog open onOpenChange={() => {}} task={copy({ id: "t1", title: "Old title", project_id: "p1" })} projects={copy([{ id: "p1", name: "Website", client_id: "c1" }])} clients={copy([{ id: "c1", company_name: "Kochi Foods" }])} onSave={async () => {}} /> },
-  client: { field: () => screen.getByPlaceholderText("Acme Corp"), render: (copy) => <ClientDialog open onOpenChange={() => {}} client={copy({ id: "c1", company_name: "Kochi Foods" })} onSave={async () => {}} /> },
+  client: { field: () => screen.getByPlaceholderText("Kochi Foods Pvt Ltd"), render: (copy) => <ClientDialog open onOpenChange={() => {}} client={copy({ id: "c1", company_name: "Kochi Foods" })} onSave={async () => {}} /> },
   expense: { field: () => screen.getByPlaceholderText("AWS hosting — October"), render: (copy) => <ExpenseDialog open onOpenChange={() => {}} expense={copy({ id: "e1", description: "Hosting", amount: 2500, category: "software", date_incurred: "2026-12-01" })} projects={copy([{ id: "p1", name: "Website" }])} onSave={async () => {}} /> },
   post: { field: () => screen.getByPlaceholderText("Post title"), render: (copy) => <PostDialog open onOpenChange={() => {}} post={copy({ id: "s1", title: "Diwali post", client_id: "c1", status: "draft" })} clientId="c1" clients={copy([{ id: "c1", company_name: "Kochi Foods" }])} isAdmin currentUserId="u1" onSave={async () => {}} /> },
 };
@@ -234,5 +234,23 @@ describe("server calls", () => {
     fake.current.resetCalls();
     await send("SIGNED_IN");
     expect(fake.current.state.calls).toEqual({ getUser: 1, authSettings: 1, agency_profiles: 1, user_account_profiles: 1, workspaceSettings: 0 });
+  });
+});
+
+describe("someone else changed the same field", () => {
+  it("the form stays open with what was typed, and says so", async () => {
+    const { ChangedElsewhereError } = await vi.importActual("@/lib/dataClient");
+    const said = [];
+    toast.fn = (message) => said.push(message);
+    const user = userEvent.setup();
+    render(<ExpenseDialog open onOpenChange={() => {}} expense={{ id: "e1", description: "Hosting", amount: 2500, category: "software", date_incurred: "2026-12-01" }} projects={[]} onSave={async () => { throw new ChangedElsewhereError(["description"], {}); }} />);
+    const field = screen.getByPlaceholderText("AWS hosting — October");
+    await user.clear(field);
+    await user.type(field, TYPED);
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(said.at(-1)?.description).toMatch(/This was changed by someone else/));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("AWS hosting — October")).toHaveValue(TYPED);
+    toast.fn = () => {};
   });
 });

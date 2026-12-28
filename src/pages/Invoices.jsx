@@ -13,7 +13,7 @@ import { formatCurrency, formatDate, todayISO } from "@/lib/format";
 import { incomeItems, missingRateNotices, recordCurrency, sumInvoices, sumOpenBalances } from "@/lib/money";
 import { invoicePaymentState, paymentsDue, paymentsFor } from "@/lib/payments";
 import { usePaymentActions } from "@/components/invoices/usePaymentActions";
-import { countsInTotals, displayNumber, isProforma, isRealInvoice, round2, storedTotals, templateFields } from "@/lib/invoices";
+import { compareInvoicesForList, countsInTotals, displayNumber, isProforma, isRealInvoice, round2, storedTotals, templateFields } from "@/lib/invoices";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { useToast } from "@/components/ui/use-toast";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -56,9 +56,9 @@ export default function Invoices() {
     setLoading(true);
     try {
       const { values, failed } = await loadSettled({
-        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 500) },
+        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date") },
         // Payments are Income records linked to invoices.
-        income: { label: "Payments", load: () => db.entities.Income.list("-date_received", 2000) },
+        income: { label: "Payments", load: () => db.entities.Income.list("-date_received") },
       });
       if ("invoices" in values) { setRecords(values.invoices || []); setInvoicesLoaded(true); }
       if ("income" in values) { setIncomeEntries(values.income || []); setIncomeLoaded(true); }
@@ -167,6 +167,8 @@ export default function Invoices() {
   else if (filter === "check_payments") shownInvoices = checkList;
   else if (filter === "payments_due") shownInvoices = dueList;
   else if (filter === "recurring_drafts") shownInvoices = recurringDrafts;
+  // Drafts on top, then by number, newest first.
+  shownInvoices = [...shownInvoices].sort(compareInvoicesForList);
   const taxHint = (sum) => (sum.tax > 0 ? `Includes ${formatCurrency(sum.tax)} tax` : undefined);
 
   // --- Row actions: one main button and a "More actions" menu per invoice -------
@@ -272,7 +274,7 @@ export default function Invoices() {
     <div>
       <PageHeader
         title="Invoices"
-        description="Bill clients and collect payments via Stripe"
+        description="Bill clients and track payments"
         action={<Button asChild><Link to="/invoices/new"><Plus className="mr-2 h-4 w-4" /> New Invoice</Link></Button>}
       />
 

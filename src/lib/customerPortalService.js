@@ -103,7 +103,7 @@ export const customerPortalService = {
   },
 
   async sendInvitation({ client_record_id, email, full_name, allow_localhost_invitation = false }) {
-    return invokeInvitation("send", { client_record_id, email, full_name, allow_localhost_invitation });
+    return invokeInvitation("send", { client_record_id, email, full_name: typeof full_name === "string" ? full_name.trim() : full_name, allow_localhost_invitation });
   },
   async resendInvitation({ invitation_id, allow_localhost_invitation = false }) {
     return invokeInvitation("resend", { invitation_id, allow_localhost_invitation });

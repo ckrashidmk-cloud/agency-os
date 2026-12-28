@@ -475,7 +475,12 @@ export default function Tasks() {
     let savedTask;
     try {
       savedTask = existing?.id
-        ? await db.entities.Task.update(existing.id, { ...formData, activity_json: JSON.stringify(activity) })
+        // Only the fields changed in the form, on top of the latest copy; the activity
+        // line is added to the latest log, so two people editing never wipe each other's.
+        ? await db.entities.Task.update(existing.id, formData, {
+          base: existing,
+          computed: { activity_json: (latest) => JSON.stringify(appendActivity(latest, "Task details updated")) },
+        })
         : await db.entities.Task.create({
           ...formData,
           created_by: user?.id,

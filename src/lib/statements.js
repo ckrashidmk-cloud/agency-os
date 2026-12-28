@@ -123,7 +123,10 @@ export function buildStatements({ clientId, invoices = [], incomeEntries = [], f
 }
 
 /** A short message to paste into WhatsApp. */
-export function whatsappMessage(statement, { clientName = "", agencyName = "", from, to }) {
+export function whatsappMessage(statement, { clientName: rawClient = "", agencyName: rawAgency = "", from, to }) {
+  // Names saved before trimming may still carry spaces at the start or end.
+  const clientName = String(rawClient || "").trim();
+  const agencyName = String(rawAgency || "").trim();
   const money = (value) => formatCurrency(value, statement.currency);
   const lines = [
     `Hi${clientName ? ` ${clientName}` : ""},`,

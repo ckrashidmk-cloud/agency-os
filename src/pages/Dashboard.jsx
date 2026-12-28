@@ -25,6 +25,7 @@ import { contentDashboardCounts, lateReason, postStage, stageLabel } from "@/lib
 import { isOverdueTask, needsAttention } from "@/lib/attention";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
+import { activeStaffEmails } from "@/lib/invitationHistory";
 import { countsInTotals, displayNumber } from "@/lib/invoices";
 import { useMigrationReady } from "@/hooks/useMigrationReady";
 import { PAYROLL_MIGRATION, payrollPeople } from "@/lib/payroll";
@@ -127,18 +128,18 @@ export default function Dashboard() {
       const { values, failed } = await loadSettled({
         projects: { label: "Projects", load: () => db.entities.Project.list() },
         // Enough tasks for the attention counts to be right, as on the Tasks page.
-        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date", 1000) },
-        timeLogs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date", 200) },
+        tasks: { label: "Tasks", load: () => db.entities.Task.list("-created_date") },
+        timeLogs: { label: "Time logs", load: () => db.entities.TimeLog.list("-created_date") },
         // Staff are only sent the posts they may see; the counts use the ones assigned to them.
         posts: { label: "Content posts", load: () => db.entities.SocialPost.list() },
         // Invoices, the full team list and invitations are admin-only.
         ...(isAdmin ? {
           invoices: { label: "Invoices", load: () => db.entities.Invoice.list() },
           // Payments (Income linked to invoices) give each invoice's live balance.
-          income: { label: "Payments", load: () => db.entities.Income.list("-date_received", 2000) },
+          income: { label: "Payments", load: () => db.entities.Income.list("-date_received") },
           users: { label: "Team members", load: () => db.entities.User.list() },
           invitations: { label: "Staff invitations", load: () => staffInvitationService.list() },
-          ...(isModuleEnabled("proposals") ? { proposals: { label: "Proposals", load: () => db.entities.Proposal.list("-created_date", 500) } } : {}),
+          ...(isModuleEnabled("proposals") ? { proposals: { label: "Proposals", load: () => db.entities.Proposal.list("-created_date") } } : {}),
         } : {}),
       });
       // Keep previously loaded lists when a retry fails for one of them.
@@ -161,9 +162,22 @@ export default function Dashboard() {
   useEffect(() => {
     if (!isAdmin || !isModuleEnabled("invoices")) return undefined;
     let active = true;
-    db.entities.RecurringInvoice.list("-created_date", 500)
+    db.entities.RecurringInvoice.list("-created_date")
       .then((rows) => { if (active) setRecurring(rows || []); })
       .catch((error) => { console.warn("Recurring invoices could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [isAdmin]);
+
+  // Sign-in details of each person, so the expired-invitations count matches the
+  // Staff page. Best effort: without them, the count uses the User records alone.
+  const [members, setMembers] = useState([]);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    Promise.resolve()
+      .then(() => staffInvitationService.listMembers())
+      .then((rows) => { if (active) setMembers(Array.isArray(rows) ? rows : []); })
+      .catch((error) => { console.warn("Staff accounts could not be checked:", error?.message || error); });
     return () => { active = false; };
   }, [isAdmin]);
 
@@ -174,7 +188,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!isAdmin || !payrollReady || !isModuleEnabled("payroll")) return undefined;
     let active = true;
-    Promise.all([db.entities.Payslip.list("-month", 2000), db.entities.PayrollPerson.list()])
+    Promise.all([db.entities.Payslip.list("-month"), db.entities.PayrollPerson.list()])
       .then(([payslips, people]) => { if (active) setPayroll({ payslips: payslips || [], people: people || [] }); })
       .catch((error) => { console.warn("Payroll could not be checked:", error?.message || error); });
     return () => { active = false; };
@@ -186,7 +200,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!leadsReady || !isModuleEnabled("leads")) return undefined;
     let active = true;
-    db.entities.Lead.list("-created_date", 5000)
+    db.entities.Lead.list("-created_date")
       .then((rows) => { if (active) setLeads(rows || []); })
       .catch((error) => { console.warn("Leads could not be checked:", error?.message || error); });
     return () => { active = false; };
@@ -199,7 +213,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!isAdmin || !billsReady || !isModuleEnabled("financials")) return undefined;
     let active = true;
-    Promise.all([db.entities.RecurringExpense.list("-created_date", 1000), db.entities.Expense.list("-date_incurred", 2000)])
+    Promise.all([db.entities.RecurringExpense.list("-created_date"), db.entities.Expense.list("-date_incurred")])
       .then(([items, expenses]) => { if (active) setBills({ items: items || [], expenses: expenses || [] }); })
       .catch((error) => { console.warn("Recurring expenses could not be checked:", error?.message || error); });
     return () => { active = false; };
@@ -210,7 +224,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!isAdmin) return undefined;
     let active = true;
-    db.entities.JobRequest.list("-created_date", 500)
+    db.entities.JobRequest.list("-created_date")
       .then((rows) => { if (active) setJobRequests(rows || []); })
       .catch((error) => { console.warn("Client requests could not be checked:", error?.message || error); });
     return () => { active = false; };
@@ -224,6 +238,7 @@ export default function Dashboard() {
   const errorPanel = <LoadErrorPanel what="the dashboard" onRetry={load} retrying={retrying} className="mt-4" />;
 
   const listIfLoaded = (key) => (has(key) ? data[key] || [] : undefined);
+  const activeStaffEmailList = isAdmin && has("users") ? activeStaffEmails(data.users || [], members) : undefined;
   const attention = needsAttention({
     isAdmin,
     userId: user?.id,
@@ -233,6 +248,7 @@ export default function Dashboard() {
       posts: listIfLoaded("posts"),
       timeLogs: listIfLoaded("timeLogs"),
       invitations: listIfLoaded("invitations"),
+      activeStaffEmails: activeStaffEmailList,
       ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
       ...(isAdmin && payroll ? { payslips: payroll.payslips, payrollPeople: payroll.people, users: listIfLoaded("users") } : {}),
       ...(leads ? { leads } : {}),
@@ -249,7 +265,8 @@ export default function Dashboard() {
   // Proformas and templates are never counted.
   const pending = sumOpenBalances(data.invoices.filter(countsInTotals), data.income);
   const pendingInvoices = pending.open;
-  const unbilled = data.timeLogs
+  // Hours marked billable. Nothing records whether they were invoiced yet.
+  const billable = data.timeLogs
     .filter((l) => l.is_billable)
     .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
   // In the workspace currency; invoices in another currency without a rate are left out.
@@ -323,7 +340,7 @@ export default function Dashboard() {
       <SummaryRow label="Business summary" focusable className="sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
         <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices", "income")} />
-        <StatCard label="Unbilled Hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not invoiced" {...statState("timeLogs")} />
+        <StatCard label="Billable hours" value={formatDuration(billable)} icon={Clock} tone="primary" hint="Hours marked billable" {...statState("timeLogs")} />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </SummaryRow>
       <MissingRateNotice notices={pendingNotices} action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }} className="mt-3" />
@@ -348,7 +365,7 @@ export default function Dashboard() {
         <SummaryRow label="Content summary" focusable className="sm:grid-cols-3">
           <StatCard label="Posts late" value={content.late.length} icon={AlertTriangle} tone={content.late.length ? "danger" : "default"} hint="Creative or approval deadline passed" {...statState("posts")} />
           <StatCard label="Due this week" value={content.dueThisWeek.length} icon={CalendarDays} hint={`Publishing by ${formatDate(weekEnd)}`} {...statState("posts")} />
-          <StatCard label="Waiting for approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Internal review or client approval" {...statState("posts")} />
+          <StatCard label="Internal review or client approval" value={content.awaitingApproval.length} icon={Hourglass} tone={content.awaitingApproval.length ? "warning" : "default"} hint="Posts waiting for a decision" {...statState("posts")} />
         </SummaryRow>
         {content.late.length > 0 && (
           <ul className="mt-4 space-y-2" aria-label="Late posts">

@@ -120,7 +120,12 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
   );
 }
 
+/** Done tasks shown at first; "Show more" adds this many each time. */
+export const DONE_SHOWN = 10;
+const finishedAt = (task) => task.updated_date || task.created_date || "";
+
 export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
+  const [doneShown, setDoneShown] = useState(DONE_SHOWN);
   const [pendingIds, setPendingIds] = useState([]);
   const userMap = lookups?.userMap || {};
   const projectMap = lookups?.projectMap || {};
@@ -153,12 +158,18 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
           const columnTasks = tasks.filter((task) => column.id === "todo"
             ? task.status === "todo" || task.status === "blocked"
             : (task.status || "todo") === column.id);
+          // Done can grow long: the latest finished first, a few at a time. The count is all of them.
+          const isDone = column.id === "done";
+          const shownTasks = isDone
+            ? [...columnTasks].sort((a, b) => finishedAt(b).localeCompare(finishedAt(a))).slice(0, doneShown)
+            : columnTasks;
+          const hiddenCount = columnTasks.length - shownTasks.length;
           return (
             <section key={column.id} className="flex min-w-0 flex-col">
               <header className="mb-3 flex items-center gap-2 px-1">
                 <span className={cn("h-2.5 w-2.5 rounded-full", column.color)} />
                 <h3 className="text-sm font-semibold">{column.title}</h3>
-                <span className="ml-auto rounded-full bg-white/80 px-2 py-0.5 text-xs font-medium text-muted-foreground dark:bg-card">{columnTasks.length}</span>
+                <span className="ml-auto rounded-full bg-white/80 px-2 py-0.5 text-xs font-medium text-muted-foreground dark:bg-card" aria-label={`${columnTasks.length} ${columnTasks.length === 1 ? "task" : "tasks"}`}>{columnTasks.length}</span>
               </header>
               <Droppable droppableId={column.id}>
                 {(provided, snapshot) => (
@@ -170,7 +181,7 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
                       snapshot.isDraggingOver && `ring-2 ${column.ring} bg-emerald-50 dark:bg-muted/60`,
                     )}
                   >
-                    {columnTasks.map((task, index) => (
+                    {shownTasks.map((task, index) => (
                       <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={pendingIds.includes(task.id)}>
                         {(providedDraggable, snapshotDraggable) => (
                           <TaskCard
@@ -188,6 +199,15 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
                       </Draggable>
                     ))}
                     {provided.placeholder}
+                    {hiddenCount > 0 && (
+                      <button
+                        type="button"
+                        className="min-h-11 rounded-lg border border-dashed bg-white/60 px-3 text-sm font-medium text-muted-foreground hover:bg-white hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-card/60"
+                        onClick={() => setDoneShown((count) => count + DONE_SHOWN)}
+                      >
+                        Show more ({hiddenCount} more)
+                      </button>
+                    )}
                     {!columnTasks.length && !snapshot.isDraggingOver && <div className="flex flex-1 items-center justify-center py-8 text-xs text-muted-foreground/70">Drag tasks here</div>}
                   </div>
                 )}

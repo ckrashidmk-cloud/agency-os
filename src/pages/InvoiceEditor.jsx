@@ -482,7 +482,8 @@ export default function InvoiceEditor() {
     };
   };
 
-  const write = (data) => (record?.id ? db.entities.Invoice.update(record.id, data) : db.entities.Invoice.create(data));
+  // Only what changed since the invoice was opened (or last saved) is saved, on top of the latest copy.
+  const write = (data) => (record?.id ? db.entities.Invoice.update(record.id, data, { base: record }) : db.entities.Invoice.create(data));
 
   const afterSave = (saved) => {
     const next = formFromRecord(saved);

@@ -83,7 +83,11 @@ describe("Staff page activation", () => {
   it("shows Account active with password reset once the membership is active", async () => {
     mocks.users = [{ id: "u1", email: "asha@example.com", full_name: "Asha Nair", status: "active", invitation_status: "pending" }];
     mocks.members = [{ id: "u1", email_confirmed_at: VERIFIED, membership_status: "active" }];
+    const user = userEvent.setup();
     render(<Staff />, { wrapper: MemoryRouter });
+    // The account is active, so its old expired invitation is in history.
+    expect(await screen.findByText("No open invitations.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show history (1)" }));
     const row = (await screen.findByRole("table")).querySelector("tbody tr");
     expect(within(row).getByText("Account active")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Send password reset" })).toBeInTheDocument();

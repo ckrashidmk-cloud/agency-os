@@ -306,7 +306,7 @@ describe("Tasks loading", () => {
     await screen.findByText("Write launch post");
     expect(mocks.dialogProps.workflowsUnavailable).toBe(true);
     await act(() => mocks.dialogProps.onSave({ title: "Renamed", workflow_id: undefined, workflow_stage_id: undefined }, [], "t1"));
-    expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ title: "Renamed", workflow_id: "wf1", workflow_stage_id: "st1" }));
+    expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ title: "Renamed", workflow_id: "wf1", workflow_stage_id: "st1" }), expect.objectContaining({ base: expect.any(Object) }));
   });
 
   it("keeps a task's workflow and stage when Workflow stages failed", async () => {
@@ -314,7 +314,7 @@ describe("Tasks loading", () => {
     render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Write launch post");
     await act(() => mocks.dialogProps.onSave({ title: "Renamed", workflow_id: "other", workflow_stage_id: undefined }, [], "t1"));
-    expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ workflow_id: "wf1", workflow_stage_id: "st1" }));
+    expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ workflow_id: "wf1", workflow_stage_id: "st1" }), expect.objectContaining({ base: expect.any(Object) }));
   });
 
   it("saves workflow changes normally when both lists loaded", async () => {
@@ -549,13 +549,13 @@ describe("Needs client (staff)", () => {
     render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     await act(() => mocks.dialogProps.onSave({ title: "Logo tweak v2", client_id: "", assigned_to: "staff-1" }, [], "n1"));
-    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Logo tweak v2", client_id: "" }));
+    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Logo tweak v2", client_id: "" }), expect.objectContaining({ base: expect.any(Object) }));
   });
 
   it("clears the client note when the full form sets a client", async () => {
     render(<Tasks />, { wrapper: MemoryRouter });
     await screen.findByText("Logo tweak");
     await act(() => mocks.dialogProps.onSave({ title: "Logo tweak", client_id: "c1", assigned_to: "staff-1" }, [], "n1"));
-    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ client_id: "c1", client_note: "" }));
+    expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ client_id: "c1", client_note: "" }), expect.objectContaining({ base: expect.any(Object) }));
   });
 });

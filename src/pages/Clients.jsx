@@ -98,7 +98,7 @@ export default function Clients() {
     try {
       let saved;
       if (editing?.id) {
-        saved = await db.entities.Client.update(editing.id, formData);
+        saved = await db.entities.Client.update(editing.id, formData, { base: editing });
       } else {
         saved = await db.entities.Client.create(formData);
       }

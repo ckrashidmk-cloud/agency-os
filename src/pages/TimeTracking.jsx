@@ -58,8 +58,8 @@ export default function TimeTracking() {
     setLoading(true);
     try {
       const [allLogs, myTasks] = await Promise.all([
-        db.entities.TimeLog.list("-created_date", 200),
-        db.entities.Task.list("-created_date", 300),
+        db.entities.TimeLog.list("-created_date"),
+        db.entities.Task.list("-created_date"),
       ]);
       setLogs(allLogs);
       setTasks(myTasks.filter((t) => t.assigned_to === user?.id || user?.role === "admin"));

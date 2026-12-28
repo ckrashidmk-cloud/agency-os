@@ -250,7 +250,8 @@ export default function ContentCalendar() {
     { label: "target", value: target, tone: "emerald" },
     { label: "planned", value: filteredMonthlyPosts.length },
     { label: "in production", value: stages.filter((stage) => ["writing", "design", "internal_review"].includes(stage)).length, tone: "blue" },
-    { label: "awaiting client", value: stages.filter((stage) => stage === "client_approval" || stage === "client_review").length, tone: "amber" },
+    // Only posts in the month on screen (monthlyPosts), named so it reads that way.
+    { label: `awaiting client in ${format(monthDate, "MMMM")}`, value: stages.filter((stage) => stage === "client_approval" || stage === "client_review").length, tone: "amber" },
     { label: "approved", value: stages.filter((stage) => stage === "approved").length, tone: "emerald" },
     { label: "scheduled", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "scheduled" || (!post.workflow_stage && post.status === "scheduled")).length },
     { label: "published", value: filteredMonthlyPosts.filter((post) => post.workflow_stage === "published" || (!post.workflow_stage && post.status === "published")).length, tone: "emerald" },
@@ -471,7 +472,7 @@ export default function ContentCalendar() {
     let savedPost;
     const existingPostId = editingPost?.id || partiallySavedPostRef.current;
     if (existingPostId) {
-      savedPost = await db.entities.SocialPost.update(existingPostId, postData);
+      savedPost = await db.entities.SocialPost.update(existingPostId, postData, editingPost?.id === existingPostId ? { base: editingPost } : {});
     } else {
       savedPost = await db.entities.SocialPost.create({ ...postData, created_by: user?.id });
     }

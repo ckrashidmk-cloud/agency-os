@@ -19,8 +19,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PROJECT_REF = "kpxqjpzilsfsyeusubyb";
 const DEFAULT_SETTINGS = {
   organization_name: "Agency Planner",
-  sender_name: "Pumpkin Media",
-  sender_email: "info@pumpk.media",
+  // Blank until the workspace sets its own sender: never another business's name or address.
+  sender_name: "",
+  sender_email: "",
   application_url: "",
   invitation_expiry_hours: 72,
   invitation_subject: "You're invited to join {{organization_name}}",
@@ -407,7 +408,7 @@ export default function EmailSettingsPanel({ section } = {}) {
               <div className="grid gap-1.5"><Label>Email provider</Label><Input value="Resend" readOnly aria-readonly="true" /></div>
               <div className="grid gap-1.5"><Label htmlFor="email-org-name">Organization name</Label><Input id="email-org-name" value={settings.organization_name} onChange={(event) => setField("organization_name", event.target.value)} maxLength={120} /></div>
               <div className="grid gap-1.5"><Label htmlFor="email-sender-name">Sender display name</Label><Input id="email-sender-name" value={settings.sender_name} onChange={(event) => setField("sender_name", event.target.value)} maxLength={120} placeholder="Agency Planner" /></div>
-              <div className="grid gap-1.5"><Label htmlFor="email-sender-address">Sender email address</Label><Input id="email-sender-address" type="email" value={settings.sender_email} onChange={(event) => { setSaveError(""); setField("sender_email", event.target.value); }} maxLength={254} placeholder="info@pumpk.media" /></div>
+              <div className="grid gap-1.5"><Label htmlFor="email-sender-address">Sender email address</Label><Input id="email-sender-address" type="email" value={settings.sender_email} onChange={(event) => { setSaveError(""); setField("sender_email", event.target.value); }} maxLength={254} placeholder="info@youragency.in" /></div>
               <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="email-app-url">Application URL</Label><Input id="email-app-url" type="url" value={settings.application_url} onChange={(event) => setField("application_url", event.target.value)} placeholder="https://your-agency.example" /><p className="text-xs text-muted-foreground">Use a public HTTPS URL for invitations. HTTP is accepted for localhost development only.</p>{status?.applicationUrlIsLocal && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">Application URL is localhost. Invitation links will only work on this computer. You must confirm before sending invitations to other people.</p>}</div>
               <div className="grid gap-1.5"><Label htmlFor="email-expiry">Invitation expiration (hours)</Label><Input id="email-expiry" type="number" min="1" max="168" value={settings.invitation_expiry_hours} onChange={(event) => setField("invitation_expiry_hours", Number(event.target.value))} /></div>
               <div className="grid gap-1.5"><Label>Email sending status</Label><div className="flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm" role="status"><StatusIcon status={statusState === "unknown" ? "unable_to_check" : status?.configurationVerified ? "verified" : "failed"} />{statusState === "unknown" ? "Could not check" : status?.configurationVerified ? "Verified" : status?.configurationIssues?.join("; ") || "Configuration has not been verified."}</div></div>

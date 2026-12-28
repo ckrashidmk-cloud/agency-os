@@ -4,6 +4,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+const email = vi.hoisted(() => ({ status: { senderDomainVerified: true } }));
+vi.mock("@/lib/emailSettingsService", () => ({ emailSettingsService: { load: async () => ({ status: email.status }) } }));
 
 import InviteStaffDialog from "./InviteStaffDialog";
 
@@ -14,7 +16,10 @@ function renderDialog() {
 }
 
 describe("InviteStaffDialog", () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    email.status = { senderDomainVerified: true };
+  });
 
   it("turns autofill off on the name and email fields", () => {
     renderDialog();
@@ -44,5 +49,29 @@ describe("InviteStaffDialog", () => {
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("warns before sending when the sender domain is not verified", async () => {
+    email.status = { senderDomainVerified: false };
+    const onSave = renderDialog();
+    await userEvent.type(screen.getByLabelText("Email *"), "jo@agency.com");
+    await userEvent.click(screen.getByRole("button", { name: "Send Invitation" }));
+    const warning = await screen.findByRole("alertdialog", { name: "The sender domain is not verified" });
+    expect(warning).toHaveTextContent("may go to spam or not arrive");
+    await userEvent.click(within(warning).getByRole("button", { name: "Cancel" }));
+    expect(onSave).not.toHaveBeenCalled();
+    // Sending anyway goes on to the usual confirmation.
+    await userEvent.click(screen.getByRole("button", { name: "Send Invitation" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog", { name: "The sender domain is not verified" })).getByRole("button", { name: "Send anyway" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog", { name: "Send an invitation to jo@agency.com?" })).getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+  });
+
+  it("does not warn when the email check cannot be made", async () => {
+    email.status = undefined;
+    renderDialog();
+    await userEvent.type(screen.getByLabelText("Email *"), "jo@agency.com");
+    await userEvent.click(screen.getByRole("button", { name: "Send Invitation" }));
+    expect(await screen.findByRole("alertdialog", { name: "Send an invitation to jo@agency.com?" })).toBeInTheDocument();
   });
 });

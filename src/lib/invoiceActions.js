@@ -50,7 +50,9 @@ export function deleteDraftConfirmation(invoice, clientName) {
 }
 
 /** A short WhatsApp message about an invoice. It is only text: nothing is sent. */
-export function invoiceWhatsappMessage(invoice, state, clientName = "") {
+export function invoiceWhatsappMessage(invoice, state, rawClientName = "") {
+  // Names saved before trimming may still carry spaces at the start or end.
+  const clientName = String(rawClientName || "").trim();
   const currency = recordCurrency(invoice || {});
   const money = (value) => formatCurrency(value, currency);
   const received = state?.legacyPaid ? state.payable : state?.received || 0;

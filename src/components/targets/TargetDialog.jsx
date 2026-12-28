@@ -8,12 +8,16 @@ import { db } from "@/lib/dataClient";
 import { currencyLabel, monthISO } from "@/lib/format";
 import { readTarget } from "@/lib/recordFields";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
+import { confirmAction } from "@/components/ConfirmDialog";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function thisMonth() {
   return monthISO();
 }
+
+/** Above this many tasks a month, the target is confirmed before saving. */
+export const TASK_TARGET_CHECK = 500;
 
 export default function TargetDialog({ open, onOpenChange, onSaved, users = [], currentMonth, editTarget, defaultType = "user" }) {
   const targetType = editTarget ? readTarget(editTarget).target_type : defaultType;
@@ -56,6 +60,13 @@ export default function TargetDialog({ open, onOpenChange, onSaved, users = [], 
       }
       numbers[key] = n;
     }
+    // A slip of the keyboard (5000 instead of 50) is easy to miss: ask first.
+    if (!isCompany && numbers.target_tasks > TASK_TARGET_CHECK && !(await confirmAction({
+      title: `${numbers.target_tasks.toLocaleString("en-IN")} tasks a month?`,
+      description: `That is more than ${TASK_TARGET_CHECK} tasks a month. Is this target right?`,
+      confirmLabel: "Yes, save it",
+      cancelLabel: "Change it",
+    }))) return;
     const data = isCompany
       ? { target_type: "company", month: value("month"), user_id: null, ...numbers }
       : { target_type: "user", month: value("month"), user_id: value("user_id"), ...numbers };

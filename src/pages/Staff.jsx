@@ -20,6 +20,7 @@ import { staffInvitationService } from "@/lib/staffInvitationService";
 import { confirmInvitation } from "@/lib/invitationConfirm";
 import { authService } from "@/lib/authService";
 import { describeInvitation, getStaffStatus as getStatus, normalizeEmail, profileOf, staffStatusLabel } from "@/lib/staffStatus";
+import { activeStaffEmails, splitInvitationHistory } from "@/lib/invitationHistory";
 
 // "Pending" filters and counts include verified people still awaiting activation.
 const matchesStatus = (status, wanted) => status === wanted || (wanted === "pending" && status === "needs_activation");
@@ -260,7 +261,15 @@ export default function Staff() {
     });
   }, [users, filters, dashboardStatus, sort, staffCategory, remoteById, availabilityById]);
 
-  const shownInvitations = expiredOnly ? invitations.filter((invitation) => invitation.status === "expired") : invitations;
+  // Revoked ones, and expired or failed ones replaced by a newer invitation or an
+  // active account, go under "Show history". The Dashboard counts the same way.
+  const activeEmails = useMemo(() => activeStaffEmails(users), [users]);
+  const hasActiveAccount = useCallback((email) => activeEmails.has(email), [activeEmails]);
+  const invitationLists = useMemo(() => splitInvitationHistory(invitations, hasActiveAccount), [invitations, hasActiveAccount]);
+  const [showInvitationHistory, setShowInvitationHistory] = useState(false);
+  const shownInvitations = expiredOnly
+    ? invitationLists.current.filter((invitation) => invitation.status === "expired")
+    : showInvitationHistory ? [...invitationLists.current, ...invitationLists.history] : invitationLists.current;
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => {
     setFilters({ search: "", department: ALL, role: ALL, status: ALL, employment: ALL, arrangement: ALL, availability: ALL, timezone: ALL, manager: ALL });
@@ -676,7 +685,7 @@ export default function Staff() {
               </div>
             )}
             {shownInvitations.length === 0
-              ? <p className="px-4 py-5 text-sm text-muted-foreground">{expiredOnly ? "No expired invitations." : "No invitations have been sent."}</p>
+              ? <p className="px-4 py-5 text-sm text-muted-foreground">{expiredOnly ? "No expired invitations." : invitationLists.history.length ? "No open invitations." : "No invitations have been sent."}</p>
               : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
                 <thead className="bg-emerald-50 text-xs uppercase tracking-wide text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100"><tr><th className="px-4 py-3 text-left">Email</th><th className="px-4 py-3 text-left">Role / Department</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Expires</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
                 <tbody className="divide-y divide-border">{shownInvitations.map((invitation) => {
@@ -697,6 +706,13 @@ export default function Staff() {
                   </tr>;
                 })}</tbody>
               </table></div>}
+            {!expiredOnly && invitationLists.history.length > 0 && (
+              <div className="border-t px-4 py-2">
+                <Button type="button" size="sm" variant="ghost" aria-expanded={showInvitationHistory} onClick={() => setShowInvitationHistory((shown) => !shown)}>
+                  {showInvitationHistory ? "Hide history" : `Show history (${invitationLists.history.length})`}
+                </Button>
+              </div>
+            )}
           </section>
           <section className="space-y-3 rounded-xl border border-emerald-950/10 bg-white/85 p-3 shadow-sm dark:bg-card sm:p-4" aria-label="Staff search and filters">
             <div className="flex flex-wrap items-center justify-between gap-2">

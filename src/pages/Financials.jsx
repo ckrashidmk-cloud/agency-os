@@ -33,6 +33,9 @@ import {
 } from "@/lib/expenseCategories";
 import { incomeSourceLabel } from "@/lib/income";
 import { monthOf } from "@/lib/monthlyTotals";
+
+/** Rows shown in each table. Totals and the chart always use every record. */
+export const TABLE_LIMIT = 200;
 import { incomeItems, missingRateNotices, recordCurrency, sumInBase } from "@/lib/money";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
@@ -66,9 +69,10 @@ export default function Financials() {
     setLoading(true);
     try {
       const { values, failed } = await loadSettled({
-        expenses: { label: "Expenses", load: () => db.entities.Expense.list("-date_incurred", 200) },
-        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date", 200) },
-        income: { label: "Income", load: () => db.entities.Income.list("-date_received", 500) },
+        // All records: totals and the chart count every one. Only the tables below are limited.
+        expenses: { label: "Expenses", load: () => db.entities.Expense.list("-date_incurred") },
+        invoices: { label: "Invoices", load: () => db.entities.Invoice.list("-created_date") },
+        income: { label: "Income", load: () => db.entities.Income.list("-date_received") },
       });
       if ("expenses" in values) setExpenses(values.expenses || []);
       if ("invoices" in values) setInvoices(values.invoices || []);
@@ -138,6 +142,9 @@ export default function Financials() {
   });
 
   const currentMonth = months[months.length - 1];
+  // The chart starts at the first month that has income or expenses (this month at least).
+  const firstWithData = months.findIndex((month) => month.income || month.expenses || month.tax);
+  const chartMonths = firstWithData === -1 ? [currentMonth] : months.slice(firstWithData);
   const monthIncome = currentMonth.income;
   const monthExpenses = currentMonth.expenses;
   const monthTax = Math.round(currentMonth.tax * 100) / 100;
@@ -149,13 +156,17 @@ export default function Financials() {
   const categoryTotals = {};
   expenses.forEach((e) => {
     const cat = e.category || "other";
-    categoryTotals[cat] = (categoryTotals[cat] || 0) + (e.amount || 0);
+    // In the workspace currency, like the chart; an expense without a rate is left out.
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + sumInBase([e], "amount").total;
   });
   const maxCategory = Math.max(...Object.values(categoryTotals), 1);
 
-  const visibleExpenses = categoryFilter === "all"
+  const matchingExpenses = categoryFilter === "all"
     ? expenses
     : expenses.filter((e) => e.category === categoryFilter);
+  // The tables show the latest entries only; totals above use them all.
+  const visibleExpenses = matchingExpenses.slice(0, TABLE_LIMIT);
+  const visibleIncome = incomeEntries.slice(0, TABLE_LIMIT);
 
   const openNew = () => { setEditing(null); setDialogOpen(true); };
   const openEdit = (exp) => { setEditing(exp); setDialogOpen(true); };
@@ -169,7 +180,7 @@ export default function Financials() {
 
   const saveIncome = async (formData) => {
     if (editingIncome?.id) {
-      await db.entities.Income.update(editingIncome.id, formData);
+      await db.entities.Income.update(editingIncome.id, formData, { base: editingIncome });
     } else {
       await db.entities.Income.create({ ...formData, logged_by: user?.id });
     }
@@ -258,7 +269,7 @@ export default function Financials() {
           {firstLoad ? <Skeleton className="h-[280px] w-full" role="status" aria-label="Loading chart" />
             : !has("invoices", "income", "expenses") ? <p className="flex h-[120px] items-center justify-center text-sm text-muted-foreground">The chart needs income, invoices and expenses. Use Retry above.</p> : (
           <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={months}>
+            <BarChart data={chartMonths}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" fontSize={12} />
               <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickFormatter={(v) => formatCurrencyThousands(v)} />
@@ -318,7 +329,7 @@ export default function Financials() {
               </tr>
             </thead>
             <tbody>
-              {incomeEntries.map((entry) => {
+              {visibleIncome.map((entry) => {
                 const linkedInvoice = entry.invoice_id && invoices.find((invoice) => invoice.id === entry.invoice_id);
                 return (
                   <tr key={entry.id} className="border-t hover:bg-muted/30">
@@ -347,6 +358,7 @@ export default function Financials() {
               )}
             </tbody>
           </table>
+          {incomeEntries.length > visibleIncome.length && <p className="border-t px-4 py-2 text-xs text-muted-foreground">Showing the latest {visibleIncome.length} of {incomeEntries.length} income entries. Totals and the chart include all of them.</p>}
         </div>
       )}
 
@@ -439,6 +451,7 @@ export default function Financials() {
               )}
             </tbody>
           </table>
+          {matchingExpenses.length > visibleExpenses.length && <p className="border-t px-4 py-2 text-xs text-muted-foreground">Showing the latest {visibleExpenses.length} of {matchingExpenses.length} expenses. Totals and the chart include all of them.</p>}
         </div>
       )}
       </>}
@@ -462,7 +475,7 @@ export default function Financials() {
         onSave={async (formData) => {
           const expenseData = { ...formData, logged_by: user?.id };
           if (editing?.id) {
-            await db.entities.Expense.update(editing.id, expenseData);
+            await db.entities.Expense.update(editing.id, expenseData, { base: editing });
           } else {
             await db.entities.Expense.create(expenseData);
           }

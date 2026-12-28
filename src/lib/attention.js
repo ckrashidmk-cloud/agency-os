@@ -11,6 +11,7 @@ import { isRecurringDraft, missedPeriods } from "@/lib/recurring";
 import { payrollPeople, salariesDue } from "@/lib/payroll";
 import { followUpsDue, wonWithoutClient } from "@/lib/leads";
 import { billsDueSoon, overdueBills } from "@/lib/recurringExpenses";
+import { expiredStaffInvitations } from "@/lib/invitationHistory";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -75,7 +76,9 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
     },
     ...(isAdmin ? [{
       key: "expired_invitations", list: "invitations", what: "staff invitations",
-      count: (invitations) => invitations.filter((invitation) => invitation.status === "expired").length,
+      // Same rule as the Staff page list: one replaced by a newer invitation or an
+      // active account is in history there, so it is not counted here either.
+      count: (invitations) => expiredStaffInvitations(invitations, (email) => Boolean(lists.activeStaffEmails?.has(email))).length,
       label: (count) => plural(count, "staff invitation has expired", "staff invitations have expired"),
       to: "/staff?invitations=expired",
     }] : []),
