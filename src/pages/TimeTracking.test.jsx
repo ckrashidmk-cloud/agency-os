@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -106,6 +106,8 @@ describe("timer and entry errors", () => {
     expect(screen.queryByText("Currently tracking")).not.toBeInTheDocument();
   });
 
+  describe("at midday", () => {
+  atMidday();
   it("keeps the manual entry open with what was typed when saving fails", async () => {
     mocks.create.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();
@@ -119,6 +121,7 @@ describe("timer and entry errors", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Could not save this time entry. (Network down)");
     expect(screen.getByRole("dialog", { name: "Add time" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Note")).toHaveValue("Banner sizes");
+  });
   });
 
   it("explains when deleting an entry fails", async () => {
@@ -215,6 +218,16 @@ describe("Edit a time entry", () => {
       { ...DONE_LOGS[1], start_time: local("10:30"), end_time: local("11:00") },
     ];
     mocks.update.mockResolvedValue({});
+  });
+
+  it("a link from Reports (?edit=<id>) opens that entry's Edit form", async () => {
+    render(<MemoryRouter initialEntries={["/time?edit=l2"]}><TimeTracking /></MemoryRouter>);
+    expect(await screen.findByRole("dialog", { name: "Edit time entry" })).toBeInTheDocument();
+  });
+
+  it("a link to an entry that is not there says so", async () => {
+    render(<MemoryRouter initialEntries={["/time?edit=gone"]}><TimeTracking /></MemoryRouter>);
+    expect(await screen.findByText("That time entry was not found, or you cannot see it.")).toBeInTheDocument();
   });
 
   it("changing the end updates the hours, changing the hours updates the end; a reason is needed and kept", async () => {
@@ -334,7 +347,15 @@ describe("Edit a time entry", () => {
   });
 });
 
+// A manual entry starts at 09:00 today; run these at midday, so it is never in the
+// future (they failed when run between midnight and 10:00 in India).
+function atMidday() {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T12:00:00+05:30") }); });
+  afterEach(() => { vi.useRealTimers(); });
+}
+
 describe("Manual entry", () => {
+  atMidday();
   it("an admin chooses who the time is for", async () => {
     mocks.create.mockResolvedValue({});
     const user = userEvent.setup();

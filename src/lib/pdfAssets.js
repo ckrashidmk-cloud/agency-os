@@ -69,3 +69,61 @@ export function drawLogo(doc, logo, x, y, maxWidth = 40, maxHeight = 18) {
     return 0;
   }
 }
+
+// Text the embedded font cannot print (Malayalam, Arabic, Devanagari and others): PDF
+// fonts alone cannot join their letters correctly, so the browser draws such text and
+// the PDF holds it as a picture. It looks right; it cannot be selected.
+const PRINTABLE = /^[\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\u20A0-\u20CF\u2100-\u214F\u2190-\u21FF\u2212\u2022\u2026]*$/;
+export const needsPicture = (text) => !PRINTABLE.test(String(text ?? ""));
+const PT_MM = 0.3528;
+
+/** A canvas to draw on, or null where there is none (as in tests). */
+function canvasContext() {
+  if (typeof document === "undefined") return null;
+  try {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext?.("2d");
+    return context ? { canvas, context } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Draw text like doc.text(text, x, y, { align }), but as a picture when the font
+ * cannot print it. maxWidth (mm) shrinks a picture that would not fit.
+ * Returns true when it was drawn as a picture.
+ */
+export function drawText(doc, text, x, y, { align = "left", maxWidth = 0, bold = false } = {}) {
+  const value = String(text ?? "");
+  if (!needsPicture(value)) {
+    doc.text(value, x, y, align === "right" ? { align: "right" } : undefined);
+    return false;
+  }
+  const drawn = canvasContext();
+  if (!drawn) { doc.text(value, x, y, align === "right" ? { align: "right" } : undefined); return false; }
+  const size = doc.getFontSize();
+  const scale = 4;
+  const font = `${bold ? "bold " : ""}${size * scale}px "Noto Sans Malayalam", "Noto Sans", "Nirmala UI", "Kartika", system-ui, sans-serif`;
+  const { canvas, context } = drawn;
+  context.font = font;
+  const widthPx = Math.ceil(context.measureText(value).width) + 2;
+  const heightPx = Math.ceil(size * scale * 1.45);
+  canvas.width = widthPx;
+  canvas.height = heightPx;
+  context.font = font;
+  context.fillStyle = "#000000";
+  context.textBaseline = "alphabetic";
+  context.fillText(value, 1, Math.round(size * scale * 1.1));
+  let width = (widthPx / scale) * PT_MM;
+  let height = (heightPx / scale) * PT_MM;
+  if (maxWidth && width > maxWidth) { height *= maxWidth / width; width = maxWidth; }
+  const left = align === "right" ? x - width : x;
+  try {
+    doc.addImage(canvas.toDataURL("image/png"), "PNG", left, y - size * PT_MM * 1.1 * (height / ((heightPx / scale) * PT_MM)), width, height);
+    return true;
+  } catch {
+    doc.text(value, x, y, align === "right" ? { align: "right" } : undefined);
+    return false;
+  }
+}

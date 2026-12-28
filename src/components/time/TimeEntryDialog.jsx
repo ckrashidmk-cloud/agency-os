@@ -80,7 +80,8 @@ export default function TimeEntryDialog({
           computed: { duration_edits: (latest) => [...(Array.isArray(latest.duration_edits) ? latest.duration_edits : []), entry] },
         });
       } else {
-        await db.entities.TimeLog.create(data);
+        // Typed in, not timed: its start may not be exact (shown so in reports).
+        await db.entities.TimeLog.create({ ...data, entry_method: "manual" });
       }
       onOpenChange(false);
       onSaved?.();

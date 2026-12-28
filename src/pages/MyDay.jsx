@@ -133,6 +133,7 @@ export default function MyDay() {
     setActionError("");
     try {
       const created = await db.entities.TimeLog.create({
+        entry_method: "timer",
         task_id: taskId,
         user_id: user.id,
         start_time: nowISO(),

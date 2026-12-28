@@ -167,3 +167,26 @@ describe("saving a record", () => {
     expect(stored("p1").budget).toBe(5000);
   });
 });
+
+describe("when a task was finished", () => {
+  beforeEach(() => { table.rows = []; table.log = []; table.refuse = false; });
+
+  it("is saved when it becomes Done, by any page, and cleared when it is reopened", async () => {
+    put("Task", "t1", { title: "Poster", status: "review" });
+    const done = await db.entities.Task.update("t1", { status: "done" });
+    expect(done.completed_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    const reopened = await db.entities.Task.update("t1", { status: "in_progress" });
+    expect(reopened.completed_at).toBeNull();
+  });
+
+  it("an old Done task edited today keeps no finished date (never guessed)", async () => {
+    put("Task", "t2", { title: "Old", status: "done" });
+    const edited = await db.entities.Task.update("t2", { title: "Old, renamed" });
+    expect(edited.completed_at).toBeUndefined();
+  });
+
+  it("a task made as Done gets one; other records never do", async () => {
+    expect((await db.entities.Task.create({ title: "Quick", status: "done" })).completed_at).toMatch(/T/);
+    expect((await db.entities.Lead.create({ name: "X", status: "done" })).completed_at).toBeUndefined();
+  });
+});

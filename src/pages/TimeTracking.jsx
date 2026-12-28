@@ -112,6 +112,7 @@ export default function TimeTracking() {
     setActionError("");
     try {
       const created = await db.entities.TimeLog.create({
+        entry_method: "timer",
         task_id: timerTask,
         user_id: user.id,
         start_time: nowISO(),
@@ -209,6 +210,18 @@ export default function TimeTracking() {
   );
   // Admins edit any finished entry, staff their own; never invoiced or running time.
   const canEdit = (l) => !isRunning(l) && !isInvoicedTime(l) && (isAdmin || l.user_id === user?.id);
+
+  // ?edit=<id> (from Reports: "Check time"): open that entry's Edit form once the list has loaded.
+  const editId = searchParams.get("edit");
+  useEffect(() => {
+    if (!editId || loading) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("edit");
+    setSearchParams(next, { replace: true });
+    const log = logs.find((item) => item.id === editId);
+    if (log && canEdit(log)) setEntryDialog({ open: true, log });
+    else setActionError(log ? (isInvoicedTime(log) ? "This time is invoiced, so it cannot be edited." : "This entry cannot be edited now.") : "That time entry was not found, or you cannot see it.");
+  }, [editId, loading]);
   const entryActions = (l) => (
     <span className="inline-flex flex-wrap justify-end gap-x-3 gap-y-1">
       {canEdit(l) && (

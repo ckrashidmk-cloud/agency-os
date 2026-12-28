@@ -102,6 +102,8 @@ const AuthenticatedApp = () => (
           <Route path="/recurring-expenses" element={<AdminRoute><FeatureRoute feature="financials"><RecurringExpenses /></FeatureRoute></AdminRoute>} />
           <Route path="/payroll" element={<FeatureRoute feature="payroll"><Payroll /></FeatureRoute>} />
           <Route path="/financial-reports" element={<AdminRoute><FeatureRoute feature="financials"><FinancialReports /></FeatureRoute></AdminRoute>} />
+          {/* Staff: the same page, with only their own time and task reports. */}
+          <Route path="/time-reports" element={<FeatureRoute feature="financials"><FinancialReports /></FeatureRoute>} />
           <Route path="/workflows" element={<AdminRoute><FeatureRoute feature="workflows"><Workflows /></FeatureRoute></AdminRoute>} />
           <Route path="/workflows/:id" element={<AdminRoute><FeatureRoute feature="workflows"><WorkflowBuilder /></FeatureRoute></AdminRoute>} />
           <Route path="/branding" element={<AdminRoute><FeatureRoute feature="branding"><BrandingSettings /></FeatureRoute></AdminRoute>} />

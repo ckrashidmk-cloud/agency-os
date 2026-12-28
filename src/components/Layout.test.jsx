@@ -121,6 +121,14 @@ describe("grouped menu", () => {
     expect(groups.find((group) => group.heading === "Setup").links).toEqual(["Settings"]);
   });
 
+  it("staff have Reports under Work (their own time and tasks); admins have it under Money only", () => {
+    mocks.user = { id: "u2", role: "user" };
+    renderLayout();
+    const work = groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0]).find((group) => group.heading === "Work");
+    expect(work.links).toContain("Reports");
+    expect(within(screen.getAllByRole("navigation", { name: "Main" })[0]).getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/time-reports");
+  });
+
   it("staff see Payroll (their own payslips) under Team", () => {
     mocks.user = { id: "u2", role: "user" };
     mocks.disabledModules = [];

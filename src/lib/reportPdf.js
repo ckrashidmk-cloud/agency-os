@@ -1,7 +1,7 @@
 // Report PDFs. Load with import(): it brings in jsPDF. The embedded font prints ₹.
 import { jsPDF } from "jspdf";
-import { currencyCode, formatDate } from "@/lib/format";
-import { PDF_FONT, drawLogo, usePdfFont } from "@/lib/pdfAssets";
+import { currencyCode, formatDate, formatDuration } from "@/lib/format";
+import { PDF_FONT, drawLogo, drawText, needsPicture, usePdfFont } from "@/lib/pdfAssets";
 import { pdfAmount } from "@/lib/invoicePdf";
 import { documentDetailsFor } from "@/lib/invoiceDocument";
 import { cellValue } from "@/lib/reports";
@@ -17,11 +17,12 @@ export function printedCell(value, column, currency = currencyCode()) {
   if (plain === "" || plain == null) return "";
   if (column.type === "money") return pdfAmount(plain, currency);
   if (column.type === "hours") return `${Number(plain).toFixed(2)} h`;
+  if (column.type === "duration") return formatDuration(Number(plain));
   if (column.type === "date") return formatDate(plain);
   return String(plain);
 }
 
-const numeric = (column) => ["money", "hours", "number"].includes(column.type);
+const numeric = (column) => ["money", "hours", "number", "duration"].includes(column.type);
 
 /**
  * @param {object} report  one entry of buildReports()
@@ -35,7 +36,7 @@ export function buildReportPdf(report, { agency, logo = null, range, doc: given 
 
   const logoHeight = drawLogo(doc, logo, LEFT, 12);
   let y = logoHeight ? 12 + logoHeight + 6 : 20;
-  bold(true); doc.setFontSize(13); doc.text(agency.name, LEFT, y); bold(false);
+  bold(true); doc.setFontSize(13); drawText(doc, agency.name, LEFT, y, { bold: true }); bold(false);
   doc.setFontSize(9);
   [agency.address, agency.phone, agency.email].filter(Boolean)
     .forEach((line) => doc.splitTextToSize(String(line), 100).forEach((part) => doc.text(part, LEFT, (y += LINE))));
@@ -44,7 +45,8 @@ export function buildReportPdf(report, { agency, logo = null, range, doc: given 
   bold(true); doc.setFontSize(15); doc.text(report.title.toUpperCase(), RIGHT, 20, { align: "right" }); bold(false);
   doc.setFontSize(9);
   doc.text(`${range.label}: ${formatDate(range.from)} to ${formatDate(range.to)}`, RIGHT, 27, { align: "right" });
-  doc.text(`Amounts in ${currency}`, RIGHT, 32, { align: "right" });
+  // Time reports have no money: no currency line.
+  if (report.sections.some((section) => section.columns.some((column) => column.type === "money"))) doc.text(`Amounts in ${currency}`, RIGHT, 32, { align: "right" });
   y = Math.max(y, 32) + 10;
 
   const room = (needed, redraw) => {
@@ -81,7 +83,8 @@ export function buildReportPdf(report, { agency, logo = null, range, doc: given 
     const line = (row, strong = false) => {
       const cells = positions.map(({ column, width }) => {
         const text = printedCell(row[column.key], column, currency);
-        return numeric(column) ? [text] : doc.splitTextToSize(text, width - 2);
+        // Text the font cannot print is one picture line, shrunk to the column.
+        return numeric(column) || needsPicture(text) ? [text] : doc.splitTextToSize(text, width - 2);
       });
       const height = Math.max(1, ...cells.map((parts) => parts.length)) * LINE;
       room(height + 1.5, header);
@@ -89,7 +92,7 @@ export function buildReportPdf(report, { agency, logo = null, range, doc: given 
       positions.forEach(({ column, x: left, width }, index) => {
         cells[index].forEach((part, partIndex) => {
           if (numeric(column)) doc.text(part, left + width, y + partIndex * LINE, { align: "right" });
-          else doc.text(part, left, y + partIndex * LINE);
+          else drawText(doc, part, left, y + partIndex * LINE, { maxWidth: width - 2, bold: strong });
         });
       });
       bold(false);
@@ -97,7 +100,7 @@ export function buildReportPdf(report, { agency, logo = null, range, doc: given 
     };
 
     room(20);
-    bold(true); doc.setFontSize(10.5); doc.text(section.title, LEFT, y); bold(false);
+    bold(true); doc.setFontSize(10.5); drawText(doc, section.title, LEFT, y, { bold: true }); bold(false);
     y += 6;
     header();
     if (!section.rows.length) {
