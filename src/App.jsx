@@ -41,6 +41,7 @@ const InvoiceEditor = lazyPage(() => import('@/pages/InvoiceEditor'));
 const Invoices = lazyPage(() => import('@/pages/Invoices'));
 const RecurringInvoices = lazyPage(() => import('@/pages/RecurringInvoices'));
 const RecurringExpenses = lazyPage(() => import('@/pages/RecurringExpenses'));
+const ClientRequests = lazyPage(() => import('@/pages/ClientRequests'));
 const RecurringInvoiceEditor = lazyPage(() => import('@/pages/RecurringInvoiceEditor'));
 const Statements = lazyPage(() => import('@/pages/Statements'));
 const FinancialReports = lazyPage(() => import('@/pages/FinancialReports'));
@@ -85,6 +86,7 @@ const AuthenticatedApp = () => (
           <Route path="/" element={<DefaultLandingRoute><FeatureRoute feature="dashboard"><Dashboard /></FeatureRoute></DefaultLandingRoute>} />
           <Route path="/my-day" element={<FeatureRoute feature="my-day"><MyDay /></FeatureRoute>} />
           <Route path="/tasks" element={<FeatureRoute feature="tasks"><Tasks /></FeatureRoute>} />
+          <Route path="/client-requests" element={<FeatureRoute feature="client-requests"><ClientRequests /></FeatureRoute>} />
           <Route path="/time" element={<FeatureRoute feature="time"><TimeTracking /></FeatureRoute>} />
           <Route path="/reports" element={<FeatureRoute feature="reports"><StatusReports /></FeatureRoute>} />
           <Route path="/staff" element={<FeatureRoute feature="staff"><Staff /></FeatureRoute>} />

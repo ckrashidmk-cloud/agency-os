@@ -1,6 +1,9 @@
 // The "Needs attention" counts on the Dashboard. Admins see the whole workspace;
 // staff see only their own work. Each item links to the page, filtered.
 import { isNewClientRequest } from "@/lib/requestRules";
+
+/** A task made from a client's request that nobody is doing. */
+export const needsStaffMember = (task) => Boolean(task?.job_request_id) && !task.assigned_to && !["done", "delivered"].includes(task.status);
 import { taskNeedsClient } from "@/lib/taskClient";
 import { isAssignedTo, postStage } from "@/lib/postRules";
 import { LONG_TIMER_MINUTES } from "@/components/TimerNotices";
@@ -136,7 +139,14 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       key: "new_requests", list: "jobRequests", what: "client requests",
       count: (jobs) => jobs.filter(isNewClientRequest).length,
       label: (count) => plural(count, "new client request", "new client requests"),
-      to: "/projects",
+      to: "/client-requests",
+    }] : []),
+    // A task made from a client's request whose default staff member was missing or inactive.
+    ...(isAdmin ? [{
+      key: "needs_staff", list: "tasks", what: "tasks needing a staff member",
+      count: (tasks) => tasks.filter(needsStaffMember).length,
+      label: (count) => `Needs a staff member: ${count}`,
+      to: "/client-requests?tab=in_progress",
     }] : []),
     // Recurring expenses (bills, not salaries), only when they and the expenses loaded.
     ...(isAdmin && Array.isArray(lists.recurringExpenses) ? [{

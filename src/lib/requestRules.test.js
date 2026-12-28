@@ -12,7 +12,7 @@ describe("request rules", () => {
 
   it("a new request is submitted, not quoted and without a project", () => {
     expect(isNewClientRequest({ status: "submitted" })).toBe(true);
-    expect(isNewClientRequest({ status: "submitted", quote_amount: 5000 })).toBe(false);
+    expect(isNewClientRequest({ status: "quoted", quote_amount: 5000 })).toBe(false);
     expect(isNewClientRequest({ status: "submitted", project_id: "p1" })).toBe(false);
     expect(isNewClientRequest({ status: "draft" })).toBe(false);
   });

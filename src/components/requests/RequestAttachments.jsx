@@ -57,7 +57,7 @@ export default function RequestAttachments({ files = [] }) {
         {files.filter(isAudio).map((file) => <VoiceNote key={file.key} file={file} />)}
         {files.filter((file) => !isAudio(file)).map((file) => (
           <li key={file.key}>
-            <Button type="button" variant="ghost" className="h-11 justify-start px-2 text-left" onClick={() => open(file)}>
+            <Button type="button" variant="ghost" className="h-11 max-w-full justify-start px-2 text-left" onClick={() => open(file)}>
               <FileText className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{file.name}</span>
             </Button>
           </li>

@@ -4,6 +4,7 @@ import { FilePlus2, Paperclip, Plus } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { useAuth } from "@/lib/AuthContext";
 import { useToast } from "@/components/ui/use-toast";
+import { customerStatusLabel } from "@/lib/clientRequests";
 import { currencyLabel, formatCurrency as formatAmount } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,18 +24,6 @@ const EMPTY_FORM = {
   deadline: "",
 };
 
-const STATUS_LABELS = {
-  draft: "Draft",
-  submitted: "Submitted",
-  quoted: "Quote ready",
-  quote_declined: "Quote declined",
-  approved: "Approved",
-  in_progress: "In progress",
-  delivered: "Delivered",
-  changes_requested: "Changes requested",
-  completed: "Completed",
-  reviewed: "Reviewed",
-};
 
 function statusStyle(status) {
   if (["completed", "reviewed"].includes(status)) return "bg-emerald-100 text-emerald-800";
@@ -203,7 +192,7 @@ export default function CustomerJobs() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link to={`/portal/jobs/${encodeURIComponent(job.id)}`} className="text-lg font-semibold hover:text-primary hover:underline">{job.title || "Untitled job"}</Link>
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyle(job.status)}`}>{job.status === "quoted" && job.quote_decision === "accepted" ? "Quote accepted" : STATUS_LABELS[job.status] || job.status}</span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyle(job.status)}`}>{customerStatusLabel(job)}</span>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">{job.service_type || "Service not selected"}{job.deadline ? ` · Due ${new Date(`${job.deadline}T00:00:00`).toLocaleDateString()}` : ""}</p>
                   </div>

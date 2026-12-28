@@ -50,6 +50,17 @@ export const customerPortalService = {
   createProfileChangeRequest: (payload) => db.entities.ClientProfileChangeRequest.create(payload),
   listServices: () => db.entities.PortalService.list("name", 500),
 
+  // Comments on a request (their own company's). Added through the database, never directly.
+  async listComments(jobId) {
+    const result = await db.entities.RequestComment.filter({ job_id: jobId }, { orderBy: "created_date" });
+    return result?.items || [];
+  },
+  async addComment(jobId, text) {
+    const { data, error } = await requireSupabase().rpc("add_request_comment", { target_job_id: jobId, comment_text: text });
+    if (error) throw error;
+    return data;
+  },
+
   // Posts shared for approval (safe copies; never the internal post).
   listPosts: () => db.entities.PortalPost.list("publish_date", 500),
 

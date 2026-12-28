@@ -4,6 +4,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PostDialog from "./PostDialog";
 
+const copied = vi.hoisted(() => []);
+vi.mock("@/lib/clientRequests", async (importOriginal) => ({ ...(await importOriginal()), copyText: async (text) => { copied.push(text); } }));
+
 const clients = [{ id: "c1", company_name: "Acme" }];
 const base = {
   id: "p1", client_id: "c1", title: "Festive reel", caption: "Old caption", platform: "instagram_reel",
@@ -199,5 +202,42 @@ describe("a post must have a caption and an image or video before the client see
     const onSave = renderDialog(draft);
     await userEvent.click(screen.getByRole("button", { name: "Submit for Client Approval" }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ workflow_stage: "client_approval" }), expect.anything(), expect.anything(), expect.anything());
+  });
+});
+
+describe("PostDialog without a portal: approval on WhatsApp", () => {
+  const review = { ...base, workflow_stage: "client_review", status: "client_review" };
+
+  it("an admin copies the caption with a short approval message", async () => {
+    copied.length = 0;
+    renderDialog(review, { isAdmin: true });
+    await userEvent.click(screen.getByRole("button", { name: "Copy for WhatsApp" }));
+    expect(copied[0]).toContain("Old caption");
+    expect(copied[0]).toContain("reply YES");
+    expect(copied[0]).not.toMatch(/portal/i);
+  });
+
+  it("records 'Approved by client on WhatsApp' with a note, as its own action", async () => {
+    const onSave = renderDialog(review, { isAdmin: true });
+    await userEvent.click(screen.getByRole("button", { name: "Client approved on WhatsApp" }));
+    await userEvent.type(screen.getByLabelText("Note (optional)"), "Said OK at 4 pm");
+    await userEvent.click(screen.getByRole("button", { name: "Save: approved by client on WhatsApp" }));
+    const [data, , , options] = onSave.mock.calls[0];
+    expect(options).toEqual({ action: "whatsapp_approved" });
+    expect(data).toMatchObject({ workflow_stage: "approved", whatsapp_approval: { note: "Said OK at 4 pm" } });
+    // Who entered it and when are set by the database, and the client's own decision is not touched.
+    expect(data.whatsapp_approval).not.toHaveProperty("entered_by");
+    expect(data).not.toHaveProperty("client_decision");
+  });
+
+  it("shows it as entered by us, never as the client's own click", () => {
+    renderDialog({ ...review, workflow_stage: "approved", whatsapp_approval: { note: "OK", entered_by_name: "Anu", entered_at: "2026-12-28T10:00:00Z" } }, { isAdmin: true });
+    expect(screen.getByText(/Approved by client on WhatsApp · entered by Anu/)).toHaveAttribute("role", "note");
+  });
+
+  it("staff cannot record it", () => {
+    renderDialog(review);
+    expect(screen.queryByRole("button", { name: "Client approved on WhatsApp" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy for WhatsApp" })).toBeNull();
   });
 });

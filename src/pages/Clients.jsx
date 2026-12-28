@@ -8,6 +8,7 @@ import ClientDialog from "@/components/clients/ClientDialog";
 import { isOwnCompany, ownCompanyClient } from "@/lib/ownCompany";
 import DeleteClientDialog from "@/components/clients/DeleteClientDialog";
 import { StatusBadge } from "@/components/Badges";
+import { clientRequestService, portalLabel } from "@/lib/clientRequests";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -82,6 +83,14 @@ export default function Clients() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // "No portal", "Invited" or "Portal active". No portal is normal, never a warning.
+  const [portalStatuses, setPortalStatuses] = useState({});
+  useEffect(() => {
+    let active = true;
+    clientRequestService.portalStatuses().then((value) => { if (active) setPortalStatuses(value || {}); }, () => {});
+    return () => { active = false; };
+  }, [clients.length]);
 
   const filtered = clients.filter(c => {
     const name = (c.company_name || c.name || "").toLowerCase();
@@ -232,7 +241,10 @@ export default function Clients() {
                   {c.logo_url
                     ? <StoredImage src={c.logo_url} alt={`${name} logo`} className="h-12 w-12 rounded-lg border bg-white object-contain p-1" />
                     : <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10"><Briefcase className="h-5 w-5 text-primary" aria-hidden="true" /></div>}
-                  <StatusBadge status={c.status} />
+                  <span className="flex flex-col items-end gap-1">
+                    <StatusBadge status={c.status} />
+                    {portalStatuses[c.id] && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{portalLabel(portalStatuses[c.id])}</span>}
+                  </span>
                 </div>
 
                 {/* Name: also a button, so keyboard users can open the client */}
@@ -313,6 +325,7 @@ export default function Clients() {
         users={lookups.users}
         onSave={handleSave}
         ownCompany={ownCompanyClient(clients)}
+        portalStatus={editing ? portalStatuses[editing.id] || "" : ""}
         showCustomerInvitations
       />
 

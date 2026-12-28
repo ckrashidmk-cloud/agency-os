@@ -34,6 +34,7 @@ import { useSearchParams } from "react-router-dom";
 import { isAwaitingApproval } from "@/lib/attention";
 import BoardView from "@/components/content/BoardView";
 import LateBadge from "@/components/content/LateBadge";
+import { startRequestWork } from "@/lib/clientRequests";
 import {
   approvalLogError,
   filterByAssignment,
@@ -304,6 +305,8 @@ export default function ContentCalendar() {
 
   const resetPostDrafts = () => {
     partiallySavedPostRef.current = null;
+    // A post opened from a client's request is linked only if that same form is saved.
+    if (requestForPostRef.current) requestForPostRef.current = null;
     uploadedMediaRef.current.clear();
     deletedAssetRef.current.clear();
   };
@@ -469,7 +472,7 @@ export default function ContentCalendar() {
   };
 
   const handlePostSave = async (postData, filesToUpload = [], removedAssetIds = [], { action = "save" } = {}) => {
-    if (["approved", "rejected", "published"].includes(action) && !isAdmin) {
+    if (["approved", "whatsapp_approved", "rejected", "published"].includes(action) && !isAdmin) {
       throw new Error("Only an administrator can approve, reject, or publish a post.");
     }
     // Same rules the database enforces; checked here for a clear message.
@@ -496,6 +499,16 @@ export default function ContentCalendar() {
     const postId = savedPost?.id || existingPostId;
     if (!postId) throw new Error("The post was saved without an ID; media and workflow updates cannot be attached.");
     partiallySavedPostRef.current = postId;
+    // Made from a client's request (Client requests "Create content post"): the request is In progress.
+    const fromRequest = requestForPostRef.current;
+    if (fromRequest && !existingPostId) {
+      requestForPostRef.current = null;
+      try {
+        await startRequestWork(fromRequest, { outcome: "post", post_id: postId });
+      } catch (error) {
+        toast({ title: "Post saved, but the request was not updated", description: error.message || "Open Client requests and try again.", variant: "destructive" });
+      }
+    }
     if (action === "published") {
       await db.entities.SocialPost.update(postId, { published_at: new Date().toISOString() });
     }
@@ -538,14 +551,15 @@ export default function ContentCalendar() {
         note: "Changed after client approval and sent back",
         approved_by: user?.id,
       });
-    } else if (["client_approval", "approved", "revisions", "rejected", "reopen"].includes(action)) {
+    } else if (["client_approval", "approved", "whatsapp_approved", "revisions", "rejected", "reopen"].includes(action)) {
       await recordApproval({
         post_id: postId,
         client_id: postData.client_id,
-        status: action === "approved" ? "approved" : action === "rejected" ? "rejected" : ["revisions", "reopen"].includes(action) ? "needs_edit" : "pending",
-        approved_by: ["approved", "rejected", "reopen"].includes(action) ? user?.id : undefined,
+        status: ["approved", "whatsapp_approved"].includes(action) ? "approved" : action === "rejected" ? "rejected" : ["revisions", "reopen"].includes(action) ? "needs_edit" : "pending",
+        approved_by: ["approved", "whatsapp_approved", "rejected", "reopen"].includes(action) ? user?.id : undefined,
         client_feedback: postData.client_feedback || "",
         ...(action === "reopen" ? { action: "reopened", note: "Reopened for changes" } : {}),
+        ...(action === "whatsapp_approved" ? { note: "Approved by client on WhatsApp (entered by us)" } : {}),
       });
     }
     partiallySavedPostRef.current = null;
@@ -606,6 +620,44 @@ export default function ContentCalendar() {
     setApprovalOnly(true);
     setView("list");
   }, [stageParam]);
+
+  // ?fromRequest=<id> (Client requests "Create content post"): a new post filled in from the request.
+  const requestForPostRef = useRef(null);
+  const fromRequestId = searchParams.get("fromRequest");
+  useEffect(() => {
+    if (!fromRequestId || !isAdmin) return;
+    let active = true;
+    (async () => {
+      try {
+        const job = await db.entities.JobRequest.get(fromRequestId);
+        if (!active) return;
+        if (!job) {
+          toast({ title: "That request was not found", description: "It may have been removed.", variant: "destructive" });
+          return;
+        }
+        resetPostDrafts();
+        requestForPostRef.current = job;
+        setDuplicateSource({
+          title: job.title || "",
+          client_id: job.client_id || "",
+          caption: "",
+          internal_notes: [job.description, "From the client's request."].filter(Boolean).join("\n\n"),
+          workflow_stage: "planned",
+          status: "draft",
+          publish_date: String(job.deadline || "").slice(0, 10) || todayISO(),
+        });
+        setEditingPost(null);
+        setPresetDate(null);
+        setSelectedPostAssets([]);
+        setPostDialogOpen(true);
+      } catch (error) {
+        toast({ title: "Could not open the request", description: error.message || "Please try again.", variant: "destructive" });
+      } finally {
+        if (active) setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("fromRequest"); return next; }, { replace: true });
+      }
+    })();
+    return () => { active = false; };
+  }, [fromRequestId, isAdmin]);
 
   // Links such as /content-calendar?post=<id> (from My Day and the Dashboard) open that post.
   const linkedPostId = searchParams.get("post");

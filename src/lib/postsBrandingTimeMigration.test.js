@@ -17,10 +17,11 @@ describe("posts, branding and invoiced time migration", () => {
   const sql = read(NAME);
   const code = strip(sql);
 
-  it("changes no access rules, and no later migration changes the agency_records rules", () => {
+  it("changes no access rules", () => {
     expect(code).not.toMatch(/create policy|drop policy|alter policy/i);
-    // Later migrations may add their own tables (with their own rules), never change these.
-    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > NAME);
+    // A later migration may restate the agency_records rules only by keeping every
+    // line (20270117000000 does; clientRequestsMigration.test.js checks it).
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > NAME && name !== "20270117000000_client_requests.sql");
     for (const name of later) expect(read(name)).not.toMatch(/(create|drop|alter) policy (if exists )?agency_records_/i);
   });
 

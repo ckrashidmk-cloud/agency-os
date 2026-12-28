@@ -64,7 +64,9 @@ describe("notifications migration", () => {
   });
 
   it("every type the database sends has a switch in Settings, and the other way round", () => {
-    const sent = [...new Set([...notifyFn.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]))];
+    // 20270117000000_client_requests.sql restates the trigger and sends the request types.
+    const later = readFileSync(resolve(__dirname, "../../supabase/migrations", "20270117000000_client_requests.sql"), "utf8");
+    const sent = [...new Set([...`${notifyFn}${later}`.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]))];
     for (const type of NOTIFICATION_TYPES) expect(sent).toContain(type.kind);
   });
 

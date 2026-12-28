@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import React, { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 
 
 import { useLookups } from "@/hooks/useLookups";
@@ -9,7 +9,6 @@ import PageHeader from "@/components/PageHeader";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { loadSettled } from "@/lib/loadSettled";
 import ProjectDialog from "@/components/projects/ProjectDialog";
-import CustomerRequestsPanel from "@/components/projects/CustomerRequestsPanel";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
 import { Plus, FolderKanban } from "lucide-react";
@@ -20,7 +19,8 @@ import { calculateHourlyRate } from "@/lib/staffRates";
 
 
 export default function Projects() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const oldRequestLink = searchParams.get("request");
   const lookups = useLookups();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -65,6 +65,8 @@ export default function Projects() {
     await load();
   };
 
+  if (oldRequestLink) return <Navigate to={`/client-requests?request=${encodeURIComponent(oldRequestLink)}`} replace />;
+
   return (
     <div>
       <PageHeader
@@ -76,7 +78,9 @@ export default function Projects() {
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <CustomerRequestsPanel clients={lookups.clients} users={lookups.users} onProjectCreated={load} canCreateProject={isAdmin} focusId={searchParams.get("request") || ""} onFocused={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("request"); return next; }, { replace: true })} />
+      <p className="mb-6 rounded-lg border bg-card px-4 py-3 text-sm">
+        Requests from clients are on the <Link to="/client-requests" className="font-medium underline">Client requests</Link> page.
+      </p>
 
       {loading ? (
         <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>

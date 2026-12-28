@@ -3,23 +3,12 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { useToast } from "@/components/ui/use-toast";
+import { customerStatusLabel } from "@/lib/clientRequests";
 import { formatCurrency as formatAmount } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 
-const STATUS_LABELS = {
-  draft: "Draft",
-  submitted: "Submitted",
-  quoted: "Quote ready",
-  quote_declined: "Quote declined",
-  approved: "Approved",
-  in_progress: "In progress",
-  delivered: "Delivered",
-  changes_requested: "Changes requested",
-  completed: "Completed",
-  reviewed: "Reviewed",
-};
 
 function FileList({ files = [], title }) {
   const { toast } = useToast();
@@ -77,6 +66,7 @@ export default function CustomerJobDetail() {
   const [loading, setLoading] = useState(true);
   const [declineReason, setDeclineReason] = useState("");
   const [responding, setResponding] = useState(false);
+  const [comments, setComments] = useState([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,6 +82,7 @@ export default function CustomerJobDetail() {
       setWorkItems(taskRows);
       setDeliveries(deliveryRows);
       setHours(hourRows);
+      customerPortalService.listComments(jobId).then(setComments, () => setComments([]));
     } catch (error) {
       setJob(null);
       toast({ title: "Could not load job details", description: error.message || "Please retry.", variant: "destructive" });
@@ -139,7 +130,7 @@ export default function CustomerJobDetail() {
             <p className="text-sm text-muted-foreground">{job.service_type || "Job request"}</p>
             <h1 className="mt-1 text-2xl font-semibold">{job.title}</h1>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium">{job.status === "quoted" && job.quote_decision === "accepted" ? "Quote accepted" : STATUS_LABELS[job.status] || job.status}</span>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium">{customerStatusLabel(job)}</span>
         </div>
         {job.description && <p className="mt-5 whitespace-pre-wrap text-sm leading-6 text-slate-700">{job.description}</p>}
         <div className="mt-5 grid gap-3 border-t pt-4 text-sm sm:grid-cols-3">
@@ -167,6 +158,8 @@ export default function CustomerJobDetail() {
         {job.quote_decision === "accepted" && <p className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Quote accepted. The agency can now schedule the work.</p>}
         {job.quote_decision === "declined" && <p className="mt-5 rounded-lg bg-slate-100 p-3 text-sm text-slate-700">Quote declined{job.quote_decline_reason ? `: ${job.quote_decline_reason}` : "."}</p>}
       </section>
+
+      {job.status !== "draft" && <RequestComments jobId={job.id} comments={comments} onSaved={() => customerPortalService.listComments(jobId).then(setComments, () => {})} />}
 
       <section className="rounded-xl border bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-lg font-semibold">Work details</h2>
@@ -222,5 +215,45 @@ export default function CustomerJobDetail() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Comments on the request. Once work has started the request cannot be changed, but a comment can be added. */
+function RequestComments({ jobId, comments, onSaved }) {
+  const { toast } = useToast();
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const send = async (event) => {
+    event.preventDefault();
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    try {
+      await customerPortalService.addComment(jobId, text);
+      setText("");
+      await onSaved();
+    } catch (error) {
+      toast({ title: "Could not send your comment", description: error.message || "Please retry.", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section aria-label="Comments" className="rounded-xl border bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="text-lg font-semibold">Comments</h2>
+      {comments.length ? (
+        <ul className="mt-3 space-y-2 text-sm">
+          {comments.map((comment) => (
+            <li key={comment.id} className="break-words rounded-lg bg-slate-50 px-3 py-2">
+              <span className="font-medium">{comment.author_role === "customer" ? "You" : "Our team"}:</span> {comment.body}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mt-1 text-sm text-muted-foreground">Anything to add? Write it here.</p>}
+      <form onSubmit={send} className="mt-3 space-y-2">
+        <Label htmlFor="request-comment">Add a comment</Label>
+        <Textarea id="request-comment" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} rows={3} />
+        <Button type="submit" disabled={saving || !text.trim()}>{saving ? "Sending…" : "Send comment"}</Button>
+      </form>
+    </section>
   );
 }

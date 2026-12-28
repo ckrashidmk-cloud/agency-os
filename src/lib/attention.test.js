@@ -154,13 +154,14 @@ describe("new client requests", () => {
   const jobRequests = [
     { id: "1", status: "submitted", source: "link" },
     { id: "2", status: "submitted", source: "whatsapp" },
-    { id: "3", status: "submitted", quote_amount: 4000 },
+    { id: "3", status: "quoted", quote_amount: 4000 },
+    { id: "5", status: "submitted", project_id: "p1" },
     { id: "4", status: "draft" },
   ];
 
   it("admins see requests from the link, WhatsApp and the portal that no one has quoted yet", () => {
     const items = needsAttention({ isAdmin: true, userId: "admin", lists: { ...base, jobRequests } }).items;
-    expect(items.find((item) => item.key === "new_requests")).toEqual({ key: "new_requests", count: 2, label: "2 new client requests", to: "/projects" });
+    expect(items.find((item) => item.key === "new_requests")).toEqual({ key: "new_requests", count: 2, label: "2 new client requests", to: "/client-requests" });
   });
 
   it("staff don't; and nothing is counted before requests load", () => {
@@ -191,5 +192,21 @@ describe("bills from recurring expenses", () => {
     expect(byKey(staff).bills_overdue).toBeUndefined();
     const noExpenses = needsAttention({ isAdmin: true, userId: "me", lists: { ...lists, recurringExpenses: [rent] }, now: at });
     expect(noExpenses.unchecked).toEqual(expect.arrayContaining(["bills due soon", "overdue bills"]));
+  });
+});
+
+describe("tasks from client requests that need a staff member", () => {
+  const tasks = [
+    { id: "a", job_request_id: "j1", status: "todo" },
+    { id: "b", job_request_id: "j2", status: "todo", assigned_to: "s1" },
+    { id: "c", job_request_id: "j3", status: "done" },
+    { id: "d", status: "todo" },
+  ];
+  it("admins see 'Needs a staff member' for unassigned, unfinished request tasks only", () => {
+    const item = needsAttention({ isAdmin: true, userId: "admin", lists: { tasks, posts: [], timeLogs: [], invitations: [], proposals: [] } }).items.find((entry) => entry.key === "needs_staff");
+    expect(item).toMatchObject({ count: 1, label: "Needs a staff member: 1", to: "/client-requests?tab=in_progress" });
+  });
+  it("staff never see it", () => {
+    expect(needsAttention({ isAdmin: false, userId: "s1", lists: { tasks } }).items.some((entry) => entry.key === "needs_staff")).toBe(false);
   });
 });

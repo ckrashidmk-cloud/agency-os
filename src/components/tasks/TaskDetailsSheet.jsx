@@ -18,6 +18,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatDate } from "@/lib/format";
+import { Link } from "react-router-dom";
+import RequestAttachments from "@/components/requests/RequestAttachments";
 import { StoredFileLink } from "@/components/StoredFile";
 
 function readList(value) {
@@ -59,6 +61,9 @@ export default function TaskDetailsSheet({
   onSetClient,
   customerDeliveries = [],
   onPublishCustomerDelivery,
+  requestComments = [],
+  clientHasNoPortal = false,
+  isAdmin = false,
 }) {
   const [comment, setComment] = useState("");
   const [savingComment, setSavingComment] = useState(false);
@@ -214,7 +219,29 @@ export default function TaskDetailsSheet({
           {!customerJob && customerJobsUnavailable && (
             <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Customer jobs could not be loaded, so customer deliveries for this task cannot be shown or published. Use Retry at the top of the page.</p>
           )}
-          {customerJob && (
+          {task.job_request_id && (
+            <section aria-label="From the client's request" className="space-y-2 rounded-xl border p-4">
+              <h3 className="text-sm font-semibold">From the client's request</h3>
+              {(task.request_files || []).length > 0 ? <RequestAttachments files={task.request_files} /> : <p className="text-xs text-muted-foreground">No files or voice notes.</p>}
+              {requestComments.length > 0 && (
+                <div>
+                  <h4 className="mt-2 text-xs font-semibold uppercase text-muted-foreground">Client comments</h4>
+                  <ul className="mt-1 space-y-1 text-sm">
+                    {requestComments.map((item) => <li key={item.id} className="break-words"><span className="font-medium">{item.author_role === "customer" ? item.author_name || "Client" : "Our team"}:</span> {item.body}</li>)}
+                  </ul>
+                  {!isAdmin && <p className="mt-1 text-xs text-muted-foreground">To answer the client, ask an admin: replies go to the client only through an admin.</p>}
+                </div>
+              )}
+            </section>
+          )}
+          {customerJob && clientHasNoPortal && (
+            <section className="space-y-2 rounded-xl border p-4">
+              <h3 className="text-sm font-semibold">Deliver to the client</h3>
+              <p className="text-xs text-muted-foreground">{client?.company_name || "This client"} has no portal. An admin delivers the work on Client requests, with a WhatsApp message to copy, and marks it as delivered.</p>
+              {isAdmin && <Link to={`/client-requests?request=${customerJob.id}`} className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-muted">Open the request</Link>}
+            </section>
+          )}
+          {customerJob && !clientHasNoPortal && (
             <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
               <div>
                 <h3 className="text-sm font-semibold">Customer delivery</h3>

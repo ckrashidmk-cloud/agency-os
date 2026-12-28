@@ -136,6 +136,21 @@ export const REQUIRED_SCHEMA = {
     "function:open_notification",
     "trigger:agency_records_notify",
   ],
+  "20270117000000_client_requests.sql": [
+    "function:enforce_client_intake_admin_only",
+    "function:request_task_id",
+    "function:request_plan_used",
+    "function:request_intake_after_save",
+    "function:link_request_task",
+    "function:add_request_comment",
+    "function:client_portal_statuses",
+    "function:record_quote_answer",
+    "function:mark_request_delivered",
+    "function:stamp_whatsapp_post_approval",
+    "trigger:agency_records_request_intake",
+    "trigger:agency_records_enforce_client_intake_admin_only",
+    "trigger:agency_records_stamp_whatsapp_post_approval",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

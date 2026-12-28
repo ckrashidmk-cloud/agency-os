@@ -24,5 +24,6 @@ export function fileProblem(files) {
 
 /** A request that has just arrived and no one has acted on: for Needs attention. */
 export function isNewClientRequest(job) {
-  return job?.status === "submitted" && (job.quote_amount === null || job.quote_amount === undefined || job.quote_amount === "") && !job.project_id;
+  // The same as the "New" tab on Client requests and the menu count: sent, nothing decided yet.
+  return job?.status === "submitted" && !job.project_id;
 }

@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Sun, CheckSquare, Clock, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, Magnet, ChevronLeft, ChevronRight,
-  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet, CalendarClock,
+  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet, CalendarClock, Inbox,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -23,6 +23,7 @@ import ForgottenTimerPrompt from "@/components/time/ForgottenTimerPrompt";
 import NotificationBell from "@/components/notifications/NotificationBell";
 import { useIsPhone } from "@/components/RowActions";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useNewRequestCount } from "@/lib/useNewRequestCount";
 
 // The menu, in groups. Settings is added at the end of Setup for every signed-in user.
 export const NAV_GROUPS = [
@@ -30,6 +31,8 @@ export const NAV_GROUPS = [
     { to: "/", icon: LayoutDashboard, label: "Dashboard" },
     { to: "/my-day", icon: Sun, label: "My Day" },
     { to: "/tasks", icon: CheckSquare, label: "Tasks" },
+    // Requests clients send by link, WhatsApp or the portal; the count shows new ones.
+    { to: "/client-requests", icon: Inbox, label: "Client requests" },
     { to: "/content-calendar", icon: Calendar, label: "Content Calendar" },
     { to: "/time", icon: Clock, label: "Time Tracking" },
     { to: "/projects", icon: FolderOpen, label: "Projects" },
@@ -103,7 +106,7 @@ function Brand({ settings, collapsed = false }) {
   );
 }
 
-function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate }) {
+function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate, badge = 0 }) {
   const link = (
     <NavLink
       to={to}
@@ -123,6 +126,10 @@ function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate }) {
     >
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       {!collapsed && <span className="truncate">{label}</span>}
+      {badge > 0 && (
+        <span className={cn("rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold leading-5 text-black", collapsed ? "absolute right-0.5 top-0.5" : "ml-auto")}
+          aria-label={`${badge} new`}>{badge > 99 ? "99+" : badge}</span>
+      )}
     </NavLink>
   );
   if (!collapsed) return link;
@@ -135,7 +142,7 @@ function NavItemLink({ to, icon: Icon, label, collapsed, onNavigate }) {
 }
 
 /** The menu links in groups, shared by the desktop sidebar and the phone drawer. */
-function SidebarNav({ groups, collapsed = false, onNavigate, idPrefix = "nav" }) {
+function SidebarNav({ groups, collapsed = false, onNavigate, idPrefix = "nav", badges = {} }) {
   return (
     <TooltipProvider delayDuration={200}>
       <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Main">
@@ -156,7 +163,7 @@ function SidebarNav({ groups, collapsed = false, onNavigate, idPrefix = "nav" })
               )}
               <div className="space-y-0.5">
                 {group.items.map((item) => (
-                  <NavItemLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+                  <NavItemLink key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} badge={badges[item.to] || 0} />
                 ))}
               </div>
             </div>
@@ -193,6 +200,8 @@ export default function Layout() {
   const location = useLocation();
   const showNewTaskButton = Boolean(user) && isModuleEnabled("tasks");
   const navGroups = visibleNavGroups({ isAdmin: user?.role === "admin", isModuleEnabled, showSettings: Boolean(user) });
+  const newRequests = useNewRequestCount(Boolean(user) && isModuleEnabled("client-requests"), location.pathname);
+  const badges = { "/client-requests": newRequests };
 
 
   // Close the phone menu whenever the page changes (including back/forward).
@@ -232,7 +241,7 @@ export default function Layout() {
           <Brand settings={settings} collapsed={collapsed} />
         </div>
 
-        <SidebarNav groups={navGroups} collapsed={collapsed} idPrefix="sidebar" />
+        <SidebarNav groups={navGroups} collapsed={collapsed} idPrefix="sidebar" badges={badges} />
 
         {/* Collapse toggle */}
         <div className="border-t border-sidebar-border p-2">
@@ -262,7 +271,7 @@ export default function Layout() {
           <div className="flex h-14 items-center gap-3 border-b border-sidebar-border px-4 pr-12">
             <Brand settings={settings} />
           </div>
-          <SidebarNav groups={navGroups} idPrefix="drawer" onNavigate={() => setMobileMenuOpen(false)} />
+          <SidebarNav groups={navGroups} idPrefix="drawer" onNavigate={() => setMobileMenuOpen(false)} badges={badges} />
           <div className="border-t border-sidebar-border p-2">
             <AccountRow user={user} onSignOut={handleSignOut} signingOut={signingOut} />
           </div>

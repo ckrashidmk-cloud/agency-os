@@ -16,6 +16,11 @@ export const NOTIFICATION_TYPES = [
   { kind: "client_approved_post", roles: ["admin"], label: "A client approves a post" },
   { kind: "client_requested_changes", roles: ["admin"], label: "A client asks for changes to a post" },
   { kind: "client_request", roles: ["admin"], label: "A new client request arrives" },
+  // From 20270117000000_client_requests.sql.
+  { kind: "new_task_from_client", roles: ["admin"], label: "A client's request becomes a task by itself" },
+  { kind: "over_plan", roles: ["admin"], label: "A client is over this month's plan" },
+  { kind: "ready_to_deliver", roles: ["admin"], label: "A task from a client's request is done" },
+  { kind: "request_comment", roles: ["user", "admin"], label: "A client comments on a request" },
   { kind: "task_ready_for_review", roles: ["admin"], label: "A task is ready for review" },
   { kind: "quote_accepted", roles: ["admin"], label: "A client accepts a quote" },
   { kind: "quote_declined", roles: ["admin"], label: "A client declines a quote" },

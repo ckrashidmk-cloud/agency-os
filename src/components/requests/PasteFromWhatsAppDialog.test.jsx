@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mocks = vi.hoisted(() => ({ creates: [], updates: [], uploads: [], uploadError: null, createError: null, role: "user", toast: vi.fn() }));
@@ -86,5 +86,20 @@ describe("Paste from WhatsApp", () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Request saved, but a file failed", description: expect.stringContaining('"menu.pdf" could not be uploaded') }));
     expect(mocks.creates).toHaveLength(1);
     expect(mocks.creates[0]).toMatchObject({ client_id: "c1", title: "Request with files" });
+  });
+
+  it("a double tap saves one request, and says where it went", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(<PasteFromWhatsAppDialog open onOpenChange={onOpenChange} clients={MY_CLIENTS} />);
+    await choose(user, "Kochi Foods");
+    await user.type(screen.getByLabelText("Paste the message"), "Poster for Sunday");
+    const button = screen.getByRole("button", { name: "Save request" });
+    // Two taps in the same instant, before the page can turn the button off.
+    fireEvent.submit(button.closest("form"));
+    fireEvent.submit(button.closest("form"));
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(mocks.creates).toHaveLength(1);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Kochi Foods: it's on Client requests." }));
   });
 });

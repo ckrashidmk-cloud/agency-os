@@ -26,6 +26,7 @@ import {
 import { todayISO } from "@/lib/format";
 import { StoredImage, StoredVideo } from "@/components/StoredFile";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
+import { copyText, postApprovalWhatsappText } from "@/lib/clientRequests";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -55,6 +56,8 @@ export default function PostDialog({
   const { toast } = useToast();
   const inputRef = useRef(null);
   const [saving, setSaving] = useState(false);
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [whatsappNote, setWhatsappNote] = useState("");
   // Admin changed what the client approved: ask before sending it back to them.
   const [sendBackPrompt, setSendBackPrompt] = useState(false);
   const [files, setFiles] = useState([]);
@@ -73,6 +76,8 @@ export default function PostDialog({
     setFiles([]);
     setRemovedAssetIds([]);
     setSendBackPrompt(false);
+    setWhatsappOpen(false);
+    setWhatsappNote("");
     setReadyProblem("");
     // `initialValues` pre-fills a new post (used by Duplicate); `post` is an existing post being edited.
     const source = post || initialValues;
@@ -163,6 +168,15 @@ export default function PostDialog({
     setFiles((current) => [...current, ...accepted]);
   };
 
+  const copyForWhatsapp = async () => {
+    try {
+      await copyText(postApprovalWhatsappText({ caption: form.caption }));
+      toast({ title: "Copied for WhatsApp", description: "The caption and a short approval message. Send the image with it." });
+    } catch {
+      toast({ title: "Could not copy", description: "Select the caption and copy it yourself.", variant: "destructive" });
+    }
+  };
+
   const submit = async (action = "save") => {
     if (saving) return;
     const stageByAction = {
@@ -171,6 +185,8 @@ export default function PostDialog({
       client_approval: "client_approval",
       schedule: "scheduled",
       approved: "approved",
+      // The client said yes on WhatsApp; an admin records it (never as the client's own button).
+      whatsapp_approved: "approved",
       revisions: "revisions",
       rejected: "rejected",
       published: "published",
@@ -192,7 +208,7 @@ export default function PostDialog({
     const targetStage = stageByAction[action] || form.workflow_stage;
     if (!form.title.trim() || !form.client_id || !form.publish_date) return;
     if (action === "published" && (!post?.id || !isAdmin)) return;
-    if (["approved", "rejected", "reopen"].includes(action) && !isAdmin) return;
+    if (["approved", "whatsapp_approved", "rejected", "reopen"].includes(action) && !isAdmin) return;
     if (post && (post.status === "published" || post.workflow_stage === "published") && targetStage !== "published") {
       toast({ title: "Post already published", description: "Published posts cannot be moved back into production.", variant: "destructive" });
       return;
@@ -255,6 +271,8 @@ export default function PostDialog({
       cover_image_url: form.cover_image_url || undefined,
       // Only an admin decides this; staff never send it.
       ...(isAdmin ? { no_media_needed: form.no_media_needed ? true : undefined } : {}),
+      // Who entered it and when are filled in by the database.
+      ...(action === "whatsapp_approved" ? { whatsapp_approval: { note: whatsappNote.trim() } } : {}),
     };
     if (isAdmin && action !== "send_back" && needsClientResend(post, payload, { mediaChanged: files.length > 0 || removedAssetIds.length > 0 })) {
       setSendBackPrompt(true);
@@ -507,12 +525,31 @@ export default function PostDialog({
               {post?.id && isAdmin && (
                 <>
                   <Button type="button" variant="outline" size="sm" onClick={() => submit("approved")} disabled={saving}>Approve</Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setWhatsappOpen((value) => !value)} disabled={saving} aria-expanded={whatsappOpen}>Client approved on WhatsApp</Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => submit("revisions")} disabled={saving}>Request Revisions</Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => submit("rejected")} disabled={saving}>Reject</Button>
                   <Button type="button" variant="outline" size="sm" onClick={handleMarkPublished} disabled={saving}>Mark as Published</Button>
                 </>
               )}
             </div>
+            {post?.whatsapp_approval && (
+              <p className="rounded-md border px-3 py-2 text-sm" role="note">
+                Approved by client on WhatsApp · entered by {post.whatsapp_approval.entered_by_name || "us"}{post.whatsapp_approval.entered_at ? ` on ${new Date(post.whatsapp_approval.entered_at).toLocaleString()}` : ""}{post.whatsapp_approval.note ? ` · "${post.whatsapp_approval.note}"` : ""}
+              </p>
+            )}
+            {isAdmin && (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={copyForWhatsapp} disabled={!form.caption?.trim()}><Copy className="mr-1 h-4 w-4" aria-hidden="true" />Copy for WhatsApp</Button>
+              </div>
+            )}
+            {isAdmin && post?.id && whatsappOpen && (
+              <div className="space-y-2 rounded-md border p-3">
+                <Label htmlFor="whatsapp-approval-note">Note (optional)</Label>
+                <Input id="whatsapp-approval-note" value={whatsappNote} onChange={(event) => setWhatsappNote(event.target.value)} maxLength={1000} placeholder="For example: said OK at 4 pm" />
+                <p className="text-xs text-muted-foreground">Saved as entered by you, with the date. It does not show as if the client pressed Approve.</p>
+                <Button type="button" size="sm" onClick={() => submit("whatsapp_approved")} disabled={saving}>{saving ? "Saving…" : "Save: approved by client on WhatsApp"}</Button>
+              </div>
+            )}
             {readyProblem && <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">{readyProblem}</p>}
             <p className="text-xs text-muted-foreground">Production stage is tracked separately from publishing status. A post is only marked published after explicit confirmation.</p>
           </section>

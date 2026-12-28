@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: "u1", role: "admin", email: "a@example.com" },
   checkSchemaOnce: vi.fn(() => Promise.resolve({ status: "ok" })),
   disabledModules: [],
+  newRequests: 0,
+  countArgs: [],
 }));
 
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user, logout: vi.fn() }) }));
@@ -16,6 +18,7 @@ vi.mock("@/lib/WorkspaceSettingsContext", () => ({
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/supabaseClient", () => ({ isDevelopmentAuthBypass: false }));
+vi.mock("@/lib/useNewRequestCount", () => ({ useNewRequestCount: (...args) => { mocks.countArgs.push(args); return mocks.newRequests; } }));
 vi.mock("@/lib/schemaCheck", () => ({ checkSchemaOnce: (...args) => mocks.checkSchemaOnce(...args) }));
 
 import Layout from "./Layout";
@@ -103,7 +106,7 @@ describe("grouped menu", () => {
     mocks.user = { id: "u1", role: "admin" };
     renderLayout();
     expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
-      { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
+      { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Client requests", "Content Calendar", "Time Tracking", "Projects"] },
       { heading: "Sales", links: ["Leads", "Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
       { heading: "Money", links: ["Financials", "Recurring expenses", "Targets", "Reports"] },
       { heading: "Team", links: ["Staff", "Payroll", "Daily updates"] },
@@ -266,5 +269,28 @@ describe("database update banner", () => {
     mocks.user = { id: "u2", role: "user" };
     renderLayout();
     expect(mocks.checkSchemaOnce).not.toHaveBeenCalled();
+  });
+});
+
+describe("Client requests in the menu", () => {
+  beforeEach(() => { mocks.disabledModules = []; mocks.newRequests = 0; mocks.countArgs = []; mocks.user = { id: "u1", role: "admin" }; });
+
+  it("shows the number of new requests on the link", () => {
+    mocks.newRequests = 3;
+    renderLayout();
+    const link = within(screen.getAllByRole("navigation", { name: "Main" })[0]).getByRole("link", { name: /Client requests/ });
+    expect(link).toHaveAttribute("href", "/client-requests");
+    expect(within(link).getByLabelText("3 new")).toHaveTextContent("3");
+  });
+
+  it("no number when there is nothing new, and no count at all when the page is switched off", () => {
+    renderLayout();
+    expect(screen.queryByLabelText(/new$/)).toBeNull();
+    cleanup();
+    mocks.countArgs = [];
+    mocks.disabledModules = ["client-requests"];
+    renderLayout();
+    expect(screen.queryByRole("link", { name: /Client requests/ })).toBeNull();
+    expect(mocks.countArgs.every(([enabled]) => enabled === false)).toBe(true);
   });
 });

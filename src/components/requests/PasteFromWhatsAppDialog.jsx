@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,14 +27,18 @@ export default function PasteFromWhatsAppDialog({ open, onOpenChange, clients = 
 
   const active = clients.filter((client) => client.status !== "inactive" || client.id === clientId);
 
+  // Two taps in the same instant: the second is ignored before the button turns off.
+  const savingRef = useRef(false);
   const save = async () => {
+    if (savingRef.current) return;
     setError("");
     const client = clients.find((item) => item.id === chosen);
     if (!client) { setError("Choose the client."); return; }
+    savingRef.current = true;
     setBusy(true);
     try {
       await createPastedRequest({ client, message: form.message, neededBy: form.neededBy, files: form.files, voice: form.voice, userId: user?.id, workspaceCurrency: settings?.default_currency });
-      toast({ title: "Request saved", description: `${client.company_name}: it's in Customer job requests on Projects.` });
+      toast({ title: "Request saved", description: `${client.company_name}: it's on Client requests.` });
       setForm(EMPTY_REQUEST);
       onOpenChange(false);
       onSaved?.();
@@ -50,6 +54,7 @@ export default function PasteFromWhatsAppDialog({ open, onOpenChange, clients = 
         setError(saveError.message || "The request could not be saved. Please try again.");
       }
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };

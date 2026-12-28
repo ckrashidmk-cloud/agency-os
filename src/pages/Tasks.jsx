@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
 import { remoteWorkService } from "@/lib/remoteWorkService";
 import { customerPortalService } from "@/lib/customerPortalService";
+import { clientRequestService, taskFromRequest } from "@/lib/clientRequests";
 import PasteFromWhatsAppDialog from "@/components/requests/PasteFromWhatsAppDialog";
 import { ClipboardPaste } from "lucide-react";
 
@@ -149,6 +150,8 @@ export default function Tasks() {
   const [editing, setEditing] = useState(null);
   // Values a new task starts with, for example the client from a Clients page link. Not an existing task.
   const [newTaskDefaults, setNewTaskDefaults] = useState(null);
+  const [requestComments, setRequestComments] = useState([]);
+  const [portalStatuses, setPortalStatuses] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -185,6 +188,9 @@ export default function Tasks() {
         availability: { label: LIST_LABELS.availability, load: () => remoteWorkService.listAvailability() },
         jobs: { label: LIST_LABELS.jobs, load: () => db.entities.JobRequest.list("-created_date", 1000) },
         deliveries: { label: LIST_LABELS.deliveries, load: () => db.entities.JobDelivery.list("-created_date", 1000) },
+        // Best effort: without them the task shows no client comments, and delivery assumes a portal.
+        comments: { label: "Client comments", load: async () => { try { return await db.entities.RequestComment.list("created_date", 2000); } catch { return []; } } },
+        portal: { label: "Portal status", load: async () => { try { return await clientRequestService.portalStatuses(); } catch { return null; } } },
       });
       // Only replace lists that loaded; a failed retry keeps what is already on screen.
       const asList = (value) => (Array.isArray(value) ? value : []);
@@ -194,6 +200,8 @@ export default function Tasks() {
       if ("availability" in values) setRemoteAvailability(asList(values.availability));
       if ("jobs" in values) setCustomerJobs(asList(values.jobs));
       if ("deliveries" in values) setCustomerDeliveries(asList(values.deliveries));
+      if ("comments" in values) setRequestComments(asList(values.comments));
+      if ("portal" in values && values.portal && typeof values.portal === "object") setPortalStatuses(values.portal);
       setLoadFailures(failed);
     } finally {
       setRetrying(false);
@@ -291,7 +299,10 @@ export default function Tasks() {
     next.delete("task");
     setSearchParams(next, { replace: true });
   }, [searchParams, tasksLoaded]);  
-  const selectedCustomerJob = customerJobs.find((job) => job.project_id === selectedTask?.project_id) || null;
+  // A task made from a request belongs to it; otherwise the request linked to the task's project.
+  const jobForTask = (task) => (task?.job_request_id && customerJobs.find((job) => job.id === task.job_request_id))
+    || (task?.project_id && customerJobs.find((job) => job.project_id === task.project_id)) || null;
+  const selectedCustomerJob = jobForTask(selectedTask);
   const selectedJobDeliveries = customerDeliveries.filter((delivery) => delivery.job_id === selectedCustomerJob?.id);
 
   const publishCustomerDelivery = async (task, deliveryDraft) => {
@@ -299,7 +310,7 @@ export default function Tasks() {
       toast({ title: "Customer jobs could not be loaded", description: "Retry loading the page before publishing a delivery.", variant: "destructive" });
       return false;
     }
-    const job = customerJobs.find((record) => record.project_id === task.project_id);
+    const job = jobForTask(task);
     if (!job) {
       toast({ title: "No customer job is linked", description: "Link the customer request to this task's project before publishing a delivery.", variant: "destructive" });
       return false;
@@ -377,6 +388,29 @@ export default function Tasks() {
       navigate(`/my-day?quickadd=1${clientId ? `&client=${encodeURIComponent(clientId)}` : ""}`, { replace: true });
     }
   }, [searchParams, lookups.loaded, canManageTeamTasks]);
+  // ?fromRequest=<id> (Client requests "Create task"): the normal task form, filled in from the request.
+  useEffect(() => {
+    const jobId = searchParams.get("fromRequest");
+    if (!jobId || !lookups.loaded || !tasksLoaded) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("fromRequest");
+    setSearchParams(next, { replace: true });
+    const job = customerJobs.find((item) => item.id === jobId);
+    if (!isAdmin || !job) {
+      toast({ title: "That request could not be opened", description: "It may have been removed, or only an admin can make its task.", variant: "destructive" });
+      return;
+    }
+    const existingTask = tasks.find((task) => task.job_request_id === jobId);
+    if (existingTask) {
+      toast({ title: "This request already has a task", description: existingTask.title });
+      setSelectedTaskId(existingTask.id);
+      return;
+    }
+    setEditing(null);
+    setNewTaskDefaults(taskFromRequest(job, lookups.clientMap[job.client_id], lookups.users || []));
+    setDialogOpen(true);
+  }, [searchParams, lookups.loaded, tasksLoaded]);
+
   const openEdit = (task) => {
     setEditing(task);
     setDialogOpen(true);
@@ -488,6 +522,9 @@ export default function Tasks() {
       }
     }
     const wasCreated = !existing;
+    // A new task from a client's request carries the link and the request's files.
+    const fromRequest = !existing && newTaskDefaults?.job_request_id ? newTaskDefaults : null;
+    if (fromRequest) formData = { ...formData, job_request_id: fromRequest.job_request_id, request_files: fromRequest.request_files || [] };
     const activity = appendActivity(existing, wasCreated ? "Task created" : "Task details updated");
     let savedTask;
     try {
@@ -506,7 +543,18 @@ export default function Tasks() {
         });
     } catch (error) {
       console.error("Task save failed:", error);
+      if (fromRequest && (error?.code === "23505" || /one_task_per_request|duplicate key/i.test(error?.message || ""))) {
+        throw new Error("This request already has a task (perhaps made in another tab). Close this form and open the request again.");
+      }
       throw error;
+    }
+    if (fromRequest) {
+      try {
+        await clientRequestService.linkTask(fromRequest.job_request_id);
+        setCustomerJobs((current) => current.map((job) => (job.id === fromRequest.job_request_id && ["submitted", "quoted", "quote_declined"].includes(job.status) ? { ...job, status: "in_progress" } : job)));
+      } catch (error) {
+        toast({ title: "Task made, but the request was not updated", description: error.message || "Open Client requests and try again.", variant: "destructive" });
+      }
     }
     const id = savedTask?.id || existing?.id;
     if (!id) throw new Error("The saved task did not return an ID. Please refresh before retrying.");
@@ -984,6 +1032,9 @@ export default function Tasks() {
         onChecklistChange={handleChecklistChange}
         onAddComment={handleAddComment}
         customerJob={selectedCustomerJob}
+        requestComments={selectedCustomerJob ? requestComments.filter((comment) => comment.job_id === selectedCustomerJob.id) : []}
+        clientHasNoPortal={Boolean(selectedTask && portalStatuses && portalStatuses[selectedTask.client_id || selectedCustomerJob?.client_id] !== "active")}
+        isAdmin={isAdmin}
         customerJobsUnavailable={customerJobsUnavailable}
         clients={lookups.clients || []}
         onSetClient={setTaskClient}

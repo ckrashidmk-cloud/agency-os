@@ -20,14 +20,16 @@ describe("recurring expenses migration", () => {
   const sql = read(RECURRING_EXPENSE_MIGRATION);
   const leads = read("20270112000000_leads.sql");
   const code = strip(sql);
+  // The next migration to restate the rules, keeping everything (checked in its own test).
+  const RESTATED_IN = "20270117000000_client_requests.sql";
 
-  it("holds the latest version of the access rules: no later migration changes them", () => {
-    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > RECURRING_EXPENSE_MIGRATION);
+  it("was the latest version of the access rules until 20270117000000 restated them (see clientRequestsMigration.test.js)", () => {
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN);
     for (const name of later) expect(read(name)).not.toMatch(/create policy agency_records_/);
   });
 
   it("leads.sql holds the latest version of the three rules (no later migration changes them)", () => {
-    const files = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > "20270112000000_leads.sql" && name !== RECURRING_EXPENSE_MIGRATION);
+    const files = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > "20270112000000_leads.sql" && name !== RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN);
     for (const name of files) for (const rule of NAMES) expect(read(name)).not.toContain(`create policy ${rule}`);
   });
 

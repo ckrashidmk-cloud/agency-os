@@ -14,6 +14,9 @@ import { PLATFORMS } from "@/components/content/platforms";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { db } from "@/lib/dataClient";
 import { useAuth } from "@/lib/AuthContext";
+import { INTAKE_MODES, intakeMode, planUsage, portalLabel, suggestStraightToTask } from "@/lib/clientRequests";
+
+const INTAKE_FIELDS = ["intake_mode", "intake_staff_id", "intake_project_id", "intake_days", "intake_monthly_jobs"];
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 import { useSharedList } from "@/lib/sharedLists";
 import { customerAccountEmails, splitInvitationHistory } from "@/lib/invitationHistory";
@@ -56,9 +59,15 @@ const EMPTY_FORM = {
   supported_platforms: [],
   account_manager_id: "",
   is_own_company: false,
+  // "When this client sends work" (admins only). Empty mode means Ask me first.
+  intake_mode: "ask",
+  intake_staff_id: "",
+  intake_project_id: "",
+  intake_days: "",
+  intake_monthly_jobs: "",
 };
 
-export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false, ownCompany = null }) {
+export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false, ownCompany = null, portalStatus = "" }) {
   const { toast } = useToast();
   const { user } = useAuth();
   // Budgets and currency are admin-only (the database refuses staff changes).
@@ -124,6 +133,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
         supported_platforms: client.supported_platforms || [],
         account_manager_id: client.account_manager_id || "",
         is_own_company: client.is_own_company === true,
+        intake_mode: intakeMode(client),
+        intake_staff_id: client.intake_staff_id || "",
+        intake_project_id: client.intake_project_id || "",
+        intake_days: client.intake_days ?? "",
+        intake_monthly_jobs: client.intake_monthly_jobs ?? "",
       });
     } else {
       setForm(EMPTY_FORM);
@@ -251,6 +265,16 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       delete data.billing_address;
       delete data.tax_id;
       delete data.is_own_company;
+      for (const field of INTAKE_FIELDS) delete data[field];
+    } else {
+      const days = String(form.intake_days ?? "").trim();
+      const jobs = String(form.intake_monthly_jobs ?? "").trim();
+      if ((days && !/^\d{1,3}$/.test(days)) || (jobs && (!/^\d{1,4}$/.test(jobs) || Number(jobs) < 1))) {
+        toast({ title: "Check \u201cWhen this client sends work\u201d", description: "Days to finish and jobs each month must be whole numbers (jobs at least 1), or empty.", variant: "destructive" });
+        return;
+      }
+      data.intake_days = days;
+      data.intake_monthly_jobs = jobs;
     }
     setSaving(true);
     try {
@@ -448,6 +472,10 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
             </div>
           )}
 
+          {isAdmin && (
+            <IntakeSection form={form} set={set} users={users} client={client} open={open} />
+          )}
+
           {/* Website */}
           <div className="grid gap-1.5">
             <Label>Website</Label>
@@ -593,8 +621,11 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
           {showCustomerInvitations && client && (
             <section className="grid gap-3 rounded-lg border border-border p-3">
               <div>
-                <h3 className="text-sm font-semibold">Customer portal access</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Invite customers to this Client’s private portal. The first accepted invitation becomes the account owner.</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold">Customer portal (optional)</h3>
+                  {portalStatus && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{portalLabel(portalStatus)}</span>}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">Most clients never need one: they send work by the request link or WhatsApp. If you want, invite them to a private portal. The first accepted invitation becomes the account owner.</p>
               </div>
               {portalClient?.id ? (
                 <>
@@ -628,7 +659,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                       {showInvitationHistory ? "Hide history" : `Show history (${invitationLists.history.length})`}
                     </Button>
                   )}
-                  {!loadingInvitations && invitations.length === 0 && <p className="text-xs text-muted-foreground">No portal accounts or invitations yet.</p>}
+                  {!loadingInvitations && invitations.length === 0 && <p className="text-xs text-muted-foreground">No portal. Nothing more is needed.</p>}
                   <div className="border-t pt-3">
                     <h4 className="text-sm font-semibold">Legal and billing change requests</h4>
                     {loadingProfileChanges ? <p className="mt-2 text-xs text-muted-foreground">Loading requests…</p> : profileChangeRequests.length ? (
@@ -670,5 +701,66 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** "When this client sends work" (admins only). */
+function IntakeSection({ form, set, users, client, open }) {
+  const [projects, setProjects] = useState([]);
+  const [intakes, setIntakes] = useState([]);
+  useEffect(() => {
+    if (!open || !client?.id) { setProjects([]); setIntakes([]); return undefined; }
+    let active = true;
+    db.entities.Project.filter({ client_id: client.id }).then((result) => { if (active) setProjects(result.items || []); }, () => {});
+    db.entities.RequestIntake.filter({ client_id: client.id }, { limit: 1000 }).then((result) => { if (active) setIntakes(result.items || []); }, () => {});
+    return () => { active = false; };
+  }, [open, client?.id]);
+  const plan = client?.id ? planUsage({ ...client, intake_monthly_jobs: form.intake_monthly_jobs }, intakes) : null;
+  const staffChoices = users.filter((member) => member.role !== "customer" && (member.status || "active") === "active");
+  return (
+    <fieldset className="grid gap-3 rounded-lg border border-border p-3">
+      <legend className="px-1 text-sm font-semibold">When this client sends work</legend>
+      <div className="grid gap-2" role="radiogroup" aria-label="When this client sends work">
+        {INTAKE_MODES.map((mode) => (
+          <label key={mode.value} className="flex min-h-11 items-start gap-3 text-sm">
+            <input type="radio" name="intake_mode" className="mt-1 h-4 w-4 accent-emerald-600" checked={form.intake_mode === mode.value} onChange={() => set("intake_mode", mode.value)} />
+            <span><span className="font-medium">{mode.label}</span><span className="block text-xs text-muted-foreground">{mode.hint}</span></span>
+          </label>
+        ))}
+      </div>
+      {suggestStraightToTask(form) && (
+        <p role="note" className="rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+          This client is on a monthly retainer. You may want Straight to task.{" "}
+          <button type="button" className="font-medium underline" onClick={() => set("intake_mode", "task")}>Use Straight to task</button>
+        </p>
+      )}
+      {form.intake_mode === "task" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="intake-staff">Staff member</Label>
+            <select id="intake-staff" className="h-11 rounded-md border bg-background px-3 text-sm" value={form.intake_staff_id} onChange={(event) => set("intake_staff_id", event.target.value)}>
+              <option value="">Nobody yet (I will choose)</option>
+              {staffChoices.map((member) => <option key={member.id} value={member.id}>{member.full_name || member.email}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="intake-project">Project (optional)</Label>
+            <select id="intake-project" className="h-11 rounded-md border bg-background px-3 text-sm" value={form.intake_project_id} onChange={(event) => set("intake_project_id", event.target.value)}>
+              <option value="">No project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="intake-days">Days to finish, if no date is given</Label>
+            <Input id="intake-days" inputMode="numeric" value={form.intake_days} onChange={(event) => set("intake_days", event.target.value)} placeholder="For example 3" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="intake-jobs">Jobs included each month (optional)</Label>
+            <Input id="intake-jobs" inputMode="numeric" value={form.intake_monthly_jobs} onChange={(event) => set("intake_monthly_jobs", event.target.value)} placeholder="No limit" />
+            {plan && <p className="text-xs text-muted-foreground">{plan.label}</p>}
+          </div>
+        </div>
+      )}
+    </fieldset>
   );
 }
