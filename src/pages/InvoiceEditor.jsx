@@ -24,7 +24,7 @@ import { usePaymentActions } from "@/components/invoices/usePaymentActions";
 import ConvertAdvanceDialog from "@/components/invoices/ConvertAdvanceDialog";
 import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
 import UnbilledTimePanel from "@/components/invoices/UnbilledTimePanel";
-import { syncInvoicedTime, timeLinesWithoutRate } from "@/lib/invoicedTime";
+import { TimeProblemError, syncInvoicedTime, timeIdsOnLines, timeLinesWithoutRate, timeProblemMessage, timeProblems } from "@/lib/invoicedTime";
 import { convertProblem, unrecordedAdvance } from "@/lib/advanceConvert";
 import { canReviseOrCancel, deleteDraftConfirmation, deleteDraftInvoice } from "@/lib/invoiceActions";
 import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
@@ -502,13 +502,19 @@ export default function InvoiceEditor() {
     }
   };
 
-  /** Link the time the lines bill, and release time whose line was removed. */
+  /**
+   * Link the time the lines bill, and release time whose line was removed.
+   * Returns the message to show when a line has time this invoice cannot bill,
+   * or the link failed; "" when all is well.
+   */
   const linkTime = async (saved, items) => {
     try {
-      await syncInvoicedTime(saved, items || [], { db });
+      await syncInvoicedTime(saved, items || [], { db, revisesInvoiceId: saved.revises_invoice_id || form.revises_invoice_id || "" });
+      return "";
     } catch (timeError) {
       console.error("Invoiced time could not be updated:", timeError);
-      toast({ title: "Time not marked as invoiced", description: `${timeError?.message || "Please save again."} The invoice itself was saved.`, variant: "destructive" });
+      if (timeError instanceof TimeProblemError) return timeError.message;
+      return `The time on this invoice could not be marked as invoiced: ${timeError?.message || "please try again"}. The invoice was saved as it is.`;
     }
   };
 
@@ -536,7 +542,8 @@ export default function InvoiceEditor() {
       }
       const saved = await write(data);
       afterSave(saved);
-      if (!isTemplate && !locked) await linkTime(saved, data.items);
+      const timeProblem = !isTemplate && !locked ? await linkTime(saved, data.items) : "";
+      if (timeProblem) setError(timeProblem);
       toast({ title: isTemplate ? "Template saved" : "Invoice saved", description: isTemplate ? saved.template_name : displayNumber(saved) });
     } catch (saveError) {
       console.error("Invoice save failed:", saveError);
@@ -550,6 +557,17 @@ export default function InvoiceEditor() {
     if (busy || saving) return;
     const problem = sendProblem();
     if (problem) { setError(problem); return; }
+    // Time already billed elsewhere is never sent again: check the latest entries first.
+    const billsTime = !proforma && timeIdsOnLines(form.items).length > 0;
+    if (billsTime) {
+      try {
+        const problems = await timeProblems({ invoiceId: record?.id || "", revisesInvoiceId: form.revises_invoice_id, items: form.items, db });
+        if (problems.length) { setError(timeProblemMessage(problems)); return; }
+      } catch (checkError) {
+        setError(`The time on this invoice could not be checked: ${checkError?.message || "please try again"}. It was not sent.`);
+        return;
+      }
+    }
     // Time lines without a rate bill nothing: say so before the invoice is sent.
     const unpriced = timeLinesWithoutRate(form.items);
     if (unpriced.length && !(await confirmAction({
@@ -569,7 +587,26 @@ export default function InvoiceEditor() {
     const series = proforma ? "proforma" : "invoice";
     const prefix = proforma ? settings.proforma_prefix : settings.invoice_prefix;
     const getNumber = () => nextInvoiceNumber({ series, prefix, issueDate: form.issue_date });
+    // Saves to this invoice; after the first save (a new one) it is that record.
+    let current = record;
+    const save = async (data) => {
+      const saved = current?.id ? await db.entities.Invoice.update(current.id, data, { base: current }) : await db.entities.Invoice.create(data);
+      current = saved;
+      return saved;
+    };
     try {
+      if (billsTime) {
+        // Link the time while it is still a draft: if that fails, or another
+        // invoice took the time meanwhile, it is not sent.
+        const draftData = buildData({ status: "draft" });
+        const draft = await save(draftData);
+        const timeProblem = await linkTime(draft, draftData.items);
+        if (timeProblem) {
+          afterSave(draft);
+          setError(timeProblem);
+          return;
+        }
+      }
       // Older invoices keep the number they already have.
       const keptNumber = record?.invoice_number || "";
       let data = buildData({
@@ -586,12 +623,12 @@ export default function InvoiceEditor() {
       });
       let saved;
       try {
-        saved = await write(data);
+        saved = await save(data);
       } catch (saveError) {
         // Someone took the number at the same moment: take the next one, once.
         if (keptNumber || !isNumberTaken(saveError)) throw saveError;
         data = { ...data, invoice_number: await getNumber() };
-        saved = await write(data);
+        saved = await save(data);
       }
       if (form.revises_invoice_id) {
         try {
@@ -604,14 +641,19 @@ export default function InvoiceEditor() {
         }
       }
       afterSave(saved);
-      await linkTime(saved, data.items);
+      // A revision: the original's time has just moved here; release any whose line was removed.
+      if (billsTime && form.revises_invoice_id) {
+        const timeProblem = await linkTime(saved, data.items);
+        if (timeProblem) toast({ title: "Check the time on this invoice", description: timeProblem, variant: "destructive" });
+      }
       toast({ title: "Marked as sent", description: `${saved.invoice_number}, sent on ${formatDate(saved.sent_date)}.` });
     } catch (sendError) {
       console.error("Mark as sent failed:", sendError);
       if (sendError instanceof NumberingNotReadyError && dirty) {
         // Keep the work: save it as a draft, then explain.
-        try { afterSave(await write(buildData({ status: "draft" }))); } catch { /* the message below still applies */ }
+        try { afterSave(await save(buildData({ status: "draft" }))); } catch { /* the message below still applies */ }
       }
+      if (current && current !== record) afterSave(current);
       setError(sendError?.message || "The invoice could not be marked as sent. Please try again.");
     } finally {
       setBusy("");

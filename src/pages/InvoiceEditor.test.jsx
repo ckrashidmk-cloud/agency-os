@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   deletes: [],
   // (name, data) => an error to throw, as the database would, or null.
   createError: null,
+  // (name, id, patch) => an error to throw, or null.
+  updateError: null,
 }));
 
 vi.mock("@/lib/supabaseClient", () => ({ supabase: { rpc: (...args) => mocks.rpc(...args) }, isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
@@ -35,6 +37,8 @@ vi.mock("@/lib/dataClient", () => {
       return record;
     },
     update: async (id, patch) => {
+      const refused = mocks.updateError?.(name, id, patch);
+      if (refused) throw new Error(refused);
       const record = { ...(mocks.store[`${name}:${id}`] || { id }), ...patch, id };
       mocks.store[`${name}:${id}`] = record;
       mocks.updates.push([name, id, patch]);
@@ -51,6 +55,8 @@ vi.mock("@/hooks/useLookups", () => {
   const clients = [
     { id: "c-in", company_name: "Kochi Foods", billing_address: "MG Road, Kochi", tax_id: "32AAAAA0000A1Z5" },
     { id: "c-ae", company_name: "Dubai Gold", currency: "AED" },
+    // As the client form saves an hourly client in the workspace currency.
+    { id: "c-hr", company_name: "Hourly Studio", budget_type: "hourly", budget_amount: 150, currency: null },
   ];
   return { useLookups: () => ({ clients, clientMap: Object.fromEntries(clients.map((c) => [c.id, c])), users: [], projects: [], userMap: {}, projectMap: {}, loaded: true }) };
 });
@@ -108,6 +114,7 @@ beforeEach(() => {
   mocks.updates = [];
   mocks.deletes = [];
   mocks.createError = null;
+  mocks.updateError = null;
   mocks.rpc.mockReset();
   mocks.rpc.mockResolvedValue({ data: "INV/2026-27/0001", error: null });
 });
@@ -610,4 +617,111 @@ describe("unbilled time on an invoice", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(lastInvoiceWrite()).toBeUndefined();
   }, 30000);
+});
+
+describe("time billed only once", () => {
+  const log = (id, extra = {}) => ({ id, task_id: "t1", is_billable: true, duration_minutes: 120, start_time: "2026-12-02T09:00:00Z", end_time: "2026-12-02T11:00:00Z", ...extra });
+  const timeDraft = (id, extra = {}) => ({
+    id, status: "draft", invoice_type: "invoice", client_id: "c-in", issue_date: todayISO(), due_days: 7, currency: "INR",
+    items: [{ description: "Brand kit: time worked", unit: "hours", quantity: 2, rate: 1000, amount: 2000, time_log_ids: ["l1"] }],
+    subtotal: 2000, total_amount: 2000, balance_due: 2000, ...extra,
+  });
+  beforeEach(() => {
+    mocks.store["Task:t1"] = { id: "t1", title: "Brand kit", client_id: "c-in" };
+    mocks.store["Task:t2"] = { id: "t2", title: "Retainer hours", client_id: "c-hr" };
+  });
+
+  it("fills the hourly rate from the client's budget_amount (150)", async () => {
+    mocks.store["TimeLog:h1"] = log("h1", { task_id: "t2" });
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await choose(user, "Client", "Hourly Studio");
+    const panel = within(await screen.findByRole("region", { name: "Unbilled time for this client" }));
+    await user.click((await panel.findAllByRole("checkbox"))[0]);
+    await user.click(panel.getByRole("button", { name: /Add 1 entry to invoice/ }));
+    expect(screen.getByDisplayValue("Retainer hours: time worked")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Rate").at(-1)).toHaveValue(150);
+    expect(screen.queryByText(/No rate yet/)).toBeNull();
+  }, 20000);
+
+  it("refuses to send when a line's time is on another invoice, and names that invoice", async () => {
+    mocks.store["Invoice:other"] = { id: "other", status: "sent", invoice_number: "INV/2026-27/0007" };
+    mocks.store["TimeLog:l1"] = log("l1", { invoice_id: "other" });
+    mocks.store["Invoice:d2"] = timeDraft("d2");
+    const user = userEvent.setup();
+    await openPage("/invoices/d2");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Item 1 (“Brand kit: time worked”): its time is already on invoice INV/2026-27/0007.");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.store["Invoice:d2"].status).toBe("draft");
+    expect(mocks.store["TimeLog:l1"].invoice_id).toBe("other");
+  }, 20000);
+
+  it("refuses to send time marked as already invoiced", async () => {
+    mocks.store["TimeLog:l1"] = log("l1", { already_invoiced: true });
+    mocks.store["Invoice:d2"] = timeDraft("d2");
+    const user = userEvent.setup();
+    await openPage("/invoices/d2");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("its time is marked as already invoiced");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  }, 20000);
+
+  it("two drafts with the same time: saving the second says the first has it, and it cannot be sent", async () => {
+    mocks.store["Invoice:d1"] = timeDraft("d1");
+    mocks.store["TimeLog:l1"] = log("l1", { invoice_id: "d1" });
+    mocks.store["Invoice:d2"] = timeDraft("d2");
+    const user = userEvent.setup();
+    await openPage("/invoices/d2");
+    fireEvent.change(screen.getByLabelText("Rate"), { target: { value: "1200" } });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("its time is already on another draft invoice");
+    expect(mocks.store["TimeLog:l1"].invoice_id).toBe("d1");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("cannot be sent until you remove or correct this line"));
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  }, 30000);
+
+  it("does not send when linking the time fails", async () => {
+    mocks.store["TimeLog:l1"] = log("l1");
+    mocks.store["Invoice:d2"] = timeDraft("d2");
+    mocks.updateError = (name, id) => (name === "TimeLog" && id === "l1" ? "permission denied" : null);
+    const user = userEvent.setup();
+    await openPage("/invoices/d2");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await confirmWith(user, "Mark as sent");
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be marked as invoiced: permission denied");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.store["Invoice:d2"].status).toBe("draft");
+  }, 20000);
+
+  it("links the time before sending, then sends", async () => {
+    mocks.store["TimeLog:l1"] = log("l1");
+    mocks.store["Invoice:d2"] = timeDraft("d2");
+    const user = userEvent.setup();
+    await openPage("/invoices/d2");
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await confirmWith(user, "Mark as sent");
+    await waitFor(() => expect(mocks.store["Invoice:d2"].status).toBe("sent"));
+    expect(mocks.store["TimeLog:l1"].invoice_id).toBe("d2");
+    const linked = mocks.updates.findIndex(([name]) => name === "TimeLog");
+    const sent = mocks.updates.findIndex(([name, , patch]) => name === "Invoice" && patch.status === "sent");
+    expect(linked).toBeLessThan(sent);
+  }, 20000);
+
+  it("a revision of the same invoice keeps its time and can be sent", async () => {
+    mocks.store["Invoice:orig"] = timeDraft("orig", { status: "sent", invoice_number: "INV/2026-27/0001", sent_date: todayISO() });
+    mocks.store["TimeLog:l1"] = log("l1", { invoice_id: "orig" });
+    const user = userEvent.setup();
+    await openPage("/invoices/new?copy=orig&mode=revise");
+    expect(screen.getByDisplayValue("Brand kit: time worked")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    await confirmWith(user, "Mark as sent");
+    await waitFor(() => expect(mocks.store["Invoice:orig"].status).toBe("cancelled"));
+    const revised = Object.values(mocks.store).find((record) => record.revises_invoice_id === "orig");
+    expect(revised.status).toBe("sent");
+    expect(mocks.store["Invoice:orig"].replaced_by_invoice_id).toBe(revised.id);
+    // Only one invoice was made: the draft saved first is the one that was sent.
+    expect(mocks.creates.filter(([name]) => name === "Invoice")).toHaveLength(1);
+  }, 20000);
 });
