@@ -67,6 +67,10 @@ const EMPTY_FORM = {
   intake_monthly_jobs: "",
 };
 
+const INVITE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The invitation boxes belong to no form, so the browser never checks them on Save, and Enter does nothing. */
+const OUTSIDE_SAVE = { form: "client-portal-invitation", onKeyDown: (event) => { if (event.key === "Enter") event.preventDefault(); } };
+
 export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false, ownCompany = null, portalStatus = "" }) {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -85,6 +89,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
   const [newBudgetType, setNewBudgetType] = useState("");
   const [portalClient, setPortalClient] = useState(client);
   const [invitationEmail, setInvitationEmail] = useState("");
+  const [invitationError, setInvitationError] = useState("");
   const [invitationName, setInvitationName] = useState("");
   const [invitations, setInvitations] = useState([]);
   // Revoked ones, and expired or failed ones replaced by a newer invitation or an account, are history.
@@ -291,14 +296,21 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   const inviteCustomer = async () => {
     if (!portalClient?.id || sendingInvitation) return;
+    // Checked only here: the invitation boxes are optional and never stop Save Changes.
+    const email = invitationEmail.trim();
+    if (!INVITE_EMAIL.test(email)) {
+      setInvitationError(email ? "Enter a full email address, like name@company.in." : "Enter the customer's email address.");
+      return;
+    }
+    setInvitationError("");
     const clientName = portalClient.company_name || portalClient.name || "this client";
-    if (!(await confirmInvitation({ email: invitationEmail, name: invitationName, client: clientName }))) return;
+    if (!(await confirmInvitation({ email, name: invitationName.trim(), client: clientName }))) return;
     setSendingInvitation(true);
     try {
       const result = await customerPortalService.sendInvitation({
         client_record_id: portalClient.id,
-        email: invitationEmail,
-        full_name: invitationName,
+        email,
+        full_name: invitationName.trim(),
       });
       if (result?.invitation) setInvitations((current) => [result.invitation, ...current]);
       setInvitationEmail("");
@@ -630,9 +642,10 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               {portalClient?.id ? (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-name">Customer name</Label><Input id="portal-invite-name" name="portal-invite-name" {...NO_AUTOFILL} value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
-                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-email">Email</Label><Input id="portal-invite-email" name="portal-invite-email" type="email" {...NO_AUTOFILL} value={invitationEmail} onChange={(event) => setInvitationEmail(event.target.value)} required /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-name">Customer name</Label><Input id="portal-invite-name" name="portal-invite-name" {...NO_AUTOFILL} {...OUTSIDE_SAVE} value={invitationName} onChange={(event) => setInvitationName(event.target.value)} maxLength={100} /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="portal-invite-email">Email</Label><Input id="portal-invite-email" name="portal-invite-email" type="text" inputMode="email" {...NO_AUTOFILL} {...OUTSIDE_SAVE} value={invitationEmail} onChange={(event) => { setInvitationEmail(event.target.value); setInvitationError(""); }} aria-invalid={invitationError ? true : undefined} aria-describedby={invitationError ? "portal-invite-error" : undefined} /></div>
                   </div>
+                  {invitationError && <p id="portal-invite-error" role="alert" className="text-xs text-destructive">{invitationError}</p>}
                   <Button type="button" onClick={inviteCustomer} disabled={sendingInvitation || !invitationEmail.trim()}>
                     {sendingInvitation ? "Sending invitation..." : "Send customer invitation"}
                   </Button>

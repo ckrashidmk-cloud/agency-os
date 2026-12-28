@@ -202,6 +202,29 @@ describe("Worth it?", () => {
     expect(dubai.hours).toBe(995);
     expect(dubai.rate).toBeCloseTo(10000 / (995 / 60), 2);
   });
+  it("our own company is kept apart from the clients, in both reports, and the totals are the same", () => {
+    const money = { ...DATA, incomeEntries: [{ id: "i1", client_id: "dubai", amount: 10000, date_received: "2026-12-24", currency: "INR" }], invoices: [], expenses: [] };
+    const inputs = reportInputs(money);
+    const profit = clientProfit(inputs, WEEK);
+    const clients = profit.sections.find((section) => section.key === "clients");
+    const own = profit.sections.find((section) => section.key === "own");
+    expect(clients.rows.map((row) => row.client)).not.toContain("Pumpk");
+    expect(own.title).toBe("Our own company");
+    expect(own.rows.map((row) => row.client)).toEqual(["Pumpk"]);
+    const worth = worthIt(inputs, WEEK);
+    expect(worth.sections[0].rows.map((row) => row.client)).not.toContain("Pumpk");
+    const ownWorth = worth.sections.find((section) => section.title === "Our own company");
+    expect(ownWorth.rows[0]).toMatchObject({ client: "Pumpk", hours: own.rows[0].minutes });
+    // Moving the row changes no figure: every staff cost and fee is still counted once.
+    const sum = (rows, key) => rows.reduce((total, row) => total + row[key].value, 0);
+    const allProfit = [...clients.rows, ...own.rows];
+    const allWorth = [...worth.sections[0].rows, ...ownWorth.rows];
+    expect(sum(allWorth, "staff")).toBeCloseTo(sum(allProfit, "staff"), 2);
+    expect(sum(allWorth, "fee")).toBe(10000);
+    // The client filter still finds it.
+    expect(worthIt(inputs, WEEK, { clientId: "pumpk" }).sections.find((section) => section.title === "Our own company").rows).toHaveLength(1);
+    expect(worthIt(inputs, WEEK, { clientId: "dubai" }).sections.some((section) => section.title === "Our own company")).toBe(false);
+  });
 });
 
 describe("staff see only their own time", () => {

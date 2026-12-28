@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { requestsChanged } from "@/lib/useNewRequestCount";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, Copy, FilePlus2, MessageCircle, Search } from "lucide-react";
 import { db } from "@/lib/dataClient";
@@ -114,6 +115,7 @@ export default function ClientRequests() {
     setBusy(key);
     try {
       await action();
+      requestsChanged();
       if (done) toast({ title: done });
       setDialog(null);
       await load();
@@ -276,7 +278,10 @@ export default function ClientRequests() {
                     <div className="mt-2 flex flex-wrap gap-2">
                       {noPortal
                         ? <Button type="button" size="sm" onClick={() => setDialog({ kind: "deliver", job })}>Deliver</Button>
-                        : <Link to={`/tasks?task=${task.id}`} className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm text-primary-foreground">Deliver in the portal</Link>}
+                        : <>
+                          <Link to={`/tasks?task=${task.id}`} className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm text-primary-foreground">Deliver in the portal</Link>
+                          <Button type="button" size="sm" variant="outline" onClick={() => setDialog({ kind: "deliver", job, portal: true })}>Already sent on WhatsApp</Button>
+                        </>}
                     </div>
                   </div>
                 )}
@@ -476,6 +481,7 @@ function ProjectDialog({ dialog, close, busy, run, projects }) {
 
 function DeliverDialog({ dialog, close, busy, run, copy }) {
   const job = dialog?.kind === "deliver" ? dialog.job : null;
+  const portal = Boolean(dialog?.portal);
   const [via, setVia] = useState("whatsapp");
   const [note, setNote] = useState("");
   useEffect(() => { if (job) { setVia("whatsapp"); setNote(""); } }, [job?.id]);
@@ -486,7 +492,9 @@ function DeliverDialog({ dialog, close, busy, run, copy }) {
         <DialogHeader><DialogTitle>Deliver to the client</DialogTitle></DialogHeader>
         {job && (
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); run(`deliver-${job.id}`, () => clientRequestService.markDelivered(job.id, via, note), "Marked as delivered"); }}>
-            <p className="text-sm text-muted-foreground">This client has no portal. Send the work yourself, then mark it as delivered.</p>
+            <p className="text-sm text-muted-foreground">{portal
+              ? "You already gave the work to the client outside the portal. Mark it as delivered so the request is closed; nothing is sent to the portal."
+              : "This client has no portal. Send the work yourself, then mark it as delivered."}</p>
             <div className="space-y-2">
               <Label htmlFor="deliver-note">Message (optional)</Label>
               <Textarea id="deliver-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={2} />

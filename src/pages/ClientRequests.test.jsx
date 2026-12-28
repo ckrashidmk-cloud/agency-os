@@ -161,6 +161,17 @@ describe("Client requests page", () => {
     expect(mocks.create).toHaveBeenCalledWith("RequestIntake", expect.objectContaining({ id: "j-new", outcome: "not_taken_up", not_now_reason: "Fully booked this month" }));
   });
 
+  it("after Not now, the menu's count is told to check again at once", async () => {
+    const changed = vi.fn();
+    window.addEventListener("agency-os:client-requests-changed", changed);
+    renderPage();
+    fireEvent.click(within(await card("Brochure")).getByRole("button", { name: "Not now" }));
+    fireEvent.change(await screen.findByLabelText("Reason"), { target: { value: "Fully booked" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Close request" })); });
+    expect(changed).toHaveBeenCalledTimes(1);
+    window.removeEventListener("agency-os:client-requests-changed", changed);
+  });
+
   it("no portal: Client accepted, with how they answered and a note; Copy quote for WhatsApp", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: /Quoted/ }));
@@ -202,6 +213,18 @@ describe("Client requests page", () => {
     expect(within(poster).getByText("The task is done. Deliver to the client?")).toBeInTheDocument();
     expect(within(poster).getByRole("link", { name: "Deliver in the portal" })).toHaveAttribute("href", "/tasks?task=t-done");
     expect(within(poster).getByText(/Ravi:/)).toBeInTheDocument();
+  });
+
+  it("with a portal: Already sent on WhatsApp marks it delivered without the portal", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /In progress/ }));
+    const poster = await card("Poster");
+    expect(within(poster).getByRole("link", { name: "Deliver in the portal" })).toBeInTheDocument();
+    fireEvent.click(within(poster).getByRole("button", { name: "Already sent on WhatsApp" }));
+    expect(await screen.findByText(/You already gave the work to the client outside the portal/)).toBeInTheDocument();
+    expect(screen.getByLabelText("How did you send it?")).toHaveValue("whatsapp");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Mark as delivered" })); });
+    expect(mocks.service.markDelivered).toHaveBeenCalledWith("j-done", "whatsapp", "");
   });
 
   it("no portal: Deliver offers a WhatsApp message to copy and marks it delivered; never 'portal'", async () => {

@@ -20,6 +20,7 @@ import { countsInTotals, displayNumber, financialYear, round2, storedTotals } fr
 import { AGEING_BUCKETS, buildStatements } from "@/lib/statements";
 import { calculateHourlyRate } from "@/lib/staffRates";
 import { taskClientId } from "@/lib/taskClient";
+import { isOwnCompany } from "@/lib/ownCompany";
 import { formatExpenseCategory } from "@/lib/expenseCategories";
 import { monthLabel, statutoryOwed } from "@/lib/payroll";
 import { closedOn, leadName, leadStage, leadsBySource, stageLabel } from "@/lib/leads";
@@ -554,39 +555,53 @@ export function clientProfit(inputs, range) {
     entry.staff.push(timeRow(log, task, userName(user), cost));
     entry.staffBase += cost;
   }
-  const list = [...rows.values()]
+  const all = [...rows.values()]
     .map((entry) => ({ ...entry, profit: round2(entry.incomeBase - entry.expensesBase - entry.staffBase) }))
     .sort((a, b) => b.profit - a.profit);
+  // Our own company is work for the agency itself, not a client: it gets its own section.
+  const own = (entry) => isOwnCompany(inputs.clientMap[entry.clientId]);
+  const list = all.filter((entry) => !own(entry));
+  const ownList = all.filter(own);
+  const columns = [
+    { key: "client", label: "Client" },
+    { key: "income", label: "Income (without tax)", type: MONEY },
+    { key: "expenses", label: "Linked expenses", type: MONEY },
+    { key: "staff", label: "Staff cost", type: MONEY },
+    { key: "profit", label: "Profit", type: MONEY },
+    { key: "note", label: "Note" },
+  ];
+  const shape = (entry) => ({
+    // Not printed: for "Worth it?", which reads these same rows.
+    clientId: entry.clientId,
+    minutes: entry.minutes,
+    client: clientName(inputs.clientMap, entry.clientId),
+    income: cell(entry.incomeBase, entry.income),
+    expenses: cell(entry.expensesBase, entry.expenses),
+    staff: cell(entry.staffBase, entry.staff),
+    profit: cell(entry.profit, [...entry.income, ...entry.expenses, ...entry.staff]),
+    note: entry.noCost.size
+      ? `Incomplete: no staff cost set for ${[...entry.noCost].map(([name, hours]) => `${name} (${hours} h)`).join(", ")}`
+      : "",
+  });
   return {
     id: "client-profit",
     title: "Client profit",
     sections: [
       {
+        key: "clients",
         title: "Income less linked expenses and staff time cost",
-        columns: [
-          { key: "client", label: "Client" },
-          { key: "income", label: "Income (without tax)", type: MONEY },
-          { key: "expenses", label: "Linked expenses", type: MONEY },
-          { key: "staff", label: "Staff cost", type: MONEY },
-          { key: "profit", label: "Profit", type: MONEY },
-          { key: "note", label: "Note" },
-        ],
-        rows: list.map((entry) => ({
-          // Not printed: for "Worth it?", which reads these same rows.
-          clientId: entry.clientId,
-          minutes: entry.minutes,
-          client: clientName(inputs.clientMap, entry.clientId),
-          income: cell(entry.incomeBase, entry.income),
-          expenses: cell(entry.expensesBase, entry.expenses),
-          staff: cell(entry.staffBase, entry.staff),
-          profit: cell(entry.profit, [...entry.income, ...entry.expenses, ...entry.staff]),
-          note: entry.noCost.size
-            ? `Incomplete: no staff cost set for ${[...entry.noCost].map(([name, hours]) => `${name} (${hours} h)`).join(", ")}`
-            : "",
-        })),
+        columns,
+        rows: list.map(shape),
         note: "Linked expenses are expenses on a project of that client. Staff cost is hours times each person's hourly rate, as on Projects.",
         empty: "No income, linked expenses or time in this period.",
       },
+      ownList.length ? {
+        key: "own",
+        title: "Our own company",
+        columns,
+        rows: ownList.map(shape),
+        note: "Work for the agency itself. It is not a client, so it is kept apart from the list above.",
+      } : null,
       noCostPeople.size ? {
         title: "No staff cost set",
         warning: true,

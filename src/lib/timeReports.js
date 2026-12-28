@@ -498,37 +498,39 @@ export function dailyHourly(data, range, filters = {}, { today = todayISO(), tim
  */
 export function worthIt(inputs, range, filters = {}) {
   const profit = clientProfit(inputs, range);
-  const main = profit.sections[0];
-  const rows = main.rows
-    .filter((row) => !filters.clientId || (filters.clientId === NO_CLIENT ? !row.clientId : row.clientId === filters.clientId))
-    .map((row) => {
-      const fee = row.income.value;
-      const minutes = row.minutes || 0;
+  const pick = (row) => !filters.clientId || (filters.clientId === NO_CLIENT ? !row.clientId : row.clientId === filters.clientId);
+  const shape = (row) => {
+    const fee = row.income.value;
+    const minutes = row.minutes || 0;
+    return {
+      client: row.client,
+      fee: row.income,
+      hours: minutes,
+      rate: minutes ? Math.round((fee / (minutes / 60)) * 100) / 100 : "",
+      staff: row.staff,
+      expenses: row.expenses,
+      profit: row.profit,
+      note: row.note,
+    };
+  };
+  const columns = [col("client", "Client"), col("fee", "Fee received (without tax)", "money"), col("hours", "Hours", DURATION), col("rate", "Real rate per hour", "money"), col("staff", "Staff cost", "money"), col("expenses", "Linked expenses", "money"), col("profit", "Profit", "money"), col("note", "Note")];
+  const sections = profit.sections.map((section) => {
+    if (section.key === "clients") {
       return {
-        client: row.client,
-        fee: row.income,
-        hours: minutes,
-        rate: minutes ? Math.round((fee / (minutes / 60)) * 100) / 100 : "",
-        staff: row.staff,
-        expenses: row.expenses,
-        profit: row.profit,
-        note: row.note,
-      };
-    });
-  return {
-    id: "worth-it",
-    title: "Worth it?",
-    sections: [
-      {
         title: "What each client brings in for the time",
-        columns: [col("client", "Client"), col("fee", "Fee received (without tax)", "money"), col("hours", "Hours", DURATION), col("rate", "Real rate per hour", "money"), col("staff", "Staff cost", "money"), col("expenses", "Linked expenses", "money"), col("profit", "Profit", "money"), col("note", "Note")],
-        rows,
+        columns,
+        rows: section.rows.filter(pick).map(shape),
         note: "The same figures as the Client profit report. Real rate per hour is the fee received divided by the hours spent. Profit is the fee less linked expenses and staff cost.",
         empty: "No income or time in this period.",
-      },
-      ...profit.sections.slice(1),
-    ],
-  };
+      };
+    }
+    if (section.key === "own") {
+      const rows = section.rows.filter(pick).map(shape);
+      return rows.length ? { title: "Our own company", columns, rows, note: section.note } : null;
+    }
+    return section;
+  }).filter(Boolean);
+  return { id: "worth-it", title: "Worth it?", sections };
 }
 
 // --- 7. The monthly client report ---------------------------------------------------------------

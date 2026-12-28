@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { requireSupabase } from "@/lib/supabaseClient";
 
 export const COUNT_EVERY_MS = 60000;
+const CHANGED = "agency-os:client-requests-changed";
+
+/** Call after a request changes on this page, so the menu count updates at once. */
+export function requestsChanged() {
+  window.dispatchEvent(new Event(CHANGED));
+}
 
 /** How many client requests are New (sent, nothing decided yet). One small count, no rows. */
 export async function countNewRequests() {
@@ -16,7 +22,7 @@ export async function countNewRequests() {
 
 /**
  * The count for the menu: checked on opening, on each page change, every minute
- * while the tab is visible, and on coming back. A failed check keeps the last count.
+ * while the tab is visible, on coming back, and straight after a request changes. A failed check keeps the last count.
  */
 export function useNewRequestCount(enabled, pathname) {
   const [count, setCount] = useState(0);
@@ -30,7 +36,8 @@ export function useNewRequestCount(enabled, pathname) {
     check();
     const timer = window.setInterval(check, COUNT_EVERY_MS);
     document.addEventListener("visibilitychange", check);
-    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+    window.addEventListener(CHANGED, check);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", check); window.removeEventListener(CHANGED, check); };
   }, [enabled, pathname]);
   return enabled ? count : 0;
 }
