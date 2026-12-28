@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { findOverlap, overlapMessage, timerError } from "@/lib/timerService";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +24,7 @@ import {
  * edit is added to the entry's history (who, when, old and new value, reason).
  */
 export default function TimeEntryDialog({
-  open, onOpenChange, log = null, tasks = [], users = [], isAdmin = false, currentUser,
+  open, onOpenChange, log = null, tasks = [], users = [], isAdmin = false, currentUser, logs = [],
   defaultBillable = () => true, taskName = (id) => id, userName = (id) => id, taskLabel = (task) => task.title || "Untitled task", onSaved,
 }) {
   const [form, setForm] = useState(() => entryForm(null, { userId: currentUser?.id }));
@@ -68,10 +69,18 @@ export default function TimeEntryDialog({
       confirmLabel: "Yes, save it",
       cancelLabel: "Change it",
     }))) return;
+    const data = { ...patch, user_id: isAdmin ? patch.user_id : currentUser?.id };
+    // No overlapping time for the same person (the database checks again). A save that
+    // leaves the person and the times as they were is not checked, as in the database.
+    const timesChanged = !editing || log.user_id !== data.user_id || log.start_time !== data.start_time || log.end_time !== data.end_time;
+    const clash = timesChanged ? findOverlap(logs, { id: log?.id, ...data }) : null;
+    if (clash) {
+      setError(overlapMessage(clash, { near: data.start_time, person: userName(data.user_id), you: data.user_id === currentUser?.id, taskTitle: taskName(clash.task_id) }));
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      const data = { ...patch, user_id: isAdmin ? patch.user_id : currentUser?.id };
       if (editing) {
         const entry = historyEntry(log, entryChanges(log, data), { reason, by: currentUser?.full_name || currentUser?.email || currentUser?.id || "" });
         await db.entities.TimeLog.update(log.id, data, {
@@ -87,7 +96,8 @@ export default function TimeEntryDialog({
       onSaved?.();
     } catch (saveError) {
       // The form stays open with what was typed.
-      setError(actionErrorMessage(editing ? "save the changes" : "save this time entry", saveError));
+      const refused = timerError(saveError);
+      setError(refused?.kind === "overlap" || refused?.kind === "running" ? refused.message : actionErrorMessage(editing ? "save the changes" : "save this time entry", saveError));
     } finally {
       setSaving(false);
     }

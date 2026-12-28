@@ -26,8 +26,9 @@ describe("client requests migration", () => {
   const portal = read("20261115000000_customer_portal_release_1.sql");
   const code = strip(sql);
 
-  it("is the latest migration", () => {
-    expect(readdirSync(dir).filter((name) => name.endsWith(".sql")).sort().at(-1)).toBe(CLIENT_REQUESTS_MIGRATION);
+  it("has the latest access rules: no later migration restates them", () => {
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > CLIENT_REQUESTS_MIGRATION);
+    for (const name of later) expect(read(name)).not.toMatch(/create policy agency_records_(select|insert|update|delete)/i);
   });
 
   it("restates the latest read, insert and update rules without losing anything", () => {

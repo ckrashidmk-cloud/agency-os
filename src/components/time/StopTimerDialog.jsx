@@ -3,16 +3,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { db } from "@/lib/dataClient";
+import { stopTimer } from "@/lib/timerService";
 import { formatDuration } from "@/lib/format";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 import { announceTimerStopped, runningMinutes, stopWithRealTime, toLocalInput } from "@/lib/forgottenTimer";
 
 /**
  * Stops a timer that ran a long time. Nothing is saved until the person enters
- * the real end time, or the hours they really worked.
+ * the real end time, or the hours they really worked. With onRealTime, the real time
+ * is handed back instead of saved (a Switch uses it, in one step with the next start).
+ * onStopped(result) gets { stopped, overlaps }.
  */
-export default function StopTimerDialog({ log, open, onOpenChange, onStopped, taskTitle = "" }) {
+export default function StopTimerDialog({ log, open, onOpenChange, onStopped, onRealTime, taskTitle = "" }) {
   const [how, setHow] = useState("end");
   const [end, setEnd] = useState("");
   const [hours, setHours] = useState("");
@@ -32,13 +34,14 @@ export default function StopTimerDialog({ log, open, onOpenChange, onStopped, ta
       : { minutes: (Number(hours) || 0) * 60 + (Number(minutes) || 0) };
     const result = stopWithRealTime(log, entered);
     if (result.error) { setError(result.error); return; }
+    if (onRealTime) { onRealTime(result.patch); return; }
     setSaving(true);
     setError("");
     try {
-      await db.entities.TimeLog.update(log.id, result.patch, { base: log });
+      const stopped = await stopTimer(log, { realEnd: result.patch.end_time, note: result.patch.timer_note || "" });
       announceTimerStopped(log.id);
       onOpenChange(false);
-      onStopped?.(result.patch);
+      onStopped?.(stopped);
     } catch (saveError) {
       setError(`${saveError?.message || "The timer could not be stopped."} It is still running; try again.`);
     } finally {
@@ -74,7 +77,7 @@ export default function StopTimerDialog({ log, open, onOpenChange, onStopped, ta
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" className="h-11 md:h-10" onClick={() => onOpenChange(false)} disabled={saving}>Cancel, keep it running</Button>
-          <Button type="button" className="h-11 md:h-10" onClick={save} disabled={saving}>{saving ? "Stopping…" : "Stop timer"}</Button>
+          <Button type="button" className="h-11 md:h-10" onClick={save} disabled={saving}>{saving ? "Stopping…" : onRealTime ? "Stop and switch" : "Stop timer"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

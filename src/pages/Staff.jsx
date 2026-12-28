@@ -1,4 +1,5 @@
 import { db } from "@/lib/dataClient";
+import WorkingNow from "@/components/staff/WorkingNow";
 import { confirmAction } from "@/components/ConfirmDialog";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
@@ -662,6 +663,9 @@ export default function Staff() {
         <StatButton label="On Leave" value={summary.leave} icon={Palmtree} tone="border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" active={dashboardStatus === "on_leave"} onClick={() => setDashboardStatus((current) => current === "on_leave" ? ALL : "on_leave")} />
         <StatButton label="Pending Invitations" value={summary.pending} icon={Mail} tone="border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100" active={dashboardStatus === "pending"} onClick={() => setDashboardStatus((current) => current === "pending" ? ALL : "pending")} />
       </SummaryRow>
+
+      {/* Who is working on what now, from the running timers. */}
+      <WorkingNow people={activeUsers.map((member) => ({ id: member.id, full_name: member.full_name || profileOf(member).full_name, email: member.email }))} />
 
       <SummaryRow label="Remote staff summary" className="sm:grid-cols-2 xl:grid-cols-4">
         <StatButton label="Total Remote Staff" value={remoteStaffCount} icon={Globe2} tone="border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" active={staffCategory === "remote"} onClick={() => setStaffCategory((current) => current === "remote" ? "all" : "remote")} />

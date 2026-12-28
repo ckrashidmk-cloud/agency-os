@@ -20,6 +20,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import SchemaCheckBanner from "@/components/SchemaCheckBanner";
 import RecurringRunner from "@/components/RecurringRunner";
 import ForgottenTimerPrompt from "@/components/time/ForgottenTimerPrompt";
+import RunningTimerBar from "@/components/time/RunningTimerBar";
 import NotificationBell from "@/components/notifications/NotificationBell";
 import { useIsPhone } from "@/components/RowActions";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -314,6 +315,8 @@ export default function Layout() {
             {user?.role === "admin" && !isDevelopmentAuthBypass && <RecurringRunner userId={user.id} enabled={isModuleEnabled("invoices")} />}
             {/* "Are you still working?" once a timer has run 8 hours, on any page. */}
             {user && !isDevelopmentAuthBypass && <ForgottenTimerPrompt />}
+            {/* Your running timer, small, at the top of every page (staff and admins). */}
+            {user && !isDevelopmentAuthBypass && <RunningTimerBar user={user} />}
             <PageErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Outlet /></Suspense></PageErrorBoundary>
           </div>
         </main>

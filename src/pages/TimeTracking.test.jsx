@@ -27,6 +27,12 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+// The database as it was before 20270118000000: no timer functions, so the app saves
+// timers the old way (the fallback that old pages also use).
+vi.mock("@/lib/supabaseClient", async (importOriginal) => ({
+  ...(await importOriginal()),
+  requireSupabase: () => ({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) }),
+}));
 vi.mock("@/lib/dataClient", () => ({
   db: {
     entities: {
@@ -145,7 +151,7 @@ describe("long-running timer", () => {
     expect(notice).toHaveTextContent("running for 5h");
     expect(mocks.update).not.toHaveBeenCalled();
     await user.click(within(notice).getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: expect.any(Number) })));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: expect.any(Number) }), { base: expect.objectContaining({ id: "run" }) }));
   });
 
   it("does not ask before 4 hours", async () => {
@@ -195,7 +201,7 @@ describe("a timer that ran 8 hours or more", () => {
     mocks.update.mockResolvedValue({});
     render(<TimeTracking />, { wrapper: MemoryRouter });
     await userEvent.click((await screen.findAllByRole("button", { name: /^Stop/ }))[0]);
-    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("run", expect.objectContaining({ end_time: expect.any(String) })));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("run", expect.objectContaining({ end_time: expect.any(String) }), { base: expect.objectContaining({ id: "run" }) }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -215,7 +221,8 @@ describe("Edit a time entry", () => {
   beforeEach(() => {
     mocks.logs = [
       { ...DONE_LOGS[0], start_time: local("09:00"), end_time: local("10:00"), is_billable: true },
-      { ...DONE_LOGS[1], start_time: local("10:30"), end_time: local("11:00") },
+      // Later in the day, so moving the first entry's end to 11:00 overlaps nothing.
+      { ...DONE_LOGS[1], start_time: local("12:30"), end_time: local("13:00") },
     ];
     mocks.update.mockResolvedValue({});
   });
