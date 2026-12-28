@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { currencyCode, currencyLabel } from "@/lib/format";
 import { currencyForClient, exchangeFields, recordCurrency } from "@/lib/money";
 import ExchangeRateFields from "@/components/ExchangeRateFields";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const STATUSES = ["planning", "active", "on_hold", "completed"];
 const NO_CLIENT = "__none__";
@@ -23,10 +24,11 @@ export default function ProjectDialog({ open, onOpenChange, project, clients = [
   const [form, setForm] = useState({ name: "", client_id: "", status: "planning", budget: "", start_date: "", end_date: "", description: "" });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  useEffect(() => {
+  // Filled when it opens or another project is chosen, never while typing.
+  useFillOnOpen(open, project?.id || "", () => {
     if (project) setForm({ name: project.name || "", client_id: project.client_id || "", status: project.status || "planning", budget: project.budget ?? "", start_date: project.start_date || "", end_date: project.end_date || "", description: project.description || "", rate: project.exchange_rate ? String(project.exchange_rate) : "", base: project.base_amount ? String(project.base_amount) : "" });
     else setForm({ name: "", client_id: "", status: "planning", budget: "", start_date: "", end_date: "", description: "", rate: "", base: "" });
-  }, [project, open]);
+  });
 
   // A saved project keeps its currency; a new one takes its client's. Only admins
   // send it: for staff the database fills in the client's currency itself.

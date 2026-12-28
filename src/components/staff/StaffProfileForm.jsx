@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import { StoredImage } from "@/components/StoredFile";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { Loader2, Upload, X } from "lucide-react";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_SELECTION = "__none__";
 const WORKING_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -56,15 +57,16 @@ export default function StaffProfileForm({ open, onOpenChange, user, remoteProfi
   const [saving, setSaving] = useState(false);
   const isEditing = Boolean(user?.id);
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens, another person is chosen or their remote-work profile
+  // arrives; never while typing.
+  useFillOnOpen(open, [user?.id || "", Boolean(remoteProfile)], () => {
     const profile = profileOf(user);
     setForm({ ...FIELDS, ...profile, full_name: profile.full_name || "", phone: profile.phone || "", total_working_hours: profile.total_working_hours ?? 160 });
     setRemoteWork({ ...DEFAULT_REMOTE_PROFILE, ...(remoteProfile || {}), working_days: remoteProfile?.working_days || DEFAULT_REMOTE_PROFILE.working_days });
     setSelectedClients(parseIds(profile.assigned_clients_json));
     setSelectedProjects(parseIds(profile.assigned_projects_json));
     setPhotoFile(null);
-  }, [open, user]);
+  });
 
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const setRemote = (key, value) => setRemoteWork((current) => ({ ...current, [key]: value }));

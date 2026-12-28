@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { currencyLabel, formatCurrency, formatDate, todayISO } from "@/lib/forma
 import { recordCurrency } from "@/lib/money";
 import { uploadPrivateFile } from "@/lib/fileStorage";
 import { AlreadyPaidError, METHODS, expenseIdFor, linkExpense, linkableExpenses, markPaid } from "@/lib/recurringExpenses";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_METHOD = "__no_method__";
 
@@ -27,8 +28,8 @@ export default function MarkPaidDialog({ open, onOpenChange, entry, expenses = [
   const [saving, setSaving] = useState(false);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
-  useEffect(() => {
-    if (!open || !item) return;
+  // Filled when it opens or another due date is chosen, never while typing.
+  useFillOnOpen(open && Boolean(item), entry?.key || "", () => {
     setMode("new");
     setForm({
       date: todayISO(),
@@ -39,7 +40,7 @@ export default function MarkPaidDialog({ open, onOpenChange, entry, expenses = [
       file: null,
       linkId: "",
     });
-  }, [open, entry]);
+  });
 
   if (!item) return null;
   const currency = item.currency || recordCurrency({});

@@ -10,6 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/components/ui/use-toast";
 import { ChevronDown, FileText, Plus, Trash2, Upload, X } from "lucide-react";
 import { StoredFileLink } from "@/components/StoredFile";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const STATUSES = ["todo", "in_progress", "review", "done", "blocked"];
 const PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -111,8 +112,9 @@ export default function TaskDialog({
 
   useEffect(() => () => previewUrls.forEach((url) => URL.revokeObjectURL(url)), [previewUrls]);
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another task is chosen, never while typing: a reloaded
+  // project list or a new copy of the same task must not wipe the form.
+  useFillOnOpen(open, task?.id || "", () => {
     const project = projects.find((item) => item.id === task?.project_id);
     setPersistedTaskId(task?.id || "");
     setFiles([]);
@@ -138,7 +140,15 @@ export default function TaskDialog({
       reference_links: task?.reference_links || "",
       internal_notes: task?.internal_notes || "",
     });
-  }, [task, open, projects]);
+  });
+
+  // A task with a project but no client takes the project's client, once the
+  // project list has arrived (it may come after the form opened).
+  useEffect(() => {
+    if (!open || form.client_id || !form.project_id) return;
+    const project = projects.find((item) => item.id === form.project_id);
+    if (project?.client_id) setForm((current) => (current.client_id ? current : { ...current, client_id: project.client_id }));
+  }, [open, projects, form.client_id, form.project_id]);
 
   useEffect(() => {
     if (!open || !form.workflow_stage_id || form.workflow_id) return;

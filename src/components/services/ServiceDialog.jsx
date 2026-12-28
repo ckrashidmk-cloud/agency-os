@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { db } from "@/lib/dataClient";
 import { currencyLabel } from "@/lib/format";
 import { readService } from "@/lib/recordFields";
 import { saveServiceRate } from "@/lib/serviceRates";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const CATEGORIES = ["design", "development", "marketing", "social_media", "consulting", "other"];
 const EMPTY = { name: "", category: "other", pricing_type: "fixed", default_amount: "", default_unit: "", description: "", is_active: true };
@@ -25,8 +26,9 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved, ra
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens, another service is chosen or its rate first arrives;
+  // never while typing.
+  useFillOnOpen(open, [service?.id || "", Boolean(ratesReady && rate != null)], () => {
     setError("");
     if (service) {
       const s = readService(service);
@@ -42,7 +44,7 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved, ra
     } else {
       setForm(EMPTY);
     }
-  }, [service, open, ratesReady, rate]);
+  });
 
   const categories = form.category && !CATEGORIES.includes(form.category) ? [...CATEGORIES, form.category] : CATEGORIES;
   const canSave = form.name.trim() && !saving;

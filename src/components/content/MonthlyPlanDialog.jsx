@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { PLATFORMS } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { Copy, Plus, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { fixedHolidaysForMonth, monthBounds, readImportantDates } from "@/lib/contentPlanning";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const parseObject = (value) => {
   try {
@@ -72,8 +73,9 @@ export default function MonthlyPlanDialog({
     ? PLATFORMS.filter((platform) => activeClient.supported_platforms.includes(platform.value))
     : PLATFORMS;
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens, another plan or client is chosen, or the team list first
+  // arrives (it names the assigned team); never while typing.
+  useFillOnOpen(open, [plan?.id || "", client?.id || "", users.length > 0], () => {
     setSelectedClientId(plan?.client_id || client?.id || "");
     setTargetsHint("");
     const importantDates = readImportantDates(plan);
@@ -92,7 +94,7 @@ export default function MonthlyPlanDialog({
       status: plan?.status || "planning",
       template_name: "",
     });
-  }, [open, plan, client, users]);
+  });
 
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const changeClient = (value) => {

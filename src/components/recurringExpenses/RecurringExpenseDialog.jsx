@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import ExchangeRateFields from "@/components/ExchangeRateFields";
 import { currencyCode, currencyLabel, currencyOptionLabel, todayISO } from "@/lib/format";
 import { DEFAULT_EXPENSE_CATEGORIES, formatExpenseCategory, loadCustomExpenseCategories } from "@/lib/expenseCategories";
 import { AMOUNT_TYPES, CURRENCIES, EXPENSE_REPEATS, METHODS, PAYROLL, itemProblem } from "@/lib/recurringExpenses";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_METHOD = "__no_method__";
 
@@ -39,9 +40,8 @@ export default function RecurringExpenseDialog({ open, onOpenChange, item = null
   const [saving, setSaving] = useState(false);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
-  useEffect(() => {
-    if (open) setForm(formFrom(item || initial));
-  }, [open, item, initial]);
+  // Filled when it opens or another item is chosen, never while typing.
+  useFillOnOpen(open, item?.id || (initial ? `copy:${initial.name}` : ""), () => setForm(formFrom(item || initial)));
 
   const categories = useMemo(() => {
     const list = DEFAULT_EXPENSE_CATEGORIES.filter((category) => category.value !== PAYROLL);

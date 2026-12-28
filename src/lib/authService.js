@@ -22,6 +22,21 @@ async function requireAuthMethod(method) {
   return settings;
 }
 
+/**
+ * An error that means this person may not use the workspace (signed out on the
+ * server, inactive, no membership, sign-in method turned off). Any other error,
+ * such as a lost connection, means the check could not finish.
+ */
+export function accessDenied(message) {
+  return Object.assign(new Error(message), { accessDenied: true });
+}
+
+/** True when the error means access was refused, not that the check failed. */
+export const isAccessDenied = (error) => Boolean(error?.accessDenied);
+
+// The server answered that the session is no longer valid (expired, revoked, user deleted).
+const isRejectedSession = (error) => Number(error?.status) >= 400 && Number(error?.status) < 500;
+
 export const authService = {
   async getSession() {
     const client = requireSupabase();
@@ -32,7 +47,7 @@ export const authService = {
 
   onAuthStateChange(callback) {
     const client = requireSupabase();
-    return client.auth.onAuthStateChange((_event, session) => callback(session));
+    return client.auth.onAuthStateChange((event, session) => callback(session, event));
   },
 
   async getCurrentUser() {
@@ -41,7 +56,10 @@ export const authService = {
     if (sessionError) throw sessionError;
     if (!sessionData.session) return null;
     const { data: authData, error: authError } = await client.auth.getUser();
-    if (authError) throw authError;
+    if (authError) {
+      if (isRejectedSession(authError)) throw Object.assign(authError, { accessDenied: true });
+      throw authError;
+    }
     if (!authData.user) return null;
     const { settings, providers } = await authSettingsService.getPublic();
     const provider = authData.user.app_metadata?.provider;
@@ -50,11 +68,11 @@ export const authService = {
       || (provider === "email" && (!settings.email_password_enabled || !providers.email))
     ) {
       await client.auth.signOut();
-      throw new Error("This sign-in method is currently disabled for the workspace. Contact an administrator.");
+      throw accessDenied("This sign-in method is currently disabled for the workspace. Contact an administrator.");
     }
     if (settings.email_verification_required && !authData.user.email_confirmed_at) {
       await client.auth.signOut();
-      throw new Error("Verify your email address before accessing the workspace. Check your inbox or ask an administrator to resend the invitation.");
+      throw accessDenied("Verify your email address before accessing the workspace. Check your inbox or ask an administrator to resend the invitation.");
     }
 
     const { data: profile, error: profileError } = await client
@@ -70,7 +88,7 @@ export const authService = {
       if (import.meta.env.DEV) {
         console.warn("[auth] Workspace access denied", { reason: "no_membership" });
       }
-      throw new Error("This account does not have a workspace membership. Ask an administrator to invite you.");
+      throw accessDenied("This account does not have a workspace membership. Ask an administrator to invite you.");
     }
 
     if (profile.status !== "active") {
@@ -82,7 +100,7 @@ export const authService = {
       }
       const { error: signOutError } = await client.auth.signOut();
       if (signOutError) logAuthLookupFailure("sign out after workspace access denial", signOutError);
-      throw new Error(
+      throw accessDenied(
         profile.status === "pending"
           ? "Your email is verified, but your workspace membership is still pending administrator activation."
           : "Your workspace membership is inactive. Contact an administrator to restore access."
@@ -97,7 +115,7 @@ export const authService = {
     if (accountProfileError) {
       logAuthLookupFailure("account profile lookup", accountProfileError);
       if (accountProfileError.code === "PGRST116") {
-        throw new Error("Your workspace membership is active, but its account profile is missing or inconsistent. Contact an administrator.");
+        throw accessDenied("Your workspace membership is active, but its account profile is missing or inconsistent. Contact an administrator.");
       }
       throw accountProfileError;
     }

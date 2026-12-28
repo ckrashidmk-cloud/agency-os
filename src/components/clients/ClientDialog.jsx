@@ -14,6 +14,7 @@ import { PLATFORMS } from "@/components/content/platforms";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { db } from "@/lib/dataClient";
 import { useAuth } from "@/lib/AuthContext";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const STATUSES = ["lead", "active", "inactive", "churned"];
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "CAD", "AUD", "AED", "SGD"];
@@ -101,10 +102,13 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   // A new client gets its id now, so its logo can be stored under it before the first save.
   const [draftId, setDraftId] = useState(() => client?.id || crypto.randomUUID());
-  useEffect(() => {
-    if (!open) return;
+  // The portal details follow the latest copy of the client; the form does not.
+  // Only when its details change, so a new copy of the same client does not re-render forever.
+  const clientJson = JSON.stringify(client ?? null);
+  useEffect(() => { if (open) setPortalClient(JSON.parse(clientJson)); }, [clientJson, open]);
+  // Filled when it opens or another client is chosen, never while typing.
+  useFillOnOpen(open, client?.id || "", () => {
     setDraftId(client?.id || crypto.randomUUID());
-    setPortalClient(client);
     if (client) {
       setForm({
         company_name: client.company_name || client.name || "",
@@ -133,7 +137,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     setNewIndustry("");
     setAddingBudgetType(false);
     setNewBudgetType("");
-  }, [client, open]);
+  });
 
   useEffect(() => {
     if (!showCustomerInvitations || !open || !portalClient?.id) {

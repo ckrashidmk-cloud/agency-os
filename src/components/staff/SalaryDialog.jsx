@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { currencyCode, currencyLabel } from "@/lib/format";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "INR"];
 
@@ -13,10 +14,11 @@ export default function SalaryDialog({ open, onOpenChange, staffUser, onSave }) 
   const [form, setForm] = useState({ hourly_rate: "", monthly_salary: "", currency: currencyCode() });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  useEffect(() => {
+  // Filled when it opens or another person is chosen, never while typing.
+  useFillOnOpen(open, staffUser?.id || "", () => {
     if (staffUser) setForm({ hourly_rate: staffUser.hourly_rate || "", monthly_salary: staffUser.monthly_salary || "", currency: staffUser.currency || currencyCode() });
     else setForm({ hourly_rate: "", monthly_salary: "", currency: currencyCode() });
-  }, [staffUser, open]);
+  });
 
   const handleSave = () => {
     onSave({ id: staffUser?.id, hourly_rate: form.hourly_rate ? Number(form.hourly_rate) : undefined, monthly_salary: form.monthly_salary ? Number(form.monthly_salary) : undefined, currency: form.currency });

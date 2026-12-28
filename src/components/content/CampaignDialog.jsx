@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PLATFORMS, PLATFORM_MAP } from "./platforms";
 import { useToast } from "@/components/ui/use-toast";
 import { todayISO } from "@/lib/format";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NONE = "__none__";
 const STATUSES = ["planning", "active", "completed", "paused"];
@@ -37,8 +38,8 @@ export default function CampaignDialog({
     ? PLATFORMS.filter((platform) => selectedClient.supported_platforms.includes(platform.value))
     : PLATFORMS;
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another campaign is chosen, never while typing.
+  useFillOnOpen(open, [campaign?.id || "", campaign ? "" : clientId || ""], () => {
     setForm({
       name: campaign?.name || "",
       client_id: campaign?.client_id || clientId || "",
@@ -52,7 +53,7 @@ export default function CampaignDialog({
       target_platforms: campaign?.target_platforms || [],
       monthly_plan_id: campaign?.monthly_plan_id || "",
     });
-  }, [campaign, open, clientId]);
+  });
 
   const togglePlatform = (value) => setForm((current) => ({
     ...current,

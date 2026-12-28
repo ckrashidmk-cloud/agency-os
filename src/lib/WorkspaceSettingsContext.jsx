@@ -74,19 +74,29 @@ export function WorkspaceSettingsProvider({ children }) {
   const [error, setError] = useState("");
 
   const latestLoad = useRef(0);
+  // Whose settings are on screen ("<user id>:<role>"). A reload for the same person
+  // runs in the background, so pages (and any form open on them) stay on screen.
+  const loadedFor = useRef("");
+  const [loadedKey, setLoadedKey] = useState("");
+  const userId = user?.id || "";
+  const role = user?.role || "";
 
   const loadSettings = useCallback(async () => {
     const loadId = ++latestLoad.current;
-    if (!user || user.role === "customer") {
+    const key = `${userId}:${role}`;
+    if (!userId || role === "customer") {
+      loadedFor.current = "";
+      setLoadedKey("");
       // Customers cannot read workspace settings, so do not leave another user's cached brand on screen.
-      if (user) resetBranding();
+      if (userId) resetBranding();
       setSettings(DEFAULT_SETTINGS);
       settingsWindow.__AGENCY_OS_SETTINGS__ = DEFAULT_SETTINGS;
       setLoading(false);
       setError("");
       return DEFAULT_SETTINGS;
     }
-    setLoading(true);
+    const background = loadedFor.current === key;
+    if (!background) setLoading(true);
     setError("");
     try {
       const record = await withTimeout(
@@ -103,16 +113,19 @@ export function WorkspaceSettingsProvider({ children }) {
       }
       setSettings(normalized);
       settingsWindow.__AGENCY_OS_SETTINGS__ = normalized;
+      loadedFor.current = key;
+      setLoadedKey(key);
       return normalized;
     } catch (loadError) {
       if (loadId !== latestLoad.current) return null;
       console.error("Workspace settings load failed:", loadError);
-      setError(loadError?.message || "Workspace settings could not be loaded.");
+      // In the background, keep the settings already on screen.
+      if (!background) setError(loadError?.message || "Workspace settings could not be loaded.");
       return null;
     } finally {
       if (loadId === latestLoad.current) setLoading(false);
     }
-  }, [user]);
+  }, [userId, role]);
 
   useEffect(() => {
     loadSettings();
@@ -164,14 +177,18 @@ export function WorkspaceSettingsProvider({ children }) {
     return saved;
   }, [user?.role]);
 
+  // Until this person's settings have loaded (or failed), pages wait. This also
+  // covers the moment between sign-in and the first load starting, so a page is
+  // never shown with the wrong settings and then removed.
+  const waiting = Boolean(userId) && role !== "customer" && loadedKey !== `${userId}:${role}` && !error;
   const value = useMemo(() => ({
     settings,
-    loading,
+    loading: loading || waiting,
     error,
     isModuleEnabled: (key) => settings.enabled_modules?.[key] !== false,
     saveSettings,
     reloadSettings: loadSettings,
-  }), [settings, loading, error, saveSettings, loadSettings]);
+  }), [settings, loading, waiting, error, saveSettings, loadSettings]);
 
   return <WorkspaceSettingsContext.Provider value={value}>{children}</WorkspaceSettingsContext.Provider>;
 }

@@ -24,6 +24,7 @@ import {
 } from "@/lib/postRules";
 import { todayISO } from "@/lib/format";
 import { StoredImage, StoredVideo } from "@/components/StoredFile";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_SELECTION = "__none__";
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -65,8 +66,8 @@ export default function PostDialog({
 
   useEffect(() => () => previewUrls.forEach((url) => URL.revokeObjectURL(url)), [previewUrls]);
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another post is chosen, never while typing.
+  useFillOnOpen(open, [post?.id || "", post ? "" : initialValues?.id || initialValues?.title || "", post ? "" : clientId || "", post ? "" : presetDate || ""], () => {
     setFiles([]);
     setRemovedAssetIds([]);
     setSendBackPrompt(false);
@@ -100,7 +101,7 @@ export default function PostDialog({
       whiteboard_link: source?.whiteboard_link || "",
       cover_image_url: source?.cover_image_url || "",
     });
-  }, [post, initialValues, open, clientId, presetDate]);
+  });
 
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const availableCampaigns = useMemo(

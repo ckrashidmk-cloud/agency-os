@@ -14,6 +14,7 @@ import {
   loadCustomExpenseCategories,
   saveCustomExpenseCategories,
 } from "@/lib/expenseCategories";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_PROJECT = "__no_project__";
 const ADD_CATEGORY = "__add_expense_category__";
@@ -46,8 +47,8 @@ export default function ExpenseDialog({
     if (open) setCustomCategories(loadCustomExpenseCategories());
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another expense is chosen, never while typing.
+  useFillOnOpen(open, expense?.id || "", () => {
     setForm(expense ? {
       description: expense.description || "",
       amount: expense.amount ?? "",
@@ -65,7 +66,7 @@ export default function ExpenseDialog({
     });
     setAddingCategory(false);
     setNewCategory("");
-  }, [expense, open]);
+  });
 
   const categories = useMemo(() => {
     const available = [...DEFAULT_EXPENSE_CATEGORIES];

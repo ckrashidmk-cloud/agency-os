@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { currencyForClient, exchangeFields, recordCurrency } from "@/lib/money";
 import ExchangeRateFields from "@/components/ExchangeRateFields";
 import { canTakePayments } from "@/lib/payments";
 import { INCOME_SOURCES, localDateString, maxIncomeDate, validateIncome } from "@/lib/income";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_CLIENT = "__no_client__";
 const NO_INVOICE = "__no_invoice__";
@@ -37,8 +38,8 @@ export default function IncomeDialog({ open, onOpenChange, income, clients = [],
     setForm((current) => ({ ...current, [key]: value }));
   };
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another entry is chosen, never while typing.
+  useFillOnOpen(open, income?.id || "", () => {
     setForm(income ? {
       amount: income.amount ?? "",
       date_received: income.date_received || localDateString(),
@@ -52,7 +53,7 @@ export default function IncomeDialog({ open, onOpenChange, income, clients = [],
       base: income.base_amount ? String(income.base_amount) : "",
     } : emptyForm());
     setError("");
-  }, [income, open]);
+  });
 
   // A saved entry keeps its currency. A new one follows its linked invoice, else its client.
   const isSaved = Boolean(income?.id);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { db } from "@/lib/dataClient";
 import { currencyLabel, monthISO } from "@/lib/format";
 import { readTarget } from "@/lib/recordFields";
+import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -22,8 +23,8 @@ export default function TargetDialog({ open, onOpenChange, onSaved, users = [], 
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  useEffect(() => {
-    if (!open) return;
+  // Filled when it opens or another target is chosen, never while typing.
+  useFillOnOpen(open, [editTarget?.id || "", editTarget ? "" : currentMonth || ""], () => {
     setError("");
     const t = editTarget ? readTarget(editTarget) : null;
     setForm({
@@ -35,7 +36,7 @@ export default function TargetDialog({ open, onOpenChange, onSaved, users = [], 
       milestone_100_reward: t ? String(t.milestone_100_reward) : "",
       milestone_120_reward: t ? String(t.milestone_120_reward) : "",
     });
-  }, [editTarget, open, currentMonth]);
+  });
 
   const value = (key) => form[key] ?? "";
   const canSave = !saving && MONTH_PATTERN.test(value("month"))
