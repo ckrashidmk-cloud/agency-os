@@ -95,6 +95,21 @@ describe("Invoices", () => {
 });
 
 describe("Financials", () => {
+  it("Make recurring in an expense's row menu opens Recurring expenses with its details; never for Payroll", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    mocks.lists = {
+      Expense: [
+        { id: "e1", description: "Hosting", category: "software", amount: 2500, date_incurred: day, status: "paid" },
+        { id: "e2", description: "Salary", category: "payroll", amount: 40000, date_incurred: day, status: "paid", payslip_id: "payslip-x" },
+      ],
+    };
+    renderPage(Financials);
+    await user.click(await screen.findByRole("button", { name: "More actions for Hosting" }));
+    expect(await screen.findByRole("menuitem", { name: "Make recurring" })).toHaveAttribute("href", "/recurring-expenses?from_expense=e1");
+    expect(screen.queryByRole("button", { name: "More actions for Salary" })).toBeNull();
+  });
+
   it("linked income replaces its invoice, by the amount received", async () => {
     mocks.lists = {
       Invoice: [AED_RATED, INR_PAID],

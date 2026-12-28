@@ -10,6 +10,7 @@ import { paymentsDue } from "@/lib/payments";
 import { isRecurringDraft, missedPeriods } from "@/lib/recurring";
 import { payrollPeople, salariesDue } from "@/lib/payroll";
 import { followUpsDue, wonWithoutClient } from "@/lib/leads";
+import { billsDueSoon, overdueBills } from "@/lib/recurringExpenses";
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -133,6 +134,18 @@ export function needsAttention({ isAdmin, userId, lists, projectMap = {}, now = 
       count: (jobs) => jobs.filter(isNewClientRequest).length,
       label: (count) => plural(count, "new client request", "new client requests"),
       to: "/projects",
+    }] : []),
+    // Recurring expenses (bills, not salaries), only when they and the expenses loaded.
+    ...(isAdmin && Array.isArray(lists.recurringExpenses) ? [{
+      key: "bills_due_soon", list: "recurringExpenses", needs: "expenses", what: "bills due soon",
+      count: (items) => billsDueSoon(items, lists.expenses, today).length,
+      label: (count) => `Bills due in 7 days: ${count}`,
+      to: "/recurring-expenses?tab=this-month",
+    }, {
+      key: "bills_overdue", list: "recurringExpenses", needs: "expenses", what: "overdue bills",
+      count: (items) => overdueBills(items, lists.expenses, today).length,
+      label: (count) => `Overdue bills: ${count}`,
+      to: "/recurring-expenses?tab=this-month",
     }] : []),
     // Only when the schedules loaded (they need the database update).
     ...(isAdmin && Array.isArray(lists.recurring) ? [{

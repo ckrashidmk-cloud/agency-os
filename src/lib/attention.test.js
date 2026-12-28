@@ -168,3 +168,28 @@ describe("new client requests", () => {
     expect(needsAttention({ isAdmin: true, userId: "admin", lists: base }).items.some((item) => item.key === "new_requests")).toBe(false);
   });
 });
+
+describe("bills from recurring expenses", () => {
+  const at = new Date("2026-12-23T06:00:00Z");
+  const rent = { id: "r1", name: "Rent", category: "rent", amount: 30000, currency: "INR", amount_type: "fixed", repeat: "monthly", first_due_date: "2026-11-20", tracking_from: "2026-11-01", status: "active", pauses: [], skipped_periods: [] };
+  const net = { ...rent, id: "r2", name: "Internet", category: "utilities", first_due_date: "2026-12-28" };
+
+  it("admins: bills due in 7 days and overdue bills, linking to This month", () => {
+    const result = needsAttention({ isAdmin: true, userId: "me", lists: { ...lists, recurringExpenses: [rent, net], expenses: [] }, now: at });
+    expect(byKey(result).bills_due_soon).toEqual({ key: "bills_due_soon", count: 1, label: "Bills due in 7 days: 1", to: "/recurring-expenses?tab=this-month" });
+    expect(byKey(result).bills_overdue).toMatchObject({ count: 2, label: "Overdue bills: 2" });
+  });
+
+  it("a paid date is not overdue", () => {
+    const paid = [{ id: "x", recurring_expense_id: "r1", recurring_period: "2026-11-20", amount: 30000 }];
+    const result = needsAttention({ isAdmin: true, userId: "me", lists: { ...lists, recurringExpenses: [rent], expenses: paid }, now: at });
+    expect(byKey(result).bills_overdue.count).toBe(1);
+  });
+
+  it("staff never see them, and nothing is claimed when the lists did not load", () => {
+    const staff = needsAttention({ isAdmin: false, userId: "me", lists: { ...lists, recurringExpenses: [rent], expenses: [] }, now: at });
+    expect(byKey(staff).bills_overdue).toBeUndefined();
+    const noExpenses = needsAttention({ isAdmin: true, userId: "me", lists: { ...lists, recurringExpenses: [rent] }, now: at });
+    expect(noExpenses.unchecked).toEqual(expect.arrayContaining(["bills due soon", "overdue bills"]));
+  });
+});

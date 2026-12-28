@@ -17,7 +17,7 @@ import { invoicePaymentState } from "@/lib/payments";
 import MissingRateNotice from "@/components/MissingRateNotice";
 import {
   FolderKanban, Receipt, Clock, Users, AlertTriangle, CheckCircle2, CalendarDays, Hourglass,
-  UserRoundX, Timer, MailWarning, ChevronRight,
+  UserRoundX, Timer, MailWarning, ChevronRight, CalendarClock,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import LateBadge from "@/components/content/LateBadge";
@@ -27,8 +27,9 @@ import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 import { countsInTotals, displayNumber } from "@/lib/invoices";
 import { useMigrationReady } from "@/hooks/useMigrationReady";
-import { PAYROLL_MIGRATION } from "@/lib/payroll";
+import { PAYROLL_MIGRATION, payrollPeople } from "@/lib/payroll";
 import { LEADS_MIGRATION } from "@/lib/leads";
+import { RECURRING_EXPENSE_MIGRATION, thisMonth } from "@/lib/recurringExpenses";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -36,6 +37,8 @@ const ATTENTION_ICONS = {
   approval: Hourglass,
   long_timers: Timer,
   expired_invitations: MailWarning,
+  bills_due_soon: CalendarClock,
+  bills_overdue: CalendarClock,
 };
 
 /** Counts that link to the filtered page; one line when there is nothing to do. */
@@ -189,6 +192,19 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [leadsReady]);
 
+  // Recurring expenses and the expenses that pay them, for "To pay this month" and
+  // the bill reminders. Best effort: they need the database update.
+  const [bills, setBills] = useState(undefined);
+  const billsReady = useMigrationReady(isAdmin ? user?.id : null, RECURRING_EXPENSE_MIGRATION).state === "ready";
+  useEffect(() => {
+    if (!isAdmin || !billsReady || !isModuleEnabled("financials")) return undefined;
+    let active = true;
+    Promise.all([db.entities.RecurringExpense.list("-created_date", 1000), db.entities.Expense.list("-date_incurred", 2000)])
+      .then(([items, expenses]) => { if (active) setBills({ items: items || [], expenses: expenses || [] }); })
+      .catch((error) => { console.warn("Recurring expenses could not be checked:", error?.message || error); });
+    return () => { active = false; };
+  }, [isAdmin, billsReady]);
+
   // Client requests, for "new client requests". Best effort, like the schedules.
   const [jobRequests, setJobRequests] = useState(undefined);
   useEffect(() => {
@@ -220,6 +236,7 @@ export default function Dashboard() {
       ...(isAdmin ? { invoices: listIfLoaded("invoices"), income: listIfLoaded("income"), recurring } : {}),
       ...(isAdmin && payroll ? { payslips: payroll.payslips, payrollPeople: payroll.people, users: listIfLoaded("users") } : {}),
       ...(leads ? { leads } : {}),
+      ...(isAdmin && bills ? { recurringExpenses: bills.items, expenses: bills.expenses } : {}),
       ...(jobRequests ? { jobRequests } : {}),
       // null: the proposals module is off, so there is nothing to check.
       proposals: isModuleEnabled("proposals") ? listIfLoaded("proposals") : null,
@@ -285,6 +302,13 @@ export default function Dashboard() {
   }
 
   const todayStr = todayISO();
+  // Expected costs only: never part of any income, expense or profit total.
+  const toPay = bills ? thisMonth({
+    items: bills.items,
+    expenses: bills.expenses,
+    ...(payroll && has("users") ? { people: payrollPeople(data.users || [], payroll.people), payslips: payroll.payslips } : {}),
+    today: todayStr,
+  }) : null;
   // The Sunday ending this week (weeks start on Monday).
   const weekEnd = addDaysISO(todayStr, (7 - new Date(`${todayStr}T00:00:00Z`).getUTCDay()) % 7);
   const content = contentDashboardCounts(data.posts || [], todayStr, weekEnd);
@@ -303,6 +327,18 @@ export default function Dashboard() {
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </SummaryRow>
       <MissingRateNotice notices={pendingNotices} action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }} className="mt-3" />
+      {toPay && (
+        <Link to="/recurring-expenses?tab=this-month" className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border p-4 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-muted-foreground">To pay this month</span>
+            <span className="block text-2xl font-bold">{formatCurrency(toPay.toPay)}</span>
+          </span>
+          <span className="min-w-0 text-xs text-muted-foreground">
+            {payroll && has("users") ? "Bills and salaries not paid yet" : "Bills not paid yet (salaries could not be checked)"}
+            {toPay.missing.length > 0 && ` · ${toPay.missing.length} missing an exchange rate, not added`}
+          </span>
+        </Link>
+      )}
 
       <section className="mt-6 rounded-xl border p-5" aria-labelledby="content-health-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

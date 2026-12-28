@@ -40,6 +40,7 @@ const ProposalEditor = lazyPage(() => import('@/pages/ProposalEditor'));
 const InvoiceEditor = lazyPage(() => import('@/pages/InvoiceEditor'));
 const Invoices = lazyPage(() => import('@/pages/Invoices'));
 const RecurringInvoices = lazyPage(() => import('@/pages/RecurringInvoices'));
+const RecurringExpenses = lazyPage(() => import('@/pages/RecurringExpenses'));
 const RecurringInvoiceEditor = lazyPage(() => import('@/pages/RecurringInvoiceEditor'));
 const Statements = lazyPage(() => import('@/pages/Statements'));
 const FinancialReports = lazyPage(() => import('@/pages/FinancialReports'));
@@ -98,6 +99,7 @@ const AuthenticatedApp = () => (
           <Route path="/recurring-invoices/:id" element={<AdminRoute><FeatureRoute feature="invoices"><RecurringInvoiceEditor /></FeatureRoute></AdminRoute>} />
           <Route path="/statements" element={<AdminRoute><FeatureRoute feature="invoices"><Statements /></FeatureRoute></AdminRoute>} />
           <Route path="/financials" element={<AdminRoute><FeatureRoute feature="financials"><Financials /></FeatureRoute></AdminRoute>} />
+          <Route path="/recurring-expenses" element={<AdminRoute><FeatureRoute feature="financials"><RecurringExpenses /></FeatureRoute></AdminRoute>} />
           <Route path="/payroll" element={<FeatureRoute feature="payroll"><Payroll /></FeatureRoute>} />
           <Route path="/financial-reports" element={<AdminRoute><FeatureRoute feature="financials"><FinancialReports /></FeatureRoute></AdminRoute>} />
           <Route path="/workflows" element={<AdminRoute><FeatureRoute feature="workflows"><Workflows /></FeatureRoute></AdminRoute>} />

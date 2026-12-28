@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Sun, CheckSquare, Clock, Users, Building2,
   FolderOpen, ScrollText, Receipt, DollarSign, GitBranch, Palette,
   Calendar, Wrench, Target, Magnet, ChevronLeft, ChevronRight,
-  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet,
+  LogOut, Menu, Plus, Repeat, FileSpreadsheet, BarChart3, NotebookPen, Wallet, CalendarClock,
 } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -43,6 +43,8 @@ export const NAV_GROUPS = [
   ] },
   { heading: "Money", items: [
     { to: "/financials", icon: DollarSign, label: "Financials" },
+    // Admins only; follows the Financials module switch.
+    { to: "/recurring-expenses", icon: CalendarClock, label: "Recurring expenses", module: "financials" },
     { to: "/targets", icon: Target, label: "Targets" },
     // Follows the Financials module switch.
     { to: "/financial-reports", icon: BarChart3, label: "Reports", module: "financials" },

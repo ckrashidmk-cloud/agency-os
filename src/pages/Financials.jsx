@@ -22,8 +22,9 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import {
-  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2, Receipt,
+  TrendingUp, TrendingDown, IndianRupee, Plus, Paperclip, Check, X, Pencil, Trash2, Receipt, Repeat,
 } from "lucide-react";
+import RowActions from "@/components/RowActions";
 import { formatCurrency, formatCurrencyThousands, formatDate, addMonthsISO, monthISO } from "@/lib/format";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
@@ -419,6 +420,15 @@ export default function Financials() {
                             <Check className="mr-1 h-3 w-3" /> Reimburse
                           </Button>
                         )}
+                        {/* Salaries come from Payroll, and a bill already paid from Recurring expenses has its item. */}
+                        <RowActions
+                          name={exp.description || categoryLabels[exp.category] || "Expense"}
+                          items={[
+                            exp.category !== "payroll" && !exp.payslip_id && !exp.advance_id && !exp.statutory_type && !exp.recurring_expense_id
+                              && { label: "Make recurring", icon: Repeat, to: `/recurring-expenses?from_expense=${encodeURIComponent(exp.id)}` },
+                            exp.recurring_expense_id && { label: "Open in Recurring expenses", icon: Repeat, to: "/recurring-expenses?tab=all" },
+                          ]}
+                        />
                       </div>
                     </td>
                   )}

@@ -32,7 +32,16 @@ export const RECURRING_MIGRATION = "20270109000000_recurring_and_service_rates.s
 // Never list more than this many periods at once (a very old start date).
 const MAX_PERIODS = 120;
 
-const monthsFor = (repeat) => REPEATS.find((item) => item.value === repeat)?.months || 1;
+// Recurring expenses also repeat every 2 or every 6 months (see recurringExpenses.js).
+// Invoice schedules offer only REPEATS, so they never use those two.
+export const EXPENSE_REPEATS = [
+  { value: "monthly", label: "Monthly", months: 1 },
+  { value: "every_2_months", label: "Every 2 months", months: 2 },
+  { value: "quarterly", label: "Every 3 months", months: 3 },
+  { value: "every_6_months", label: "Every 6 months", months: 6 },
+  { value: "yearly", label: "Every year", months: 12 },
+];
+const monthsFor = (repeat) => EXPENSE_REPEATS.find((item) => item.value === repeat)?.months || 1;
 const pad = (value) => String(value).padStart(2, "0");
 const lastDay = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
@@ -62,6 +71,28 @@ export function periodDates(schedule, until) {
     if (date < schedule.start_date) continue;
     if (date > last) break;
     dates.push(date);
+  }
+  return dates;
+}
+
+/**
+ * The schedule's period dates from `from` to `to`, both included, however long
+ * ago it started (periodDates stops after MAX_PERIODS from the start).
+ */
+export function periodsBetween(schedule, from, to) {
+  if (!isDate(schedule?.start_date) || !isDate(from) || !isDate(to) || to < from) return [];
+  const step = monthsFor(schedule.repeat);
+  const [year, month] = schedule.start_date.split("-").map(Number);
+  const [fromYear, fromMonth] = from.split("-").map(Number);
+  const day = schedule.day_of_month || Number(schedule.start_date.slice(8, 10));
+  const last = isDate(schedule.end_date) && schedule.end_date < to ? schedule.end_date : to;
+  const dates = [];
+  // Start one step before the month of `from`, so no date in range is missed.
+  let k = Math.max(0, Math.floor(((fromYear * 12 + fromMonth) - (year * 12 + month)) / step) - 1);
+  for (let tries = 0; tries < 2000; tries += 1, k += 1) {
+    const date = dateInMonth(year, month + k * step, day);
+    if (date > last) break;
+    if (date >= schedule.start_date && date >= from) dates.push(date);
   }
   return dates;
 }

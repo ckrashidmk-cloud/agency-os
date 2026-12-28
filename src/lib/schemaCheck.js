@@ -115,6 +115,10 @@ export const REQUIRED_SCHEMA = {
     "function:request_link_start",
     "function:request_link_finish",
   ],
+  "20270114000000_recurring_expenses.sql": [
+    "function:enforce_recurring_expense_rules",
+    "trigger:agency_records_enforce_recurring_expense_rules",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

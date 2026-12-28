@@ -20,7 +20,7 @@ vi.mock("@/lib/schemaCheck", () => ({ checkSchemaOnce: (...args) => mocks.checkS
 
 import Layout from "./Layout";
 
-const ADMIN_ONLY = ["Proposals", "Invoices", "Financials", "Workflows", "Branding"];
+const ADMIN_ONLY = ["Proposals", "Invoices", "Financials", "Recurring expenses", "Workflows", "Branding"];
 
 function renderLayout(path = "/") {
   return render(
@@ -105,7 +105,7 @@ describe("grouped menu", () => {
     expect(groupsIn(screen.getAllByRole("navigation", { name: "Main" })[0])).toEqual([
       { heading: "Work", links: ["Dashboard", "My Day", "Tasks", "Content Calendar", "Time Tracking", "Projects"] },
       { heading: "Sales", links: ["Leads", "Proposals", "Invoices", "Recurring invoices", "Statements", "Clients", "Services"] },
-      { heading: "Money", links: ["Financials", "Targets", "Reports"] },
+      { heading: "Money", links: ["Financials", "Recurring expenses", "Targets", "Reports"] },
       { heading: "Team", links: ["Staff", "Payroll", "Daily updates"] },
       { heading: "Setup", links: ["Workflows", "Branding", "Settings"] },
     ]);
