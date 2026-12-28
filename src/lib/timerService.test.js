@@ -33,6 +33,11 @@ describe("no overlapping time", () => {
     expect(findOverlap(LOGS.filter((log) => log.id !== "a"), entry("n", "abhi", ist("2026-12-24", "10:30"), ist("2026-12-24", "11:00")))).toBeNull();
   });
 
+  it("an entry that fills no whole minute blocks nothing (a fast-clock timer stopped at its start)", () => {
+    const blip = entry("blip", "abhi", ist("2026-12-24", "15:04"), ist("2026-12-24", "15:04"));
+    expect(findOverlap([blip], { id: "n", user_id: "abhi", start_time: ist("2026-12-24", "15:00") })).toBeNull();
+  });
+
   it("the entry being edited never clashes with itself", () => {
     expect(findOverlap(LOGS, entry("a", "abhi", ist("2026-12-24", "10:00"), ist("2026-12-24", "12:30")))).toBeNull();
   });

@@ -8,8 +8,13 @@
 --     devices press Start at the same moment.
 --   * enforce_time_log_timer_rules(), a trigger on every new or changed time entry:
 --       - saves by the same person wait for each other, so two devices cannot slip past;
+--       - staff and customers add and change only their own time: anything else is
+--         refused first ("You can only add your own time."), before anything is looked
+--         up, so no message tells them about someone else;
 --       - only the person can start their own timer (an admin can never start one for
 --         someone else); an admin who stops someone else's timer must give a reason;
+--       - a timer stopped by a plain save with an end in the future (a phone clock that
+--         runs fast) gets the database's time instead, never earlier than the start;
 --       - a time that overlaps another entry of the same person, a running timer
 --         included, is refused, naming the entry ("Abhijith already has 10:00 to 12:00
 --         on Dubai visiting card"). Times are compared to the minute, so an entry may
@@ -94,7 +99,8 @@ $$;
 revoke all on function public.time_log_person(text) from public, anon, authenticated;
 
 -- The entries of a person that overlap a time, to the minute. An entry with no end is
--- a running timer: it is still going. Entries with no start time cannot overlap anything.
+-- a running timer: it is still going. Entries with no start time, or that fill no whole
+-- minute, cannot overlap anything.
 create or replace function public.time_log_overlaps(person_id text, from_at timestamptz, to_at timestamptz, except_id text)
 returns table (record_id text, task_id text, start_at timestamptz, end_at timestamptz)
 language sql
@@ -108,6 +114,9 @@ as $$
     and r.payload ->> 'user_id' = person_id
     and r.record_id <> coalesce(except_id, '')
     and public.time_log_moment(r.payload ->> 'start_time') is not null
+    -- An entry that fills no whole minute (it starts and ends in the same minute) takes
+    -- up no time, so it never blocks another one.
+    and date_trunc('minute', public.time_log_moment(r.payload ->> 'start_time')) < coalesce(date_trunc('minute', public.time_log_moment(r.payload ->> 'end_time')), 'infinity'::timestamptz)
     and date_trunc('minute', public.time_log_moment(r.payload ->> 'start_time')) < coalesce(date_trunc('minute', to_at), 'infinity'::timestamptz)
     and date_trunc('minute', from_at) < coalesce(date_trunc('minute', public.time_log_moment(r.payload ->> 'end_time')), 'infinity'::timestamptz)
   order by 3;
@@ -159,6 +168,16 @@ begin
   if tg_op = 'UPDATE' and old.entity <> 'TimeLog' then return new; end if;
   if coalesce(person, '') = '' then return new; end if;
 
+  -- Only your own time, unless you are an admin: refused first, before the lock and
+  -- before anything is looked up, so the message never tells you about anyone else.
+  -- On a change, both the person it was for and the person it is now for count.
+  if auth.uid() is not null and not public.is_agency_admin() and (
+    person <> auth.uid()::text
+    or (tg_op = 'UPDATE' and coalesce(old.payload ->> 'user_id', '') <> auth.uid()::text)
+  ) then
+    raise exception 'You can only add your own time.' using errcode = '42501';
+  end if;
+
   -- Saves by the same person wait for each other (two devices, a double click).
   perform pg_advisory_xact_lock(hashtext('agency-os:time-log:' || person));
 
@@ -170,6 +189,17 @@ begin
     times_changed := old.payload ->> 'user_id' is distinct from person
       or old.payload ->> 'start_time' is distinct from new.payload ->> 'start_time'
       or old.payload ->> 'end_time' is distinct from new.payload ->> 'end_time';
+    -- A running timer stopped by a plain save (an old page) with an end in the future,
+    -- from a phone clock that runs fast: save the database's time instead, never earlier
+    -- than the start, and make the minutes match. Otherwise the next Start would be
+    -- refused as an overlap until that time passed.
+    if stopping and new_end is not null and new_end > now() then
+      new_end := greatest(now(), coalesce(new_start, now()));
+      new.payload := new.payload || jsonb_build_object(
+        'end_time', to_char(new_end at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'duration_minutes', greatest(1, round(extract(epoch from (new_end - coalesce(new_start, new_end))) / 60)::int)
+      );
+    end if;
   end if;
 
   -- Signed in (the app). The SQL editor and the database's own jobs are not limited here.
@@ -298,8 +328,10 @@ $$;
 revoke all on function public.start_timer(jsonb) from public, anon;
 grant execute on function public.start_timer(jsonb) to authenticated;
 
--- The stop of a running timer, as a change to its record. at: when it stopped.
-create or replace function public.time_log_stopped(current jsonb, at timestamptz, note text, reason text)
+-- The stop of a running timer, as a change to its record. real_end: the real stop time
+-- the person entered; when it is not given, the database's time, but never before the
+-- start (an old page may have started the timer with a phone clock that runs fast).
+create or replace function public.time_log_stopped(current jsonb, real_end timestamptz, note text, reason text)
 returns jsonb
 language plpgsql
 stable
@@ -307,17 +339,23 @@ set search_path = public
 as $$
 declare
   started timestamptz := public.time_log_moment(current ->> 'start_time');
+  at timestamptz;
   patch jsonb;
 begin
   if started is null or coalesce(current ->> 'end_time', '') <> '' then
     raise exception 'This timer was already stopped.' using errcode = '55000', hint = 'timer_not_running';
   end if;
-  -- The same moment is allowed (a quick Switch): it counts as 1 minute, as stops always have.
-  if at < started then
-    raise exception 'The end time must be after the start.' using errcode = '22023';
-  end if;
-  if at > now() + interval '1 minute' then
-    raise exception 'The end time cannot be in the future.' using errcode = '22023';
+  if real_end is null then
+    at := greatest(now(), started);
+  else
+    -- The same moment is allowed (a quick Switch): it counts as 1 minute, as stops always have.
+    if real_end < started then
+      raise exception 'The end time must be after the start.' using errcode = '22023';
+    end if;
+    if real_end > now() + interval '1 minute' then
+      raise exception 'The end time cannot be in the future.' using errcode = '22023';
+    end if;
+    at := real_end;
   end if;
   patch := jsonb_build_object(
     'end_time', to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -358,7 +396,7 @@ begin
   if current ->> 'user_id' <> auth.uid()::text and not public.is_agency_admin() then
     raise exception 'You can only stop your own timer.' using errcode = '42501';
   end if;
-  stopped := public.time_log_stopped(current, coalesce(real_end, now()), note, reason);
+  stopped := public.time_log_stopped(current, real_end, note, reason);
   update public.agency_records set payload = stopped where entity = 'TimeLog' and record_id = log_id;
   if not found then
     raise exception 'That timer was not found, or you cannot change it.' using errcode = '42501';
@@ -393,9 +431,10 @@ begin
   if current is null or current ->> 'user_id' <> auth.uid()::text then
     raise exception 'You can only switch your own timer.' using errcode = '42501';
   end if;
-  stopped := public.time_log_stopped(current, coalesce(real_end, now()), note, null);
+  stopped := public.time_log_stopped(current, real_end, note, null);
   update public.agency_records set payload = stopped where entity = 'TimeLog' and record_id = stop_log_id;
-  started := public.time_log_new_timer(details, now());
+  -- The next timer never starts before the old one ends.
+  started := public.time_log_new_timer(details, greatest(now(), public.time_log_moment(stopped ->> 'end_time')));
   insert into public.agency_records (entity, record_id, payload, created_by)
   values ('TimeLog', started ->> 'id', started, auth.uid());
   return jsonb_build_object('stopped', stopped, 'started', started, 'overlaps', public.time_log_stop_overlaps(stopped));

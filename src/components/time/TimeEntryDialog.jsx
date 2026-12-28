@@ -28,6 +28,8 @@ export default function TimeEntryDialog({
   defaultBillable = () => true, taskName = (id) => id, userName = (id) => id, taskLabel = (task) => task.title || "Untitled task", onSaved,
 }) {
   const [form, setForm] = useState(() => entryForm(null, { userId: currentUser?.id }));
+  // The form as it opened: for an old entry with no start time, to see if the times were touched.
+  const [opened, setOpened] = useState(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -35,7 +37,9 @@ export default function TimeEntryDialog({
 
   // Filled when it opens or another entry is chosen, never while typing.
   useFillOnOpen(open, log?.id || "new", () => {
-    setForm(entryForm(log, { userId: currentUser?.id }));
+    const filled = entryForm(log, { userId: currentUser?.id });
+    setForm(filled);
+    setOpened(filled);
     setReason("");
     setError("");
   });
@@ -49,7 +53,15 @@ export default function TimeEntryDialog({
   };
   const chooseTask = (taskId) => set(editing ? { task_id: taskId } : { task_id: taskId, billable: defaultBillable(taskId) });
 
-  const patch = keepUnchangedTimes(log, entryPatch(form));
+  // An old entry with only a date and hours: its start was never recorded. The form
+  // suggests times, but they are saved only if the date, start, end or hours change;
+  // otherwise the start stays empty and the hours stay as they were (never made up).
+  const noStart = editing && !log.start_time;
+  const timesTouched = noStart && Boolean(opened) && ["date", "start", "end", "hours", "minutes"].some((key) => form[key] !== opened[key]);
+  const keepNoStart = noStart && !timesTouched;
+  const patch = keepNoStart
+    ? { ...entryPatch(form), date: log.date, start_time: log.start_time, end_time: log.end_time, duration_minutes: log.duration_minutes }
+    : keepUnchangedTimes(log, entryPatch(form));
   const changes = editing ? entryChanges(log, patch) : [];
   const askReason = editing && needsReason(changes);
   const history = Array.isArray(log?.duration_edits) ? log.duration_edits : [];
@@ -133,6 +145,11 @@ export default function TimeEntryDialog({
             <Label htmlFor={id("date")}>Date</Label>
             <Input id={id("date")} type="date" className="h-11 md:h-10" value={form.date} onChange={(event) => set({ date: event.target.value }, withTimesChanged)} />
           </div>
+          {keepNoStart && (
+            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Start time not recorded.</span> The times below are only a suggestion: they are saved only if you change the date, start, end or hours.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5"><Label htmlFor={id("start")}>Start time</Label><Input id={id("start")} type="time" className="h-11 md:h-10" value={form.start} onChange={(event) => set({ start: event.target.value }, endsNextDay(form) ? withHoursChanged : withTimesChanged)} /></div>
             <div className="grid gap-1.5">

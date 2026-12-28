@@ -260,6 +260,53 @@ describe("Manual Entry and Edit", () => {
   });
 });
 
+describe("an old entry with only a date and hours", () => {
+  const day = "2026-12-24";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${day}T18:00:00`) });
+    mocks.logs = [{ id: "old", task_id: "t1", user_id: "staff-1", date: day, duration_minutes: 90, is_billable: true }];
+    mocks.update.mockResolvedValue({});
+  });
+  afterEach(() => vi.useRealTimers());
+  const openEdit = async (user) => {
+    renderPage();
+    const row = (await screen.findAllByText("Dubai visiting card")).map((node) => node.closest("tr, li")).find(Boolean);
+    await user.click(within(row).getByRole("button", { name: /Edit/ }));
+    return screen.findByRole("dialog", { name: "Edit time entry" });
+  };
+
+  it("changing only the note, task or billable keeps the start empty and the hours the same", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit(user);
+    expect(dialog).toHaveTextContent("Start time not recorded.");
+    await user.type(within(dialog).getByLabelText("Note"), "Client call");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    const [, saved] = mocks.update.mock.calls[0];
+    expect(saved.description).toBe("Client call");
+    expect(saved.start_time).toBeUndefined();
+    expect(saved.end_time).toBeUndefined();
+    expect(saved.duration_minutes).toBe(90);
+    expect(saved.date).toBe(day);
+  });
+
+  it("changing the hours saves real start and end times (and they are checked)", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit(user);
+    const hours = within(dialog).getByLabelText("Hours");
+    await user.clear(hours);
+    await user.type(hours, "2");
+    expect(within(dialog).queryByText("Start time not recorded.")).toBeNull();
+    await user.type(within(dialog).getByLabelText("Reason for the change"), "Worked longer");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    const [, saved] = mocks.update.mock.calls[0];
+    expect(saved.start_time).toMatch(/T/);
+    expect(saved.end_time).toMatch(/T/);
+    expect(saved.duration_minutes).toBe(150);
+  });
+});
+
 describe("the timer bar", () => {
   it("shows the task, the time and Stop, and Stop works", async () => {
     mocks.logs = [running()];

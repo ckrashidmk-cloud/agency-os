@@ -97,6 +97,8 @@ export function findOverlap(logs, { id, user_id: userId, start_time: start, end_
   const to = end ? minute(end) : Infinity;
   return (logs || [])
     .filter((log) => log.id !== id && log.user_id === userId && log.start_time)
+    // An entry that fills no whole minute takes up no time (as in the database).
+    .filter((log) => !log.end_time || minute(log.start_time) < minute(log.end_time))
     .filter((log) => minute(log.start_time) < to && from < (log.end_time ? minute(log.end_time) : Infinity))
     .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)))[0] || null;
 }

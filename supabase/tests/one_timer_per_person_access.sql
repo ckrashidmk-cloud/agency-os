@@ -42,6 +42,23 @@ begin
   end;
   raise notice '% a second running timer is refused: %', case when failed then 'PASS' else 'FAIL' end, message;
 
+  -- 1b. Someone else's time: refused first, and the message names no one.
+  perform set_config('request.jwt.claims', as_cust, true);
+  begin
+    insert into public.agency_records (entity, record_id, payload, created_by)
+    values ('TimeLog', 'check-cust', jsonb_build_object('id', 'check-cust', 'user_id', staff1_id::text, 'task_id', task_a, 'start_time', now()), cust_id);
+    failed := false;
+  exception when others then failed := sqlstate = '42501' and sqlerrm = 'You can only add your own time.'; message := sqlerrm; end;
+  raise notice '% a customer adding time for staff is refused, naming no one: %', case when failed then 'PASS' else 'FAIL' end, message;
+  perform set_config('request.jwt.claims', as_staff2, true);
+  begin
+    insert into public.agency_records (entity, record_id, payload, created_by)
+    values ('TimeLog', 'check-staff2', jsonb_build_object('id', 'check-staff2', 'user_id', staff1_id::text, 'task_id', task_a, 'start_time', now() - interval '3 days', 'end_time', now() - interval '3 days' + interval '1 hour', 'duration_minutes', 60), staff2_id);
+    failed := false;
+  exception when others then failed := sqlstate = '42501' and sqlerrm = 'You can only add your own time.'; message := sqlerrm; end;
+  raise notice '% another staff member adding time for them is refused, naming no one: %', case when failed then 'PASS' else 'FAIL' end, message;
+  perform set_config('request.jwt.claims', as_staff1, true);
+
   -- 2. Switch: stopped and started at the same moment; only one runs.
   b := public.switch_timer(a ->> 'id', jsonb_build_object('task_id', task_b));
   raise notice '% Switch: the stop and the start are the same moment', case when b -> 'stopped' ->> 'end_time' = b -> 'started' ->> 'start_time' then 'PASS' else 'FAIL' end;
