@@ -17,9 +17,11 @@ describe("posts, branding and invoiced time migration", () => {
   const sql = read(NAME);
   const code = strip(sql);
 
-  it("is the latest migration and changes no access rules", () => {
-    expect(readdirSync(dir).filter((name) => name.endsWith(".sql")).sort().at(-1)).toBe(NAME);
+  it("changes no access rules, and no later migration changes the agency_records rules", () => {
     expect(code).not.toMatch(/create policy|drop policy|alter policy/i);
+    // Later migrations may add their own tables (with their own rules), never change these.
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > NAME);
+    for (const name of later) expect(read(name)).not.toMatch(/(create|drop|alter) policy (if exists )?agency_records_/i);
   });
 
   it("restates the post approval rules without losing anything", () => {

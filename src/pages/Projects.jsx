@@ -1,5 +1,6 @@
 import { db } from "@/lib/dataClient";
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 
 import { useLookups } from "@/hooks/useLookups";
@@ -19,6 +20,7 @@ import { calculateHourlyRate } from "@/lib/staffRates";
 
 
 export default function Projects() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const lookups = useLookups();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -74,7 +76,7 @@ export default function Projects() {
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
 
-      <CustomerRequestsPanel clients={lookups.clients} users={lookups.users} onProjectCreated={load} canCreateProject={isAdmin} />
+      <CustomerRequestsPanel clients={lookups.clients} users={lookups.users} onProjectCreated={load} canCreateProject={isAdmin} focusId={searchParams.get("request") || ""} onFocused={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("request"); return next; }, { replace: true })} />
 
       {loading ? (
         <div className="py-20 text-center text-sm text-muted-foreground">Loading…</div>

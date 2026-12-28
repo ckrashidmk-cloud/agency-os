@@ -8,6 +8,8 @@ import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
+import NotificationBell from "@/components/notifications/NotificationBell";
+import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
 
 const links = [
   { to: "/portal/jobs", label: "My jobs", icon: BriefcaseBusiness },
@@ -41,7 +43,7 @@ export default function CustomerLayout() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             {settings?.logo_url && !logoFailed ? (
               <img src={settings.logo_url} alt={agencyName ? `${agencyName} logo` : "Logo"} className="h-10 max-w-[140px] shrink-0 object-contain" onError={() => setLogoFailed(true)} />
@@ -55,7 +57,8 @@ export default function CustomerLayout() {
               <p className="text-xs text-slate-600">{agencyName ? "Customer portal" : "Your projects and requests"}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            {user && !isDevelopmentAuthBypass && <NotificationBell user={user} />}
             <div className="hidden items-center gap-2 text-sm sm:flex">
               <UserRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <span>{user?.full_name || user?.email}</span>

@@ -127,6 +127,15 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_release_invoiced_time",
     "trigger:agency_records_touch_updated_at",
   ],
+  "20270116000000_notifications.sql": [
+    "table:notifications",
+    "table:notification_settings",
+    "function:notify_person",
+    "function:agency_records_notify",
+    "function:my_notifications",
+    "function:open_notification",
+    "trigger:agency_records_notify",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

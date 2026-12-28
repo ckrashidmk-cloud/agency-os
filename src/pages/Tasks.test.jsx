@@ -559,3 +559,30 @@ describe("Needs client (staff)", () => {
     expect(mocks.update).toHaveBeenCalledWith("n1", expect.objectContaining({ client_id: "c1", client_note: "" }), expect.objectContaining({ base: expect.any(Object) }));
   });
 });
+
+describe("a link to one task (from a notification)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    mocks.user = { id: "staff-1", role: "user" };
+    mocks.clients = [];
+    mocks.projects = [];
+    mocks.users = [];
+    mocks.sheetProps = null;
+  });
+
+  it("?task= opens that task once the list has loaded", async () => {
+    mocks.lists.Task = ok([{ ...TASK, assigned_to: "staff-1" }]);
+    render(<MemoryRouter initialEntries={["/tasks?task=t1"]}><Tasks /></MemoryRouter>);
+    await waitFor(() => expect(mocks.sheetProps?.open).toBe(true));
+    expect(mocks.sheetProps.task).toMatchObject({ id: "t1" });
+  });
+
+  it("a task this person can no longer see does not open, and says so", async () => {
+    // The database no longer sends it to them.
+    mocks.lists.Task = ok([]);
+    render(<MemoryRouter initialEntries={["/tasks?task=t1"]}><Tasks /></MemoryRouter>);
+    expect(await screen.findByText("You no longer have access to that task, or it was removed.")).toBeInTheDocument();
+    expect(mocks.sheetProps?.open).not.toBe(true);
+  });
+});

@@ -32,7 +32,7 @@ function formatCurrency(amount, currency) {
 }
 
 /** canCreateProject: only admins can create projects, so staff do not get that button. */
-export default function CustomerRequestsPanel({ clients = [], users = [], onProjectCreated, canCreateProject = true }) {
+export default function CustomerRequestsPanel({ clients = [], users = [], onProjectCreated, canCreateProject = true, focusId = "", onFocused }) {
   const { toast } = useToast();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -141,6 +141,17 @@ export default function CustomerRequestsPanel({ clients = [], users = [], onProj
   };
 
   const visibleRequests = requests.filter((request) => request.status !== "draft");
+  // ?request=<id> (from a notification): scroll to that request and mark it.
+  const [focused, setFocused] = useState("");
+  const [focusMissing, setFocusMissing] = useState(false);
+  useEffect(() => {
+    if (!focusId || loading) return;
+    const found = visibleRequests.some((request) => request.id === focusId);
+    setFocused(found ? focusId : "");
+    setFocusMissing(!found);
+    if (found) window.requestAnimationFrame(() => document.getElementById(`request-${focusId}`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    onFocused?.();
+  }, [focusId, loading]);  
 
   return (
     <section id="customer-requests" className="mb-6 rounded-xl border bg-card p-5">
@@ -151,6 +162,7 @@ export default function CustomerRequestsPanel({ clients = [], users = [], onProj
         </div>
         <Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>{loading ? "Refreshing..." : "Refresh requests"}</Button>
       </div>
+      {focusMissing && <p role="status" className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">You no longer have access to that request, or it was removed.</p>}
       {loading ? (
         <p className="py-8 text-center text-sm text-muted-foreground">Loading customer requests…</p>
       ) : visibleRequests.length ? (
@@ -158,7 +170,7 @@ export default function CustomerRequestsPanel({ clients = [], users = [], onProj
           {visibleRequests.map((job) => {
             const client = clients.find((item) => item.id === job.client_id);
             return (
-              <article key={job.id} className="rounded-lg border p-4">
+              <article key={job.id} id={`request-${job.id}`} aria-current={focused === job.id ? "true" : undefined} className={`rounded-lg border p-4 ${focused === job.id ? "ring-2 ring-primary" : ""}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">

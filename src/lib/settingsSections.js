@@ -7,6 +7,7 @@ export const SETTINGS_GROUPS = [
     sections: [
       { id: "profile", label: "Profile" },
       { id: "security", label: "Security" },
+      { id: "notifications", label: "Notifications" },
     ],
   },
   {

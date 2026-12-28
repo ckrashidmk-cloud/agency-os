@@ -45,6 +45,9 @@ describe("missing page files after a deploy", () => {
   });
 
   it("first failure: reloads the page once", async () => {
+    // A pretend clock: the 8-second give-up timer must not go off in a later test
+    // (it did when the whole suite ran slowly).
+    vi.useFakeTimers();
     const Page = lazyPage(() => Promise.reject(missingFile()));
     show(Page);
     await act(async () => {});

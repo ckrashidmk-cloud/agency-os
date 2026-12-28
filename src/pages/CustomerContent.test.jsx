@@ -9,6 +9,9 @@ const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 const { default: CustomerContent } = await import("./CustomerContent");
+const { MemoryRouter } = await import("react-router-dom");
+// The page reads ?post= (from a notification), so it needs a router.
+const renderPage = (path = "/portal/content") => render(<MemoryRouter initialEntries={[path]}><CustomerContent /></MemoryRouter>);
 
 const waiting = {
   id: "p1", stage: "waiting", title: "Festive offer", caption: "Big savings this week", hashtags: "#acme",
@@ -20,7 +23,7 @@ const approved = { id: "p2", stage: "approved", title: "New year", platforms: ["
 const agencyApproved = { id: "p3", stage: "approved", title: "Agency pick", platforms: ["facebook"], publish_date: "2027-01-02", media: [], client_decision: "", version: "v3" };
 
 async function openWaiting() {
-  render(<CustomerContent />);
+  renderPage();
   await userEvent.click(await screen.findByRole("button", { name: /Festive offer/ }));
   return screen.findByRole("dialog");
 }
@@ -33,7 +36,7 @@ beforeEach(() => {
 
 describe("CustomerContent", () => {
   it("lists posts waiting for the client first, with counts", async () => {
-    render(<CustomerContent />);
+    renderPage();
     expect(await screen.findByRole("button", { name: /Festive offer/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New year/ })).toBeNull();
     expect(screen.getByRole("tab", { name: /Waiting for you\s*1/ })).toHaveAttribute("aria-selected", "true");
@@ -81,7 +84,7 @@ describe("CustomerContent", () => {
   });
 
   it("shows no response buttons on decided posts", async () => {
-    render(<CustomerContent />);
+    renderPage();
     await userEvent.click(await screen.findByRole("tab", { name: /Approved/ }));
     await userEvent.click(screen.getByRole("button", { name: /New year/ }));
     const dialog = await screen.findByRole("dialog");
@@ -91,11 +94,11 @@ describe("CustomerContent", () => {
 
   it("explains empty lists and load failures", async () => {
     service.listPosts.mockResolvedValueOnce([]);
-    const { unmount } = render(<CustomerContent />);
+    const { unmount } = renderPage();
     expect(await screen.findByText(/Nothing is waiting for your approval/)).toBeInTheDocument();
     unmount();
     service.listPosts.mockRejectedValueOnce(new Error("offline"));
-    render(<CustomerContent />);
+    renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not load your posts/);
   });
 });
@@ -103,7 +106,7 @@ describe("CustomerContent", () => {
 describe("CustomerContent approval labels and earlier comments", () => {
   it("says the client approved only when they did, and credits the agency otherwise", async () => {
     service.listPosts.mockResolvedValue([approved, agencyApproved]);
-    render(<CustomerContent />);
+    renderPage();
     await userEvent.click(await screen.findByRole("tab", { name: /Approved/ }));
     expect(within(screen.getByRole("button", { name: /New year/ })).getByText("You approved this post")).toBeInTheDocument();
     expect(within(screen.getByRole("button", { name: /Agency pick/ })).getByText("Approved by your agency")).toBeInTheDocument();
@@ -115,7 +118,7 @@ describe("CustomerContent approval labels and earlier comments", () => {
 
   it("shows the earlier comment on a post sent back for another review", async () => {
     service.listPosts.mockResolvedValue([{ ...waiting, client_previous_comment: "Use the blue logo" }]);
-    render(<CustomerContent />);
+    renderPage();
     expect(await screen.findByText(/Your previous comment: “Use the blue logo”/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Festive offer/ }));
     const dialog = await screen.findByRole("dialog");
@@ -140,5 +143,21 @@ describe("CustomerContent approval labels and earlier comments", () => {
     expect(await within(dialog).findByText(/This post is still being prepared/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Approve" })).toBeNull();
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+  });
+});
+
+describe("a link to one post (from a notification)", () => {
+  it("?post= opens that post on its tab", async () => {
+    renderPage("/portal/content?post=p2");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("New year");
+    // Behind the open dialog.
+    expect(screen.getByRole("tab", { name: /Approved/, hidden: true })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("a post the customer can no longer see does not open, and says so", async () => {
+    renderPage("/portal/content?post=other-client-post");
+    expect(await screen.findByText("This post is no longer available to you.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

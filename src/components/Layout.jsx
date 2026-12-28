@@ -20,6 +20,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import SchemaCheckBanner from "@/components/SchemaCheckBanner";
 import RecurringRunner from "@/components/RecurringRunner";
 import ForgottenTimerPrompt from "@/components/time/ForgottenTimerPrompt";
+import NotificationBell from "@/components/notifications/NotificationBell";
+import { useIsPhone } from "@/components/RowActions";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // The menu, in groups. Settings is added at the end of Setup for every signed-in user.
@@ -184,6 +186,7 @@ export default function Layout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const phone = useIsPhone();
   const { toast } = useToast();
   const [signingOut, setSigningOut] = useState(false);
   const { settings, isModuleEnabled } = useWorkspaceSettings();
@@ -278,10 +281,18 @@ export default function Layout() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Brand settings={settings} />
           </div>
+          {/* One bell at a time, so the count is checked once. */}
+          {user && !isDevelopmentAuthBypass && phone && <NotificationBell user={user} />}
         </header>
+        {/* Desktop top bar: the bell, on every page. */}
+        {user && !isDevelopmentAuthBypass && !phone && (
+          <div className="hidden h-12 shrink-0 items-center justify-end border-b border-sidebar-border bg-background px-4 md:flex">
+            <NotificationBell user={user} />
+          </div>
+        )}
 
         {/* Main content */}
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">

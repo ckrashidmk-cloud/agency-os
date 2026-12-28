@@ -50,3 +50,23 @@ describe("creating projects is admin-only", () => {
     expect(screen.queryByRole("button", { name: /New Project/ })).not.toBeInTheDocument();
   });
 });
+
+describe("a link to one client request (from a notification)", () => {
+  beforeEach(() => {
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.lists = { JobRequest: [ACCEPTED_JOB, { id: "j2", title: "Shop banner", client_id: "c1", status: "submitted" }] };
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+  });
+
+  it("?request= marks that request", async () => {
+    render(<MemoryRouter initialEntries={["/projects?request=j2"]}><Projects /></MemoryRouter>);
+    const banner = (await screen.findByText("Shop banner")).closest("article");
+    expect(banner).toHaveAttribute("aria-current", "true");
+    expect(screen.getByText("Desk calendar").closest("article")).not.toHaveAttribute("aria-current");
+  });
+
+  it("a request that is gone says so", async () => {
+    render(<MemoryRouter initialEntries={["/projects?request=gone"]}><Projects /></MemoryRouter>);
+    expect(await screen.findByText("You no longer have access to that request, or it was removed.")).toBeInTheDocument();
+  });
+});

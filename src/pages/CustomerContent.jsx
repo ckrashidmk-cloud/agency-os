@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, ImageOff, MessageSquareText, RefreshCw } from "lucide-react";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { groupPortalPosts, isChangedPostError, PORTAL_GROUPS, responseErrorMessage } from "@/lib/portalPosts";
@@ -242,6 +243,23 @@ export default function CustomerContent() {
   const selected = posts.find((post) => post.id === selectedId) || null;
   const current = PORTAL_GROUPS.find((group) => group.key === tab);
 
+  // ?post=<id> (from a notification) opens that post once the list has loaded.
+  // Posts of another client are never sent here, so they cannot open.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [linkMissing, setLinkMissing] = useState(false);
+  useEffect(() => {
+    const linked = searchParams.get("post");
+    if (!linked || loading) return;
+    const found = posts.find((post) => post.id === linked);
+    if (found) {
+      const group = PORTAL_GROUPS.find((item) => groups[item.key]?.some((post) => post.id === linked));
+      if (group) setTab(group.key);
+      setSelectedId(linked);
+    }
+    setLinkMissing(!found);
+    setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("post"); return next; }, { replace: true });
+  }, [searchParams, loading]);  
+
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -253,6 +271,8 @@ export default function CustomerContent() {
           <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} aria-hidden="true" />Refresh
         </Button>
       </div>
+
+      {linkMissing && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">This post is no longer available to you.</p>}
 
       <div role="tablist" aria-label="Post lists" className="flex gap-2 overflow-x-auto">
         {PORTAL_GROUPS.map((group) => (

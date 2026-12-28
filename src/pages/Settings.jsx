@@ -22,6 +22,7 @@ import TechnicalDetails from "@/components/settings/TechnicalDetails";
 import { BANK_FIELDS, BANK_FORM_KEYS, BANK_FORM_LABELS, EMPTY_BANK_FORM, privateSettingsService } from "@/lib/privateSettingsService";
 import { authSettingsService } from "@/lib/authSettingsService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
+import NotificationSettingsPanel from "@/components/notifications/NotificationSettingsPanel";
 import UserSettingsPanel from "@/components/settings/UserSettingsPanel";
 import EmailSettingsPanel from "@/components/settings/EmailSettingsPanel";
 import { withTimeout } from "@/lib/withTimeout";
@@ -603,6 +604,7 @@ export default function Settings() {
         <UserSettingsPanel section="security" />
       </>
     ),
+    "notifications": () => <NotificationSettingsPanel user={user} />,
     "business": () => (
       <>
         {workspaceStatus}

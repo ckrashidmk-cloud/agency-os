@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { NO_AUTOFILL, confirmInvitation } from "@/lib/invitationConfirm";
 import { useAuth } from "@/lib/AuthContext";
+import NotificationSettingsPanel from "@/components/notifications/NotificationSettingsPanel";
 import { customerPortalService } from "@/lib/customerPortalService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -310,6 +311,7 @@ export default function CustomerProfile() {
           ) : <p className="mt-2 text-sm text-muted-foreground">No change requests yet.</p>}
         </div>
       </form>
+      <NotificationSettingsPanel user={user} />
     </div>
   );
 }

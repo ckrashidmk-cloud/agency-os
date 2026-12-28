@@ -274,6 +274,23 @@ export default function Tasks() {
   }, [accessibleTasks, filters, dashboardFilter, lookups.projectMap, lookups.clientMap, today, remoteStaffIds]);
 
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
+
+  // ?task=<id> (from a notification) opens that task once the list has loaded.
+  // A task this person cannot see is not in the list, so nothing opens and they are told.
+  const [linkMissing, setLinkMissing] = useState(false);
+  useEffect(() => {
+    const linkedTask = searchParams.get("task");
+    if (!linkedTask || !tasksLoaded) return;
+    if (tasks.some((task) => task.id === linkedTask)) {
+      setSelectedTaskId(linkedTask);
+      setLinkMissing(false);
+    } else {
+      setLinkMissing(true);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("task");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, tasksLoaded]);  
   const selectedCustomerJob = customerJobs.find((job) => job.project_id === selectedTask?.project_id) || null;
   const selectedJobDeliveries = customerDeliveries.filter((delivery) => delivery.job_id === selectedCustomerJob?.id);
 
@@ -659,6 +676,12 @@ export default function Tasks() {
         )}
       />
       {pasteOpen && <PasteFromWhatsAppDialog open onOpenChange={setPasteOpen} clients={lookups.clients} />}
+      {linkMissing && (
+        <p role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+          You no longer have access to that task, or it was removed.
+          <button type="button" className="min-h-9 text-xs font-medium hover:underline" onClick={() => setLinkMissing(false)}>Dismiss</button>
+        </p>
+      )}
 
       {!loading && !tasksUnavailable && <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />}
 
