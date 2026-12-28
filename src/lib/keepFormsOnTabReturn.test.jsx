@@ -47,6 +47,7 @@ import ClientDialog from "@/components/clients/ClientDialog";
 import ExpenseDialog from "@/components/expenses/ExpenseDialog";
 import PostDialog from "@/components/content/PostDialog";
 import InvoiceEditor from "@/pages/InvoiceEditor";
+import TimeEntryDialog from "@/components/time/TimeEntryDialog";
 
 const TYPED = "Typed, then away";
 // Each test opens a large form and types into it: slow when the whole suite runs at once.
@@ -55,6 +56,7 @@ const FORMS = {
   task: { field: () => screen.getByLabelText("Task title *"), render: (copy) => <TaskDialog open onOpenChange={() => {}} task={copy({ id: "t1", title: "Old title", project_id: "p1" })} projects={copy([{ id: "p1", name: "Website", client_id: "c1" }])} clients={copy([{ id: "c1", company_name: "Kochi Foods" }])} onSave={async () => {}} /> },
   client: { field: () => screen.getByPlaceholderText("Kochi Foods Pvt Ltd"), render: (copy) => <ClientDialog open onOpenChange={() => {}} client={copy({ id: "c1", company_name: "Kochi Foods" })} onSave={async () => {}} /> },
   expense: { field: () => screen.getByPlaceholderText("AWS hosting — October"), render: (copy) => <ExpenseDialog open onOpenChange={() => {}} expense={copy({ id: "e1", description: "Hosting", amount: 2500, category: "software", date_incurred: "2026-12-01" })} projects={copy([{ id: "p1", name: "Website" }])} onSave={async () => {}} /> },
+  time: { field: () => screen.getByLabelText("Note"), render: (copy) => <TimeEntryDialog open onOpenChange={() => {}} log={copy({ id: "l1", task_id: "t1", user_id: "u1", date: "2026-12-20", start_time: "2026-12-20T03:30:00Z", end_time: "2026-12-20T04:30:00Z", duration_minutes: 60, description: "Logo draft" })} tasks={copy([{ id: "t1", title: "Logo" }])} users={copy([{ id: "u1", full_name: "Asha" }])} isAdmin currentUser={{ id: "u1", full_name: "Asha" }} /> },
   post: { field: () => screen.getByPlaceholderText("Post title"), render: (copy) => <PostDialog open onOpenChange={() => {}} post={copy({ id: "s1", title: "Diwali post", client_id: "c1", status: "draft" })} clientId="c1" clients={copy([{ id: "c1", company_name: "Kochi Foods" }])} isAdmin currentUserId="u1" onSave={async () => {}} /> },
 };
 
@@ -132,7 +134,7 @@ beforeEach(() => {
 });
 
 describe("coming back to the tab keeps the open form", () => {
-  for (const form of ["task", "client", "expense", "post"]) {
+  for (const form of ["task", "client", "expense", "post", "time"]) {
     it(`${form} form: SIGNED_IN, TOKEN_REFRESHED and reloaded lists keep the dialog open with the text`, async () => {
       const user = await openAndType(form);
       await send("SIGNED_IN");

@@ -267,7 +267,11 @@ export default function Dashboard() {
   const pending = sumOpenBalances(data.invoices.filter(countsInTotals), data.income);
   const pendingInvoices = pending.open;
   // Billable time not on an invoice and not marked as already invoiced.
-  const unbilled = unbilledMinutes(data.timeLogs);
+  const unbilled = unbilledMinutes(data.timeLogs, {
+    taskMap: Object.fromEntries(data.tasks.map((task) => [task.id, task])),
+    projectMap: lookups.projectMap,
+    clientMap: lookups.clientMap,
+  });
   // In the workspace currency; invoices in another currency without a rate are left out.
   const pendingAmount = pending.total;
   const pendingNotices = missingRateNotices(pending.missing, { one: "invoice", many: "invoices" });

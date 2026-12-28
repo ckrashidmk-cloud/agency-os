@@ -55,9 +55,10 @@ const EMPTY_FORM = {
   monthly_content_target: 0,
   supported_platforms: [],
   account_manager_id: "",
+  is_own_company: false,
 };
 
-export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false }) {
+export default function ClientDialog({ open, onOpenChange, client, users = [], onSave, showCustomerInvitations = false, ownCompany = null }) {
   const { toast } = useToast();
   const { user } = useAuth();
   // Budgets and currency are admin-only (the database refuses staff changes).
@@ -122,6 +123,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
         monthly_content_target: client.monthly_content_target ?? 0,
         supported_platforms: client.supported_platforms || [],
         account_manager_id: client.account_manager_id || "",
+        is_own_company: client.is_own_company === true,
       });
     } else {
       setForm(EMPTY_FORM);
@@ -248,6 +250,7 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       delete data.currency;
       delete data.billing_address;
       delete data.tax_id;
+      delete data.is_own_company;
     }
     setSaving(true);
     try {
@@ -427,6 +430,23 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
               </Select>
             </div>
           </div>
+
+          {isAdmin && (
+            <div className="grid gap-1 rounded-lg border border-border p-3">
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-600" checked={form.is_own_company === true} onChange={(event) => set("is_own_company", event.target.checked)} />
+                Our own company
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Work for the agency itself. New time on its tasks starts as non-billable, and its hours are left out of Unbilled hours. Time already logged is not changed.
+              </p>
+              {form.is_own_company && ownCompany && ownCompany.id !== client?.id && (
+                <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                  {ownCompany.company_name || "Another client"} is marked as our own company now. Saving moves the mark to this client.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Website */}
           <div className="grid gap-1.5">

@@ -17,6 +17,7 @@ import { readLastClient, rememberLastClient } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 import StopTimerDialog from "@/components/time/StopTimerDialog";
 import { TIMER_STOPPED_EVENT, isForgottenTimer } from "@/lib/forgottenTimer";
+import { startsBillable } from "@/lib/ownCompany";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
@@ -135,7 +136,8 @@ export default function MyDay() {
         task_id: taskId,
         user_id: user.id,
         start_time: nowISO(),
-        is_billable: true,
+        // Time for our own company starts as non-billable.
+        is_billable: startsBillable(taskId, { taskMap: Object.fromEntries(tasks.map((task) => [task.id, task])), projectMap: lookups.projectMap, clientMap: lookups.clientMap }),
         date: todayISO(),
         description: "",
       });

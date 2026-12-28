@@ -31,12 +31,16 @@ const STORED = {
   accent_hex: "#222222", text_hex: "#ffffff", sidebar_text_hex: "#eeeeee", theme_mode: "dark",
 };
 
+// A large page: its first render is slow when the whole suite runs at once.
+vi.setConfig({ testTimeout: 45000 });
+const SLOW = { timeout: 10000 };
+
 const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
 
 async function pickPrimary(user, hex) {
-  await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+  await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW));
   await user.click(screen.getByRole("button", { name: "Pick color for Primary Color" }));
-  await user.click(await screen.findByRole("button", { name: `Select colour ${hex}` }));
+  await user.click(await screen.findByRole("button", { name: `Select colour ${hex}` }, SLOW));
 }
 
 describe("Branding saving", () => {
@@ -50,7 +54,7 @@ describe("Branding saving", () => {
   it("shows the bar only after a change and saves only the changed field", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await screen.findByRole("tab", { name: "Theme & Colors" });
+    await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW);
     expect(bar()).not.toBeInTheDocument();
     await pickPrimary(user, "#ef4444");
     await user.click(within(bar()).getByRole("button", { name: "Save" }));
@@ -62,7 +66,7 @@ describe("Branding saving", () => {
   it("does not overwrite a workspace name saved on Settings in the meantime", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await screen.findByRole("tab", { name: "Theme & Colors" });
+    await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW);
     // Someone renames the workspace on the Settings page after Branding loaded.
     mocks.load.mockResolvedValue({ ...STORED, workspace_name: "Pumpkin Media" });
     await pickPrimary(user, "#ef4444");
@@ -74,7 +78,7 @@ describe("Branding saving", () => {
   it("refuses when the same field was saved elsewhere, and keeps the edit", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await screen.findByRole("tab", { name: "Theme & Colors" });
+    await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW);
     mocks.load.mockResolvedValue({ ...STORED, primary_hex: "#3b82f6" });
     await pickPrimary(user, "#ef4444");
     await user.click(within(bar()).getByRole("button", { name: "Save" }));
@@ -135,7 +139,7 @@ describe("Branding theme", () => {
 
   async function openTheme(user) {
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW));
   }
 
   it("previews the sidebar, a button, a card and a label", async () => {
@@ -206,7 +210,7 @@ describe("Branding on phones", () => {
   it("custom preset delete buttons are reachable by touch and keyboard, with a 44px tap area", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW));
     const remove = screen.getByRole("button", { name: "Delete preset My brand" });
     expect(remove).toHaveClass("max-md:flex", "focus-visible:flex", "max-md:after:-inset-3");
   });
@@ -214,7 +218,7 @@ describe("Branding on phones", () => {
   it("theme mode buttons are 44px tall on phones", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
-    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }));
+    await user.click(await screen.findByRole("tab", { name: "Theme & Colors" }, SLOW));
     expect(screen.getByRole("button", { name: /Dark Mode/ })).toHaveClass("max-md:min-h-11");
     expect(screen.getByRole("button", { name: /Light Mode/ })).toHaveClass("max-md:min-h-11");
   });

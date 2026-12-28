@@ -5,6 +5,7 @@ import { useLookups } from "@/hooks/useLookups";
 import { useAuth } from "@/lib/AuthContext";
 import PageHeader from "@/components/PageHeader";
 import ClientDialog from "@/components/clients/ClientDialog";
+import { isOwnCompany, ownCompanyClient } from "@/lib/ownCompany";
 import DeleteClientDialog from "@/components/clients/DeleteClientDialog";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
@@ -101,6 +102,13 @@ export default function Clients() {
         saved = await db.entities.Client.update(editing.id, formData, { base: editing });
       } else {
         saved = await db.entities.Client.create(formData);
+      }
+      // Only one client is our own company: the mark moves to this one.
+      if (formData.is_own_company === true) {
+        const savedId = saved?.id || editing?.id || formData.id;
+        for (const other of clients.filter((item) => isOwnCompany(item) && item.id !== savedId)) {
+          await db.entities.Client.update(other.id, { is_own_company: false }, { base: other });
+        }
       }
       await load();
       return saved;
@@ -233,6 +241,7 @@ export default function Clients() {
                     {name}
                   </button>
                 </h3>
+                {isOwnCompany(c) && <p className="mt-1 w-fit rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Our own company</p>}
                 {c.contact_person && (
                   <p className="text-sm text-muted-foreground">{c.contact_person}</p>
                 )}
@@ -303,6 +312,7 @@ export default function Clients() {
         client={editing}
         users={lookups.users}
         onSave={handleSave}
+        ownCompany={ownCompanyClient(clients)}
         showCustomerInvitations
       />
 

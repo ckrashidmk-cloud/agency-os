@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -115,6 +115,21 @@ describe("client request link", () => {
     await user.click(await screen.findByRole("button", { name: "More actions for Acme" }));
     return screen.findByRole("menu");
   };
+  // The link states load after the page. Open the menu, and if the item is not
+  // there yet, close it and look again: each try opens it exactly once, so a slow
+  // run never clicks it open and shut by accident.
+  const openMenuWith = async (user, label) => {
+    const deadline = Date.now() + 8000;
+    for (;;) {
+      const menu = await openMenu(user);
+      const item = within(menu).queryByRole("menuitem", { name: label });
+      if (item) return item;
+      if (Date.now() > deadline) throw new Error(`The menu never showed "${label}".`);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
 
   it("staff see only Paste from WhatsApp, never the link actions", async () => {
     mocks.role = "user";
@@ -177,14 +192,10 @@ describe("client request link", () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });
     const user = userEvent.setup();
     renderClients();
-    await vi.waitFor(async () => {
-      await user.click(await screen.findByRole("button", { name: "More actions for Acme" }));
-      expect(await screen.findByRole("menuitem", { name: "Turn off link" })).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("menuitem", { name: "Turn off link" }));
-    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("admin_set_request_link_enabled", { target_client_id: "c1", turn_on: false }));
+    await user.click(await openMenuWith(user, "Turn off link"));
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("admin_set_request_link_enabled", { target_client_id: "c1", turn_on: false }), { timeout: 5000 });
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true, confirmLabel: "Turn off link" }));
-    const menu = await openMenu(user);
+    const menu = (await openMenuWith(user, "Turn on link")).closest('[role="menu"]');
     const labels = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
     expect(labels).toContain("Turn on link");
     expect(labels).not.toContain("Copy request link");

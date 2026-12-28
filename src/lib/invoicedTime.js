@@ -1,3 +1,4 @@
+import { isOwnCompanyTime } from "@/lib/ownCompany";
 // Time entries billed on an invoice. A time entry is invoiced when it is linked
 // to an invoice (invoice_id) or an admin marked it as already invoiced (for
 // entries billed before links existed). Only admins change either; the database
@@ -30,8 +31,13 @@ export function unbilledTimeFor(clientId, logs = [], lookups = {}) {
     .sort((a, b) => String(a.start_time || a.created_date || "").localeCompare(String(b.start_time || b.created_date || "")));
 }
 
-/** Total unbilled minutes (the Dashboard's "Unbilled hours"). */
-export const unbilledMinutes = (logs = []) => logs.filter(isUnbilledTime).reduce((sum, log) => sum + (Number(log.duration_minutes) || 0), 0);
+/**
+ * Total unbilled minutes (the Dashboard's "Unbilled hours"). Time on the client
+ * marked "Our own company" is left out, even old entries saved as billable.
+ */
+export const unbilledMinutes = (logs = [], lookups = {}) => logs
+  .filter((log) => isUnbilledTime(log) && !isOwnCompanyTime(log, lookups))
+  .reduce((sum, log) => sum + (Number(log.duration_minutes) || 0), 0);
 
 /**
  * The client's hourly rate for an invoice in `currency`: the client's hourly
