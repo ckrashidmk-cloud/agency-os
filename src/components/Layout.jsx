@@ -36,6 +36,8 @@ export const NAV_GROUPS = [
     { to: "/content-calendar", icon: Calendar, label: "Content Calendar" },
     { to: "/time", icon: Clock, label: "Time Tracking" },
     { to: "/projects", icon: FolderOpen, label: "Projects" },
+    // Staff only: their own time and task reports (admins have Reports under Money).
+    { to: "/time-reports", icon: BarChart3, label: "Reports", module: "financials", staffOnly: true },
   ] },
   { heading: "Sales", items: [
     { to: "/leads", icon: Magnet, label: "Leads" },
@@ -72,9 +74,10 @@ const SETTINGS_ITEM = { to: "/settings", icon: SettingsIcon, label: "Settings" }
 export function visibleNavGroups({ isAdmin, isModuleEnabled, showSettings }) {
   return NAV_GROUPS
     .map((group) => {
-      const items = group.items.filter(({ to, module: moduleKey }) => {
+      const items = group.items.filter(({ to, module: moduleKey, staffOnly }) => {
         const module = moduleKey || (to === "/" ? "dashboard" : to.slice(1));
         if (isAdminOnlyPath(to) && !isAdmin) return false;
+        if (staffOnly && isAdmin) return false;
         return isModuleEnabled(module);
       });
       if (group.heading === "Setup" && showSettings) items.push(SETTINGS_ITEM);

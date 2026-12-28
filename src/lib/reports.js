@@ -27,6 +27,9 @@ import { closedOn, leadName, leadStage, leadsBySource, stageLabel } from "@/lib/
 // --- Periods -------------------------------------------------------------------
 
 export const PERIODS = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "week", label: "This week" },
   { value: "month", label: "This month" },
   { value: "last_month", label: "Last month" },
   { value: "quarter", label: "This quarter" },
@@ -57,8 +60,20 @@ function monthsRange(kind, firstMonth, count) {
  * The dates of a period, in the workspace timezone.
  * @returns {{ kind, from, to, label }} or null for a custom range that is not valid.
  */
+/** The periods the time and task reports offer (no quarters or financial years). */
+export const TIME_PERIODS = PERIODS.filter((item) => ["today", "yesterday", "week", "month", "last_month", "custom"].includes(item.value));
+
+/** Monday of the week of a day (weeks run Monday to Sunday). */
+export function weekStart(iso) {
+  const day = new Date(`${iso}T00:00:00Z`).getUTCDay() || 7;
+  return addDaysISO(iso, 1 - day);
+}
+
 export function periodRange(kind, { today = todayISO(), from, to } = {}) {
   const month = today.slice(0, 7);
+  if (kind === "today") return { kind, from: today, to: today, label: `Today, ${formatDate(today)}` };
+  if (kind === "yesterday") { const day = addDaysISO(today, -1); return { kind, from: day, to: day, label: `Yesterday, ${formatDate(day)}` }; }
+  if (kind === "week") { const start = weekStart(today); const end = addDaysISO(start, 6); return { kind, from: start, to: end, label: `This week, ${formatDate(start)} – ${formatDate(end)}` }; }
   if (kind === "last_month") return monthsRange(kind, addMonthsISO(month, -1), 1);
   if (kind === "quarter") {
     const index = Number(month.slice(5, 7)) - 1;
@@ -82,6 +97,8 @@ export function previousRange(range) {
   if (range.kind === "month" || range.kind === "last_month") return monthsRange(range.kind, addMonthsISO(firstMonth, -1), 1);
   if (range.kind === "quarter") return monthsRange(range.kind, addMonthsISO(firstMonth, -3), 3);
   if (range.kind === "fy") return monthsRange(range.kind, addMonthsISO(firstMonth, -12), 12);
+  if (range.kind === "today" || range.kind === "yesterday") { const day = addDaysISO(range.from, -1); return { kind: "custom", from: day, to: day, label: formatDate(day) }; }
+  if (range.kind === "week") { const start = addDaysISO(range.from, -7); return { kind: "custom", from: start, to: addDaysISO(start, 6), label: `${formatDate(start)} – ${formatDate(addDaysISO(start, 6))}` }; }
   const days = dayNumber(range.to) - dayNumber(range.from);
   const to = addDaysISO(range.from, -1);
   const from = addDaysISO(to, -days);
@@ -97,7 +114,7 @@ export function dayOf(value) {
   return Number.isNaN(date.getTime()) ? "" : todayISO(date);
 }
 
-const within = (value, range) => {
+export const within = (value, range) => {
   const day = dayOf(value);
   return Boolean(day) && day >= range.from && day <= range.to;
 };
@@ -159,7 +176,7 @@ function timeRow(log, task, userName, cost = null) {
     label: `${userName} · ${task?.title || "No task"}`,
     hours: hoursOf(log),
     base: cost == null ? null : round2(cost),
-    to: "/time-tracking",
+    to: `/time?edit=${log.id}`,
   };
 }
 
@@ -470,13 +487,15 @@ export function unpaidByAge(inputs, range, today = todayISO()) {
 
 // --- Time ----------------------------------------------------------------------
 
-const logDay = (log) => dayOf(log.date || log.start_time || log.created_date);
+/** The day a time entry counts on: its date, as Time Tracking shows it. */
+export const logDay = (log) => dayOf(log.date || log.start_time || log.created_date);
 const hoursOf = (log) => round2((Number(log.duration_minutes) || 0) / 60);
 /** A running timer has started and not stopped; it is not counted until it stops. */
 export const isRunning = (log) => Boolean(log.start_time) && !log.end_time;
 const userName = (user) => user?.full_name || user?.email || "Unknown person";
 
-function finishedLogs(inputs, range) {
+/** Stopped time entries with hours, on a day in the range: what every time report counts. */
+export function finishedLogs(inputs, range) {
   return inputs.timeLogs.filter((log) => !isRunning(log) && Number(log.duration_minutes) > 0 && within(logDay(log), range));
 }
 
@@ -494,7 +513,7 @@ export function staffRate(user, workspace = currencyCode()) {
 export function clientProfit(inputs, range) {
   const rows = new Map();
   const row = (clientId) => {
-    if (!rows.has(clientId)) rows.set(clientId, { clientId, income: [], incomeBase: 0, expenses: [], expensesBase: 0, staff: [], staffBase: 0, noCost: new Map() });
+    if (!rows.has(clientId)) rows.set(clientId, { clientId, income: [], incomeBase: 0, expenses: [], expensesBase: 0, staff: [], staffBase: 0, noCost: new Map(), minutes: 0 });
     return rows.get(clientId);
   };
   for (const item of inputs.income.items.filter((income) => within(income.date, range))) {
@@ -519,6 +538,7 @@ export function clientProfit(inputs, range) {
     const user = inputs.userMap[log.user_id];
     const { rate, reason } = staffRate(user);
     const entry = row(clientId);
+    entry.minutes += Math.round(Number(log.duration_minutes) || 0);
     if (rate == null) {
       // Never guessed: the hours are shown, and the profit is marked incomplete.
       const name = userName(user);
@@ -552,6 +572,9 @@ export function clientProfit(inputs, range) {
           { key: "note", label: "Note" },
         ],
         rows: list.map((entry) => ({
+          // Not printed: for "Worth it?", which reads these same rows.
+          clientId: entry.clientId,
+          minutes: entry.minutes,
           client: clientName(inputs.clientMap, entry.clientId),
           income: cell(entry.incomeBase, entry.income),
           expenses: cell(entry.expensesBase, entry.expenses),
@@ -819,21 +842,26 @@ export function buildReports(data, range, { today = todayISO(), previous = previ
 // --- CSV --------------------------------------------------------------------------
 
 const csvValue = (value) => {
-  const text = String(value ?? "");
+  let text = String(value ?? "");
+  // Text that a spreadsheet would run as a formula is kept as text.
+  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 export const cellValue = (value) => (value && typeof value === "object" && "value" in value ? value.value : value);
 
 /** Plain figures: no currency symbols, dates as yyyy-mm-dd, so it opens cleanly in Excel or Sheets. */
 export function reportCsv(report, range, workspace = currencyCode()) {
-  const lines = [[report.title], [`Period`, range.from, range.to], [`Currency`, workspace], []];
+  // Time reports have no money, so no currency line.
+  const money = report.sections.some((section) => section.columns.some((column) => column.type === MONEY));
+  const lines = [[report.title], [`Period`, range.from, range.to], ...(money ? [[`Currency`, workspace]] : []), []];
   for (const section of report.sections) {
     lines.push([section.title]);
-    lines.push(section.columns.map((column) => column.label || ""));
+    lines.push(section.columns.map((column) => (column.type === "duration" ? `${column.label} (hours)` : column.label || "")));
     const rows = [...section.rows, ...(section.total ? [section.total] : [])];
     for (const row of rows) {
       lines.push(section.columns.map((column) => {
         const value = cellValue(row[column.key]);
+        if (typeof value === "number" && column.type === "duration") return (value / 60).toFixed(2);
         if (typeof value === "number") return column.type === MONEY || column.type === "hours" ? value.toFixed(2) : String(value);
         return value ?? "";
       }));

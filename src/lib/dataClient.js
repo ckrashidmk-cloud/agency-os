@@ -1,4 +1,5 @@
 import { requireSupabase } from "@/lib/supabaseClient";
+import { finishedStamp } from "@/lib/taskFinished";
 import { uploadBrandingImage, uploadPrivateFile } from "@/lib/fileStorage";
 
 const FILE_BUCKET = "agency-assets";
@@ -148,6 +149,7 @@ function entityApi(entity) {
         created_date: input.created_date || now,
         ...trimNames(input),
       };
+      if (entity === "Task") Object.assign(record, finishedStamp(null, record));
       const { data, error } = await client
         .from("agency_records")
         .insert({ entity, record_id: record.id, payload: record })
@@ -200,6 +202,8 @@ function entityApi(entity) {
           id,
           updated_date: new Date().toISOString(),
         };
+        // A task made Done records when; reopening it clears that.
+        if (entity === "Task") Object.assign(record, finishedStamp(current, record));
         const { data, error } = await client
           .from("agency_records")
           .update({ payload: record, updated_at: new Date().toISOString() })

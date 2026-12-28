@@ -4,10 +4,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
-const mocks = vi.hoisted(() => ({ lists: {}, failing: [] }));
+const mocks = vi.hoisted(() => ({ lists: {}, failing: [], loaded: [], user: { id: "admin-1", role: "admin" } }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/lib/dataClient", () => {
   const entity = (name) => ({
     list: async () => {
+      mocks.loaded.push(name);
       if (mocks.failing.includes(name)) throw new Error("offline");
       return mocks.lists[name] || [];
     },
@@ -36,6 +38,8 @@ const renderPage = (path = "/financial-reports") => render(<MemoryRouter initial
 beforeEach(() => {
   window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR", timezone: "Asia/Kolkata" };
   mocks.failing = [];
+  mocks.loaded = [];
+  mocks.user = { id: "admin-1", role: "admin" };
   mocks.lists = {
     Invoice: [{ id: "i1", invoice_number: "INV/2026-27/0001", client_id: "c1", status: "sent", currency: "INR", issue_date: today, due_date: today, subtotal: 10000, taxable_amount: 10000, taxes: [], tax_amount: 0, total_amount: 10000, advance_paid: 0, balance_due: 10000 }],
     Income: [{ id: "p1", invoice_id: "i1", client_id: "c1", amount: 4000, tds_amount: 0, date_received: today, currency: "INR" }],
