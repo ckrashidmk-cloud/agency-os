@@ -27,6 +27,9 @@ export const NOTIFICATION_TYPES = [
 
 export const typesForRole = (role) => NOTIFICATION_TYPES.filter((type) => type.roles.includes(role === "admin" ? "admin" : role === "customer" ? "customer" : "user"));
 
+/** The columns saveOffKinds sends. Upsert updates each of them, so each needs update permission (see the migration). */
+export const SETTINGS_UPSERT_COLUMNS = ["user_id", "off_kinds", "updated_at"];
+
 const client = () => requireSupabase();
 const fail = (error, what) => {
   if (error) throw new Error(error.message || `Could not ${what}.`);
@@ -65,7 +68,8 @@ export const notificationService = {
     return data?.off_kinds || [];
   },
   async saveOffKinds(userId, offKinds) {
-    const { error } = await client().from("notification_settings").upsert({ user_id: userId, off_kinds: offKinds, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    const row = { user_id: userId, off_kinds: offKinds, updated_at: new Date().toISOString() };
+    const { error } = await client().from("notification_settings").upsert(row, { onConflict: "user_id" });
     fail(error, "save notification settings");
   },
 };

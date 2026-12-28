@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { dueTasks, duePortalPosts, timeAgo, todayInIndia, typesForRole } from "./notifications";
+import { describe, it, expect, vi } from "vitest";
+
+const db = vi.hoisted(() => ({ upsert: vi.fn(async () => ({ error: null })), table: "" }));
+vi.mock("@/lib/supabaseClient", () => ({
+  requireSupabase: () => ({ from: (table) => { db.table = table; return { upsert: db.upsert }; } }),
+}));
+
+import { SETTINGS_UPSERT_COLUMNS, dueTasks, duePortalPosts, notificationService, timeAgo, todayInIndia, typesForRole } from "./notifications";
 
 describe("Due today and Overdue, in Indian time", () => {
   // 20:00 UTC on 28 December is already 01:30 on 29 December in India.
@@ -52,4 +58,15 @@ it("time ago", () => {
   expect(timeAgo("2026-12-28T11:55:00Z", now)).toBe("5 min ago");
   expect(timeAgo("2026-12-28T09:00:00Z", now)).toBe("3 h ago");
   expect(timeAgo("2026-12-26T12:00:00Z", now)).toBe("2 days ago");
+});
+
+describe("saving notification settings", () => {
+  it("upserts one's own row by user_id, sending exactly the columns the migration lets people update", async () => {
+    await notificationService.saveOffKinds("staff-1", ["task_priority_changed"]);
+    expect(db.table).toBe("notification_settings");
+    const [row, options] = db.upsert.mock.calls[0];
+    expect(options).toEqual({ onConflict: "user_id" });
+    expect(row).toMatchObject({ user_id: "staff-1", off_kinds: ["task_priority_changed"] });
+    expect(Object.keys(row).sort()).toEqual([...SETTINGS_UPSERT_COLUMNS].sort());
+  });
 });

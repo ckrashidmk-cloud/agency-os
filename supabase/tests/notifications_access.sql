@@ -122,8 +122,32 @@ begin
   raise notice 'Staff 1 opens their own task: %', case when public.open_notification((select id from public.notifications where recipient_id = staff1_id and kind = 'task_assigned' limit 1)) = '/tasks?task=test-note-task' then 'PASS' else 'FAIL' end;
   execute 'reset role';
 
-  -- Switched off: staff 1 turns off due date changes and gets none.
-  insert into public.notification_settings (user_id, off_kinds) values (staff1_id, array['task_priority_changed']);
+  -- Settings are saved the way the app saves them (an upsert), twice, as staff 1.
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claims', as_staff1, true);
+  failed := false;
+  begin
+    insert into public.notification_settings as s (user_id, off_kinds, updated_at) values (staff1_id, array['task_due_changed'], now())
+    on conflict (user_id) do update set user_id = excluded.user_id, off_kinds = excluded.off_kinds, updated_at = excluded.updated_at;
+    insert into public.notification_settings as s (user_id, off_kinds, updated_at) values (staff1_id, array['task_priority_changed'], now())
+    on conflict (user_id) do update set user_id = excluded.user_id, off_kinds = excluded.off_kinds, updated_at = excluded.updated_at;
+  exception when others then failed := true;
+  end;
+  raise notice 'Staff 1 saves their settings with upsert, first time and again: %', case when not failed and (select off_kinds from public.notification_settings where user_id = staff1_id) = array['task_priority_changed'] then 'PASS' else 'FAIL' end;
+  -- ...and cannot save staff 2's, or move their own row to staff 2.
+  failed := false;
+  begin
+    insert into public.notification_settings (user_id, off_kinds, updated_at) values (staff2_id, array['task_assigned'], now())
+    on conflict (user_id) do update set user_id = excluded.user_id, off_kinds = excluded.off_kinds, updated_at = excluded.updated_at;
+  exception when others then failed := true;
+  end;
+  raise notice 'Staff 1 cannot save staff 2''s settings: %', case when failed then 'PASS' else 'FAIL' end;
+  failed := false;
+  begin update public.notification_settings set user_id = staff2_id where user_id = staff1_id; exception when others then failed := true; end;
+  raise notice 'Staff 1 cannot move their settings to staff 2: %', case when failed then 'PASS' else 'FAIL' end;
+  execute 'reset role';
+
+  -- Switched off: staff 1 has priority changes off and gets none.
   execute 'set local role authenticated';
   perform set_config('request.jwt.claims', as_admin, true);
   update public.agency_records set payload = payload || '{"priority": "high"}' where entity = 'Task' and record_id = 'test-note-task';

@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REQUIRED_SCHEMA, requiredSchemaItems, MAX_SCHEMA_ITEMS } from "./schemaCheck";
-import { NOTIFICATION_TYPES } from "./notifications";
+import { NOTIFICATION_TYPES, SETTINGS_UPSERT_COLUMNS } from "./notifications";
 
 const NAME = "20270116000000_notifications.sql";
 const sql = readFileSync(resolve(__dirname, "../../supabase/migrations", NAME), "utf8");
@@ -66,6 +66,17 @@ describe("notifications migration", () => {
   it("every type the database sends has a switch in Settings, and the other way round", () => {
     const sent = [...new Set([...notifyFn.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]))];
     for (const type of NOTIFICATION_TYPES) expect(sent).toContain(type.kind);
+  });
+
+  it("settings can be saved with upsert: every column it sends may be inserted and updated, and only one's own row", () => {
+    // Supabase turns upsert into "on conflict (user_id) do update set user_id = excluded.user_id, off_kinds = ..., updated_at = ...",
+    // so each column the app sends needs update permission too (without user_id, every save failed with 42501).
+    const grant = code.match(/grant select, insert, update \(([^)]*)\) on public\.notification_settings to authenticated;/);
+    expect(grant).not.toBeNull();
+    const updatable = grant[1].split(",").map((column) => column.trim());
+    for (const column of SETTINGS_UPSERT_COLUMNS) expect(updatable).toContain(column);
+    expect(code).toMatch(/create policy notification_settings_update_own on public\.notification_settings for update to authenticated using \(user_id = auth\.uid\(\)\) with check \(user_id = auth\.uid\(\)\)/);
+    expect(code).toMatch(/create policy notification_settings_insert_own on public\.notification_settings for insert to authenticated with check \(user_id = auth\.uid\(\)\)/);
   });
 
   it("is in the schema check", () => {

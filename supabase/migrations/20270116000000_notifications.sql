@@ -74,7 +74,7 @@ create table if not exists public.notification_settings (
 alter table public.notification_settings enable row level security;
 
 revoke all on public.notification_settings from public, anon, authenticated;
-grant select, insert, update (off_kinds, updated_at) on public.notification_settings to authenticated;
+grant select, insert, update (user_id, off_kinds, updated_at) on public.notification_settings to authenticated;
 
 drop policy if exists notification_settings_read_own on public.notification_settings;
 create policy notification_settings_read_own
