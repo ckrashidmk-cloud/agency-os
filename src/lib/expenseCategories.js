@@ -1,5 +1,4 @@
-const CUSTOM_EXPENSE_CATEGORIES_KEY = "__agency_os_custom_expense_categories__";
-
+// Added categories are a shared list in the workspace settings (sharedLists.js).
 export const DEFAULT_EXPENSE_CATEGORIES = [
   { value: "software", label: "Software & Subscriptions" },
   { value: "ad_spend", label: "Advertising & Marketing" },
@@ -19,22 +18,6 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
   { value: "maintenance", label: "Repairs & Maintenance" },
   { value: "other", label: "Other" },
 ];
-
-export function loadCustomExpenseCategories() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(CUSTOM_EXPENSE_CATEGORIES_KEY) || "[]");
-    return Array.isArray(stored)
-      ? stored.filter((category) => typeof category === "string" && category.trim())
-      : [];
-  } catch (error) {
-    console.error("Could not load custom expense categories:", error);
-    return [];
-  }
-}
-
-export function saveCustomExpenseCategories(categories) {
-  localStorage.setItem(CUSTOM_EXPENSE_CATEGORIES_KEY, JSON.stringify(categories));
-}
 
 export function formatExpenseCategory(category) {
   const predefined = DEFAULT_EXPENSE_CATEGORIES.find((item) => item.value === category);

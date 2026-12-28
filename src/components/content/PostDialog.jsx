@@ -19,6 +19,7 @@ import {
   lockedMessage,
   movableStages,
   needsClientResend,
+  postReadinessProblem,
   postStage,
   STAFF_STAGES,
 } from "@/lib/postRules";
@@ -57,6 +58,7 @@ export default function PostDialog({
   // Admin changed what the client approved: ask before sending it back to them.
   const [sendBackPrompt, setSendBackPrompt] = useState(false);
   const [files, setFiles] = useState([]);
+  const [readyProblem, setReadyProblem] = useState("");
   const [removedAssetIds, setRemovedAssetIds] = useState([]);
   const [form, setForm] = useState({});
   // Read through a ref so settings loading late never resets a form that is being typed in.
@@ -71,11 +73,13 @@ export default function PostDialog({
     setFiles([]);
     setRemovedAssetIds([]);
     setSendBackPrompt(false);
+    setReadyProblem("");
     // `initialValues` pre-fills a new post (used by Duplicate); `post` is an existing post being edited.
     const source = post || initialValues;
     setForm({
       title: source?.title || "",
       caption: source?.caption || "",
+      no_media_needed: Boolean(source?.no_media_needed),
       client_id: source?.client_id || clientId || "",
       campaign_id: source?.campaign_id || "",
       platform: source?.platform || "instagram_post",
@@ -211,6 +215,16 @@ export default function PostDialog({
       toast({ title: "Check the deadlines", description: "The approval deadline cannot be earlier than the creative deadline.", variant: "destructive" });
       return;
     }
+    // Same rule as the database: to the client only with a caption and an image
+    // or video (or "No image needed"). A post already waiting is not checked again.
+    const sendsToClient = targetStage === "client_approval" && postStage(post) !== "client_approval";
+    const mediaCount = liveAssets.filter((asset) => ["image", "video", undefined, null, ""].includes(asset.asset_type)).length + files.length;
+    const notReady = sendsToClient ? postReadinessProblem({ caption: form.caption, noMediaNeeded: form.no_media_needed, mediaCount, coverImage: form.cover_image_url }) : "";
+    setReadyProblem(notReady);
+    if (notReady) {
+      toast({ title: "Not ready for the client", description: notReady, variant: "destructive" });
+      return;
+    }
     const payload = {
       title: form.title.trim(),
       caption: form.caption,
@@ -239,6 +253,8 @@ export default function PostDialog({
       audio_link: form.audio_link || undefined,
       whiteboard_link: form.whiteboard_link || undefined,
       cover_image_url: form.cover_image_url || undefined,
+      // Only an admin decides this; staff never send it.
+      ...(isAdmin ? { no_media_needed: form.no_media_needed ? true : undefined } : {}),
     };
     if (isAdmin && action !== "send_back" && needsClientResend(post, payload, { mediaChanged: files.length > 0 || removedAssetIds.length > 0 })) {
       setSendBackPrompt(true);
@@ -427,6 +443,12 @@ export default function PostDialog({
                 onChange={(event) => { selectFiles(event.target.files); event.target.value = ""; }}
               />
             </div>
+            {isAdmin && (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={Boolean(form.no_media_needed)} onChange={(event) => set("no_media_needed", event.target.checked)} />
+                No image needed (a text-only post)
+              </label>
+            )}
             <p className="text-xs text-muted-foreground">Images and videos up to 25 MB each. They are private: only people who can open this post, and the client when it is sent for approval, can see them.</p>
             {(liveAssets.length > 0 || files.length > 0) && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -491,6 +513,7 @@ export default function PostDialog({
                 </>
               )}
             </div>
+            {readyProblem && <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">{readyProblem}</p>}
             <p className="text-xs text-muted-foreground">Production stage is tracked separately from publishing status. A post is only marked published after explicit confirmation.</p>
           </section>
         </fieldset>

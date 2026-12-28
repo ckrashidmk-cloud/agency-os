@@ -141,3 +141,24 @@ describe("long-running timer", () => {
     expect(screen.queryByText("Still working on this?")).not.toBeInTheDocument();
   });
 });
+
+describe("invoiced time", () => {
+  it("an admin marks old billable time as already invoiced; nothing is guessed", async () => {
+    mocks.logs = [{ ...DONE_LOGS[0], is_billable: true }, { ...DONE_LOGS[1], is_billable: true, invoice_id: "inv-1" }];
+    mocks.update.mockResolvedValue({});
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    const unbilled = (await screen.findByText("Fixed task")).closest("tr");
+    const onInvoice = screen.getByText("Project task").closest("tr");
+    expect(within(onInvoice).getByText("On an invoice")).toBeInTheDocument();
+    expect(within(onInvoice).queryByRole("button", { name: "Mark as already invoiced" })).toBeNull();
+    await userEvent.click(within(unbilled).getByRole("button", { name: "Mark as already invoiced" }));
+    expect(mocks.update).toHaveBeenCalledWith("l1", { already_invoiced: true }, { base: expect.objectContaining({ id: "l1" }) });
+  });
+
+  it('shows "Check time" on an entry over 12 hours', async () => {
+    mocks.logs = [{ ...DONE_LOGS[0], duration_minutes: 13 * 60 }];
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    const row = (await screen.findByText("Fixed task")).closest("tr");
+    expect(within(row).getByText("Check time")).toBeInTheDocument();
+  });
+});

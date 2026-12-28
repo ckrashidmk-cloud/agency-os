@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 
 const links = [
   { to: "/portal/jobs", label: "My jobs", icon: BriefcaseBusiness },
@@ -16,6 +17,10 @@ const links = [
 
 export default function CustomerLayout() {
   const { user, logout } = useAuth();
+  // Only the agency's name, logo and colours reach the portal (portal_branding).
+  const { settings } = useWorkspaceSettings();
+  const agencyName = settings?.workspace_name || "";
+  const [logoFailed, setLogoFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -37,13 +42,17 @@ export default function CustomerLayout() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <Building2 className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="font-semibold">Customer portal</p>
-              <p className="text-xs text-muted-foreground">Your projects and requests</p>
+          <div className="flex min-w-0 items-center gap-3">
+            {settings?.logo_url && !logoFailed ? (
+              <img src={settings.logo_url} alt={agencyName ? `${agencyName} logo` : "Logo"} className="h-10 max-w-[140px] shrink-0 object-contain" onError={() => setLogoFailed(true)} />
+            ) : (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Building2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{agencyName || "Customer portal"}</p>
+              <p className="text-xs text-slate-600">{agencyName ? "Customer portal" : "Your projects and requests"}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">

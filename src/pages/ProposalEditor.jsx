@@ -216,12 +216,13 @@ export default function ProposalEditor() {
       }
       let saved;
       try {
-        saved = record?.id ? await db.entities.Proposal.update(record.id, data) : await db.entities.Proposal.create(data);
+        // Only what changed since it was opened (or last saved), on top of the latest copy.
+        saved = record?.id ? await db.entities.Proposal.update(record.id, data, { base: record }) : await db.entities.Proposal.create(data);
       } catch (saveError) {
         // Someone else took the number at the same moment: take the next one, once.
         if (!numbered || !isNumberTaken(saveError)) throw saveError;
         data = { ...data, proposal_number: await nextProposalNumber() };
-        saved = record?.id ? await db.entities.Proposal.update(record.id, data) : await db.entities.Proposal.create(data);
+        saved = record?.id ? await db.entities.Proposal.update(record.id, data, { base: record }) : await db.entities.Proposal.create(data);
       }
       setRecord(saved);
       setForm(formFrom(saved));

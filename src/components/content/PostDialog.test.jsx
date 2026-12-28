@@ -170,3 +170,34 @@ describe("PostDialog on a post the client approved", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a post must have a caption and an image or video before the client sees it", () => {
+  const draft = { ...base, workflow_stage: "internal_review", status: "internal_review" };
+
+  it("says what is missing and does not send it", async () => {
+    const onSave = vi.fn().mockResolvedValue();
+    render(<PostDialog open onOpenChange={() => {}} post={{ ...draft, caption: "" }} clients={clients} assets={[]} isAdmin currentUserId="me" onSave={onSave} />);
+    await userEvent.click(screen.getByRole("button", { name: "Submit for Client Approval" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Add a caption and at least one image or video before sending this to the client.");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("an admin can send a text-only post with No image needed", async () => {
+    const onSave = vi.fn().mockResolvedValue();
+    render(<PostDialog open onOpenChange={() => {}} post={draft} clients={clients} assets={[]} isAdmin currentUserId="me" onSave={onSave} />);
+    await userEvent.click(screen.getByLabelText(/No image needed/));
+    await userEvent.click(screen.getByRole("button", { name: "Submit for Client Approval" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ workflow_stage: "client_approval", no_media_needed: true }), expect.anything(), expect.anything(), expect.anything());
+  });
+
+  it("staff do not see No image needed", () => {
+    renderDialog(draft);
+    expect(screen.queryByLabelText(/No image needed/)).toBeNull();
+  });
+
+  it("sends a post with a caption and an image", async () => {
+    const onSave = renderDialog(draft);
+    await userEvent.click(screen.getByRole("button", { name: "Submit for Client Approval" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ workflow_stage: "client_approval" }), expect.anything(), expect.anything(), expect.anything());
+  });
+});

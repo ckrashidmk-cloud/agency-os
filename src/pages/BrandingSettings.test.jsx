@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 
 const mocks = vi.hoisted(() => ({
   stored: {},
+  settings: {},
+  saveSettings: vi.fn(async (changes) => changes),
   load: vi.fn(),
   save: vi.fn(),
 }));
@@ -18,6 +20,9 @@ vi.mock("@/components/branding/LogoUploader", () => ({ default: ({ label, hint, 
 vi.mock("@/components/branding/TerminologyEditor", () => ({ default: () => null }));
 vi.mock("@/components/branding/CustomFieldsManager", () => ({ default: () => null }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+// Custom presets are a shared list in the workspace settings.
+vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: mocks.settings, saveSettings: mocks.saveSettings }) }));
 
 import BrandingSettings from "./BrandingSettings";
 
@@ -168,12 +173,26 @@ describe("Branding theme", () => {
     expect(bar()).not.toBeInTheDocument();
   });
 
-  it("says custom presets are saved only in this browser", async () => {
+  it("says custom presets are shared with every admin, and saves them in the workspace settings", async () => {
     const user = userEvent.setup();
     await openTheme(user);
-    expect(screen.getByText(/Custom presets are saved only in this browser/)).toBeInTheDocument();
+    expect(screen.getByText(/Custom presets are shared with every admin, on every device/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Save Current Colors as Preset/ }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Saved only in this browser");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Shared with every admin, on every device.");
+    await user.type(within(dialog).getByRole("textbox"), "Festive");
+    await user.click(within(dialog).getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledWith({ custom_theme_presets: [expect.objectContaining({ label: "Festive", mode: "dark" })] }));
+  });
+
+  it("offers to import presets saved only in this browser", async () => {
+    localStorage.setItem("__agency_os_custom_presets__", JSON.stringify([{ id: "custom_9", label: "Old browser preset", primary: "#e8590c" }]));
+    render(<MemoryRouter><BrandingSettings /></MemoryRouter>);
+    const offer = await screen.findByRole("button", { name: "Import 1 item saved in this browser" });
+    await userEvent.click(offer);
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledWith({ custom_theme_presets: [expect.objectContaining({ label: "Old browser preset" })] }));
+    expect(localStorage.getItem("__agency_os_custom_presets__")).toBeNull();
+    localStorage.clear();
   });
 });
 
@@ -181,7 +200,7 @@ describe("Branding on phones", () => {
   beforeEach(() => {
     mocks.load.mockReset();
     mocks.load.mockResolvedValue({ ...STORED });
-    localStorage.setItem("__agency_os_custom_presets__", JSON.stringify([{ id: "custom_1", label: "My brand", primary: "#e8590c", secondary: "#111111", accent: "#2a2a2a", text: "#f5f5f5", sidebar_text: "#e5e5e5", mode: "dark" }]));
+    mocks.settings = { custom_theme_presets: [{ id: "custom_1", label: "My brand", primary: "#e8590c", secondary: "#111111", accent: "#2a2a2a", text: "#f5f5f5", sidebar_text: "#e5e5e5", mode: "dark" }] };
   });
 
   it("custom preset delete buttons are reachable by touch and keyboard, with a 44px tap area", async () => {

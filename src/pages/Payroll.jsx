@@ -508,8 +508,9 @@ function AdminPayroll({ user }) {
         onOpenChange={(open) => setPersonDialog((current) => ({ ...current, open }))}
         onSave={async (changes) => {
           const person = personDialog.person;
-          if (person?.kind === "user") await db.entities.User.update(person.id, changes);
-          else if (person) await db.entities.PayrollPerson.update(person.id, changes);
+          // The stored record as loaded (not the payroll view of it), so only real changes count.
+          if (person?.kind === "user") await db.entities.User.update(person.id, changes, { base: (data.users || []).find((item) => item.id === person.id) });
+          else if (person) await db.entities.PayrollPerson.update(person.id, changes, { base: (data.people || []).find((item) => item.id === person.id) });
           else await db.entities.PayrollPerson.create(changes);
           toast({ title: "Salary setup saved" });
           await load();

@@ -243,7 +243,7 @@ describe("someone else changed the same field", () => {
     const said = [];
     toast.fn = (message) => said.push(message);
     const user = userEvent.setup();
-    render(<ExpenseDialog open onOpenChange={() => {}} expense={{ id: "e1", description: "Hosting", amount: 2500, category: "software", date_incurred: "2026-12-01" }} projects={[]} onSave={async () => { throw new ChangedElsewhereError(["description"], {}); }} />);
+    render(<AuthProvider><WorkspaceSettingsProvider><ExpenseDialog open onOpenChange={() => {}} expense={{ id: "e1", description: "Hosting", amount: 2500, category: "software", date_incurred: "2026-12-01" }} projects={[]} onSave={async () => { throw new ChangedElsewhereError(["description"], {}); }} /></WorkspaceSettingsProvider></AuthProvider>);
     const field = screen.getByPlaceholderText("AWS hosting — October");
     await user.clear(field);
     await user.type(field, TYPED);

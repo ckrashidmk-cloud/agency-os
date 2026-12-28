@@ -15,6 +15,7 @@ import { customerPortalService } from "@/lib/customerPortalService";
 import { db } from "@/lib/dataClient";
 import { useAuth } from "@/lib/AuthContext";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
+import { useSharedList } from "@/lib/sharedLists";
 import { customerAccountEmails, splitInvitationHistory } from "@/lib/invitationHistory";
 
 const STATUSES = ["lead", "active", "inactive", "churned"];
@@ -34,21 +35,6 @@ const BUDGET_TYPES = [
   { value: "hourly", label: "Hourly Rate" },
 ];
 
-const CUSTOM_INDUSTRIES_KEY = "__agency_os_custom_industries__";
-function loadCustomIndustries() {
-  try { return JSON.parse(localStorage.getItem(CUSTOM_INDUSTRIES_KEY) || "[]"); } catch { return []; }
-}
-function saveCustomIndustries(list) {
-  localStorage.setItem(CUSTOM_INDUSTRIES_KEY, JSON.stringify(list));
-}
-
-const CUSTOM_BUDGET_TYPES_KEY = "__agency_os_custom_budget_types__";
-function loadCustomBudgetTypes() {
-  try { return JSON.parse(localStorage.getItem(CUSTOM_BUDGET_TYPES_KEY) || "[]"); } catch { return []; }
-}
-function saveCustomBudgetTypes(list) {
-  localStorage.setItem(CUSTOM_BUDGET_TYPES_KEY, JSON.stringify(list));
-}
 
 const EMPTY_FORM = {
   company_name: "",
@@ -78,10 +64,13 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
   const isAdmin = user?.role === "admin";
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [customIndustries, setCustomIndustries] = useState([]);
+  // Shared by the whole workspace; only admins add to them.
+  const industriesList = useSharedList("industries");
+  const budgetTypesList = useSharedList("budget_types");
+  const customIndustries = industriesList.items;
+  const customBudgetTypes = budgetTypesList.items;
   const [addingIndustry, setAddingIndustry] = useState(false);
   const [newIndustry, setNewIndustry] = useState("");
-  const [customBudgetTypes, setCustomBudgetTypes] = useState([]);
   const [addingBudgetType, setAddingBudgetType] = useState(false);
   const [newBudgetType, setNewBudgetType] = useState("");
   const [portalClient, setPortalClient] = useState(client);
@@ -103,10 +92,6 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  useEffect(() => {
-    setCustomIndustries(loadCustomIndustries());
-    setCustomBudgetTypes(loadCustomBudgetTypes());
-  }, []);
 
   // A new client gets its id now, so its logo can be stored under it before the first save.
   const [draftId, setDraftId] = useState(() => client?.id || crypto.randomUUID());
@@ -181,7 +166,9 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     return () => { active = false; };
   }, [showCustomerInvitations, open, portalClient?.id, toast]);
 
-  const allIndustries = [...DEFAULT_INDUSTRIES, ...customIndustries];
+  const allIndustries = [...DEFAULT_INDUSTRIES, ...customIndustries.filter((item) => !DEFAULT_INDUSTRIES.some((known) => known.toLowerCase() === item.toLowerCase()))];
+  // A client's saved industry stays selectable even if it is not in the list.
+  if (form.industry && !allIndustries.some((item) => item === form.industry)) allIndustries.push(form.industry);
 
   const handleAddIndustry = () => {
     const trimmed = newIndustry.trim();
@@ -192,12 +179,10 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
       setAddingIndustry(false);
       return;
     }
-    const updated = [...customIndustries, trimmed];
-    setCustomIndustries(updated);
-    saveCustomIndustries(updated);
     set("industry", trimmed);
     setNewIndustry("");
     setAddingIndustry(false);
+    industriesList.add(trimmed).catch((error) => toast({ title: "Industry not added to the list", description: `${error?.message || "Please try again."} This client still gets it.`, variant: "destructive" }));
   };
 
   const selectedPlatforms = Array.isArray(form.supported_platforms) ? form.supported_platforms : [];
@@ -233,10 +218,8 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
     if (existing) {
       set("budget_type", existing.value);
     } else {
-      const updated = [...customBudgetTypes, trimmed];
-      setCustomBudgetTypes(updated);
-      saveCustomBudgetTypes(updated);
       set("budget_type", trimmed);
+      budgetTypesList.add(trimmed).catch((error) => toast({ title: "Budget type not added to the list", description: `${error?.message || "Please try again."} This client still gets it.`, variant: "destructive" }));
     }
     setNewBudgetType("");
     setAddingBudgetType(false);
@@ -416,16 +399,19 @@ export default function ClientDialog({ open, onOpenChange, client, users = [], o
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    onClick={() => setAddingIndustry(true)}
-                    title="Add new industry"
-                    className="shrink-0"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
+                  {industriesList.canEdit && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      onClick={() => setAddingIndustry(true)}
+                      title="Add new industry"
+                      aria-label="Add new industry"
+                      className="shrink-0"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
               )}
             </div>

@@ -17,9 +17,12 @@ vi.mock("@/lib/dataClient", () => {
       mocks.store[key(name, id)] = { ...data, id };
       return mocks.store[key(name, id)];
     },
-    update: async (id, patch) => {
+    // Like the real client: `computed` fields are worked out from the latest copy.
+    update: async (id, patch, options = {}) => {
       mocks.calls.push(["update", name, id, patch]);
-      mocks.store[key(name, id)] = { ...(mocks.store[key(name, id)] || { id }), ...patch };
+      const latest = mocks.store[key(name, id)] || { id };
+      const computed = Object.fromEntries(Object.entries(options.computed || {}).map(([field, make]) => [field, make(latest)]));
+      mocks.store[key(name, id)] = { ...latest, ...patch, ...computed };
       return mocks.store[key(name, id)];
     },
     delete: async (id) => { mocks.calls.push(["delete", name, id]); delete mocks.store[key(name, id)]; },

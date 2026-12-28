@@ -88,6 +88,8 @@ export function makeInvoiceItem(item = {}) {
     hsn_sac: item.hsn_sac ?? "",
     quantity: item.quantity ?? 1,
     rate: item.rate ?? 0,
+    // The time entries this line bills (see invoicedTime.js).
+    ...(Array.isArray(item.time_log_ids) && item.time_log_ids.length ? { time_log_ids: item.time_log_ids } : {}),
   };
 }
 

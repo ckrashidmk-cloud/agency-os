@@ -45,6 +45,7 @@ import {
   lateReason,
   postChangeError,
   postStage,
+  isWaitingButNotReady,
   stageLabel,
   stagePatch,
 } from "@/lib/postRules";
@@ -224,6 +225,14 @@ export default function ContentCalendar() {
     [campaigns],
   );
 
+  // Waiting for the client but without a caption or an image (sent before the rule).
+  const notReadyPosts = useMemo(() => {
+    const mediaByPost = {};
+    mediaAssets.forEach((asset) => {
+      if (["image", "video", undefined, null, ""].includes(asset.asset_type) && asset.file_url) mediaByPost[asset.post_id] = (mediaByPost[asset.post_id] || 0) + 1;
+    });
+    return posts.filter((post) => isWaitingButNotReady(post, mediaByPost[post.id] || 0));
+  }, [posts, mediaAssets]);
   const filteredPosts = useMemo(() => filterByAssignment(posts, { mode: assignment, userId: user?.id })
     .filter((post) => selectedCampaign === ALL_CAMPAIGNS || post.campaign_id === selectedCampaign)
     .filter((post) => !lateOnly || isPostLate(post, today))
@@ -471,10 +480,18 @@ export default function ContentCalendar() {
     }
     let savedPost;
     const existingPostId = editingPost?.id || partiallySavedPostRef.current;
+    // Sent to the client with new files: the database checks for an image when the
+    // post moves to client approval, so the files go up first and the stage after.
+    const holdStage = postData.workflow_stage === "client_approval"
+      && postStage(editingPost) !== "client_approval"
+      && filesToUpload.length > 0;
+    const firstSave = holdStage
+      ? { ...postData, workflow_stage: editingPost ? postStage(editingPost) : "planned", status: editingPost ? editingPost.status || "draft" : "draft" }
+      : postData;
     if (existingPostId) {
-      savedPost = await db.entities.SocialPost.update(existingPostId, postData, editingPost?.id === existingPostId ? { base: editingPost } : {});
+      savedPost = await db.entities.SocialPost.update(existingPostId, firstSave, editingPost?.id === existingPostId ? { base: editingPost } : {});
     } else {
-      savedPost = await db.entities.SocialPost.create({ ...postData, created_by: user?.id });
+      savedPost = await db.entities.SocialPost.create({ ...firstSave, created_by: user?.id });
     }
     const postId = savedPost?.id || existingPostId;
     if (!postId) throw new Error("The post was saved without an ID; media and workflow updates cannot be attached.");
@@ -506,6 +523,10 @@ export default function ContentCalendar() {
         file_size: file.size,
       });
       uploadedMediaRef.current.add(uploadKey);
+    }
+    if (holdStage) {
+      // The files are in: now the post can go to the client.
+      savedPost = await db.entities.SocialPost.update(postId, { workflow_stage: postData.workflow_stage, status: postData.status });
     }
     if (action === "send_back") {
       // The client's earlier approval stays in the history; this records why it is back with them.
@@ -692,7 +713,7 @@ export default function ContentCalendar() {
 
   const handleCampaignSave = async (campaignData) => {
     if (!isAdmin) throw new Error("Only an administrator can create or edit campaigns.");
-    if (editingCampaign?.id) await db.entities.Campaign.update(editingCampaign.id, campaignData);
+    if (editingCampaign?.id) await db.entities.Campaign.update(editingCampaign.id, campaignData, { base: editingCampaign });
     else await db.entities.Campaign.create(campaignData);
     setCampaignDialogOpen(false);
     setEditingCampaign(null);
@@ -706,7 +727,7 @@ export default function ContentCalendar() {
       return;
     }
     if (editingMonthlyPlan?.id) {
-      await db.entities.MonthlyPlan.update(editingMonthlyPlan.id, planData);
+      await db.entities.MonthlyPlan.update(editingMonthlyPlan.id, planData, { base: editingMonthlyPlan });
     } else {
       const existing = await db.entities.MonthlyPlan.filter(
         { client_id: planData.client_id, month: planData.month, year: planData.year, is_template: { $ne: true } },
@@ -810,6 +831,22 @@ export default function ContentCalendar() {
           <ViewButton active={view === "board"} onClick={() => setView("board")}><Kanban className="mr-1.5 h-4 w-4" />Board</ViewButton>
         </div>
       </div>
+
+      {notReadyPosts.length > 0 && (
+        <section aria-label="Posts still being prepared" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <p className="font-medium">{notReadyPosts.length === 1 ? "1 post is" : `${notReadyPosts.length} posts are`} waiting for the client without a caption or an image</p>
+          <p className="text-xs">The client sees “This post is still being prepared” and cannot approve it yet. Add the caption and media{isAdmin ? ", or choose “No image needed”" : ""}.</p>
+          <ul className="mt-1 flex flex-wrap gap-2">
+            {notReadyPosts.map((post) => (
+              <li key={post.id}>
+                <button type="button" className="min-h-11 rounded-md border border-amber-300 bg-white/70 px-3 text-left text-xs font-medium hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-800 dark:bg-transparent" onClick={() => openEditPost(post)}>
+                  Not ready · {post.title || "Untitled post"}{post.publish_date ? ` · ${post.publish_date}` : ""}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2" aria-label="Monthly content summary">
         <div className="flex items-center gap-x-4 gap-y-1 overflow-x-auto max-sm:flex-wrap">

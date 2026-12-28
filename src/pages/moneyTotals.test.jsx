@@ -59,11 +59,14 @@ const renderPage = (Page) => render(<MemoryRouter><Page /></MemoryRouter>);
 const statValue = async (label) => (await screen.findAllByText(label))[0].closest("div.rounded-xl").textContent;
 const chart = async () => JSON.parse((await screen.findByTestId("chart-data")).textContent);
 
-/** December: income ₹1,10,000, expenses ₹38,200, profit ₹71,800. */
+/** December (the real books): income ₹1,10,000, expenses ₹47,700, profit ₹62,300. */
 function decemberBooks() {
   const expenses = [
     ...Array.from({ length: 39 }, (_, n) => ({ id: `dec-e${n}`, amount: 900, category: "software", date_incurred: `${december}-${String((n % 27) + 1).padStart(2, "0")}` })),
     { id: "dec-rent", amount: 3100, category: "rent", date_incurred: `${december}-02` },
+    // Added on 28 December: ₹9,500 of real expenses.
+    { id: "dec-freelancer", amount: 7000, category: "contractors", date_incurred: `${december}-28` },
+    { id: "dec-internet", amount: 2500, category: "utilities", date_incurred: `${december}-28` },
   ];
   const income = [
     { id: "dec-i1", amount: 50000, date_received: `${december}-05`, source: "client_payment" },
@@ -92,12 +95,12 @@ beforeEach(() => {
 });
 
 describe("Financials totals use every record", () => {
-  it("December stays income ₹1,10,000, expenses ₹38,200, profit ₹71,800", async () => {
+  it("December stays income ₹1,10,000, expenses ₹47,700, profit ₹62,300", async () => {
     renderPage(Financials);
     const label = new Date(`${december}-15T12:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
     expect(await statValue(`Income · ${label}`)).toContain("1,10,000");
-    expect(await statValue(`Expenses · ${label}`)).toContain("38,200");
-    expect(await statValue("Net Profit")).toContain("71,800");
+    expect(await statValue(`Expenses · ${label}`)).toContain("47,700");
+    expect(await statValue("Net Profit")).toContain("62,300");
   });
 
   it("the chart counts all 250 November expenses and all 600 November income entries", async () => {
@@ -112,23 +115,29 @@ describe("Financials totals use every record", () => {
 
   it("the expense table shows the latest 200 and says the totals include all", async () => {
     renderPage(Financials);
-    expect(await screen.findByText("Showing the latest 200 of 290 expenses. Totals and the chart include all of them.")).toBeInTheDocument();
+    expect(await screen.findByText("Showing the latest 200 of 292 expenses. Totals and the chart include all of them.")).toBeInTheDocument();
     expect(screen.getByText("Showing the latest 200 of 603 income entries. Totals and the chart include all of them.")).toBeInTheDocument();
   });
 });
 
 describe("Dashboard", () => {
-  it("Billable hours counts every billable log (250 hours, not the latest 200)", async () => {
-    mocks.lists.TimeLog = Array.from({ length: 250 }, (_, n) => ({ id: `log${n}`, user_id: "u1", is_billable: true, duration_minutes: 60, created_date: `${december}-01T${String(n % 24).padStart(2, "0")}:00:00Z` }));
+  it("Unbilled hours counts every billable log not on an invoice (250 hours, not the latest 200)", async () => {
+    mocks.lists.TimeLog = [
+      ...Array.from({ length: 250 }, (_, n) => ({ id: `log${n}`, user_id: "u1", is_billable: true, duration_minutes: 60, end_time: `${december}-01T10:00:00Z`, created_date: `${december}-01T${String(n % 24).padStart(2, "0")}:00:00Z` })),
+      // Not counted: on an invoice, marked as already invoiced, not billable, still running.
+      { id: "on-invoice", is_billable: true, duration_minutes: 600, end_time: `${december}-02T10:00:00Z`, invoice_id: "inv-1" },
+      { id: "billed-before", is_billable: true, duration_minutes: 600, end_time: `${december}-02T10:00:00Z`, already_invoiced: true },
+      { id: "internal", is_billable: false, duration_minutes: 600, end_time: `${december}-02T10:00:00Z` },
+      { id: "running", is_billable: true, duration_minutes: 600, start_time: `${december}-02T10:00:00Z` },
+    ];
     renderPage(Dashboard);
     const card = await vi.waitFor(async () => {
-      const text = await statValue("Billable hours");
+      const text = await statValue("Unbilled hours");
       expect(text).toContain("250h");
       return text;
     }, { timeout: 8000 });
-    expect(card).toContain("Hours marked billable");
-    expect(screen.queryByText("Unbilled Hours")).toBeNull();
-    expect(screen.queryByText(/not invoiced/)).toBeNull();
+    expect(card).toContain("Billable, not on an invoice yet");
+    expect(screen.queryByText("Billable hours")).toBeNull();
   });
 });
 

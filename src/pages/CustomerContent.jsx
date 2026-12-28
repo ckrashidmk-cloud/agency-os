@@ -70,13 +70,17 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
+  // The agency has not finished it: no approving yet, but changes can be requested.
+  const [preparing, setPreparing] = useState(false);
 
   useEffect(() => {
-    if (open) { setMode("view"); setComment(""); setNotice(""); }
+    if (open) { setMode("view"); setComment(""); setNotice(""); setPreparing(false); }
   }, [open, post?.id]);
 
   if (!post) return null;
   const waiting = post.stage === "waiting";
+  // Without a caption it cannot be approved (the database says the same).
+  const stillPreparing = waiting && (preparing || !String(post.caption || "").trim());
 
   const send = async (approve) => {
     if (sending) return;
@@ -91,7 +95,10 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
       onResponded();
     } catch (error) {
       const message = responseErrorMessage(error);
-      if (isChangedPostError(error)) {
+      if (isStillPreparing(error)) {
+        setPreparing(true);
+        setMode("view");
+      } else if (isChangedPostError(error)) {
         setMode("view");
         setNotice(message);
         await onChanged(post.id);
@@ -114,6 +121,9 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
           </DialogDescription>
         </DialogHeader>
 
+        {stillPreparing && (
+          <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-border dark:bg-muted dark:text-foreground">This post is still being prepared. We will let you know when it is ready to approve. You can still request changes.</p>
+        )}
         {notice && (
           <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">{notice}</p>
         )}
@@ -177,7 +187,7 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
             {mode === "view" && (
               <>
                 <Button type="button" variant="outline" onClick={() => setMode("request-changes")}><MessageSquareText className="mr-2 h-4 w-4" aria-hidden="true" />Request changes</Button>
-                <Button type="button" onClick={() => setMode("confirm-approve")}><CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />Approve</Button>
+                {!stillPreparing && <Button type="button" onClick={() => setMode("confirm-approve")}><CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />Approve</Button>}
               </>
             )}
             {mode === "confirm-approve" && (
@@ -197,6 +207,11 @@ function PostPreview({ post, open, onOpenChange, onResponded, onChanged }) {
       </DialogContent>
     </Dialog>
   );
+}
+
+/** The database refused the approval because the post is not finished (no caption or image). */
+export function isStillPreparing(error) {
+  return error?.code === "P0422" || /still being prepared/i.test(error?.message || "");
 }
 
 export default function CustomerContent() {

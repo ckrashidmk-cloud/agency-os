@@ -122,4 +122,23 @@ describe("CustomerContent approval labels and earlier comments", () => {
     expect(within(dialog).getByText(/Your previous comment:/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Approve" })).toBeInTheDocument();
   });
+
+  it("shows a post without a caption as still being prepared: no Approve, but changes can be requested", async () => {
+    service.listPosts.mockResolvedValue([{ ...waiting, caption: "" }]);
+    const dialog = await openWaiting();
+    expect(within(dialog).getByText(/This post is still being prepared/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Approve" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: /Request changes/ }));
+    expect(within(dialog).getByRole("button", { name: "Send request" })).toBeInTheDocument();
+  });
+
+  it("when the database says the post is not ready, says it is still being prepared instead of an error", async () => {
+    service.respondToPost.mockRejectedValue(Object.assign(new Error("This post is still being prepared."), { code: "P0422" }));
+    const dialog = await openWaiting();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Yes, approve" }));
+    expect(await within(dialog).findByText(/This post is still being prepared/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+  });
 });

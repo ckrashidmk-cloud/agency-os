@@ -39,7 +39,7 @@ export async function saveLead(form, { existing = null, value = null, canEditVal
   const problem = leadProblem(fields);
   if (problem) throw new Error(problem);
   const patch = { ...fields, ...closedPatch(fields.stage, existing) };
-  const lead = existing?.id ? await db.entities.Lead.update(existing.id, patch) : await db.entities.Lead.create(patch);
+  const lead = existing?.id ? await db.entities.Lead.update(existing.id, patch, { base: existing }) : await db.entities.Lead.create(patch);
   if (canEditValue && value) await saveLeadValue(lead, value);
   return lead;
 }

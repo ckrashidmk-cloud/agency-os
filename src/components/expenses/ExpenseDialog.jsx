@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,12 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, X } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
 import { currencyLabel, todayISO } from "@/lib/format";
-import {
-  DEFAULT_EXPENSE_CATEGORIES,
-  formatExpenseCategory,
-  loadCustomExpenseCategories,
-  saveCustomExpenseCategories,
-} from "@/lib/expenseCategories";
+import { DEFAULT_EXPENSE_CATEGORIES, formatExpenseCategory } from "@/lib/expenseCategories";
+import { useSharedList } from "@/lib/sharedLists";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
 const NO_PROJECT = "__no_project__";
@@ -37,15 +33,13 @@ export default function ExpenseDialog({
     date_incurred: today(),
     notes: "",
   });
-  const [customCategories, setCustomCategories] = useState([]);
+  // Shared by the whole workspace; only admins add to it.
+  const categoryList = useSharedList("expense_categories");
+  const customCategories = categoryList.items;
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-
-  useEffect(() => {
-    if (open) setCustomCategories(loadCustomExpenseCategories());
-  }, [open]);
 
   // Filled when it opens or another expense is chosen, never while typing.
   useFillOnOpen(open, expense?.id || "", () => {
@@ -86,7 +80,7 @@ export default function ExpenseDialog({
     set("category", value);
   };
 
-  const handleAddCategory = () => {
+  const handleAddCategory = async () => {
     const category = newCategory.trim().replace(/\s+/g, " ");
     if (!category) return;
     const existing = categories.find((item) => item.label.toLowerCase() === category.toLowerCase());
@@ -97,12 +91,10 @@ export default function ExpenseDialog({
       return;
     }
 
-    const updated = [...customCategories, category];
     try {
-      saveCustomExpenseCategories(updated);
-      setCustomCategories(updated);
+      await categoryList.add(category);
       set("category", category);
-      onCategoryAdded?.(updated);
+      onCategoryAdded?.([...customCategories, category]);
       setNewCategory("");
       setAddingCategory(false);
     } catch (error) {
@@ -145,7 +137,7 @@ export default function ExpenseDialog({
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {categories.map((category) => <SelectItem key={category.value} value={category.value}>{category.label}</SelectItem>)}
-                  <SelectItem value={ADD_CATEGORY}>+ Add category…</SelectItem>
+                  {categoryList.canEdit && <SelectItem value={ADD_CATEGORY}>+ Add category…</SelectItem>}
                 </SelectContent>
               </Select>
             </div>

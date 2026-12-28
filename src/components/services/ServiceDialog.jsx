@@ -73,7 +73,7 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved, ra
       if (ratesReady && service?.id) {
         // The rate first, so a failure never loses the amount.
         await saveServiceRate(service.id, amount);
-        saved = await db.entities.Service.update(service.id, data);
+        saved = await db.entities.Service.update(service.id, data, { base: service });
       } else if (ratesReady) {
         saved = await db.entities.Service.create(data);
         try {
@@ -83,7 +83,7 @@ export default function ServiceDialog({ open, onOpenChange, service, onSaved, ra
           throw new Error(`The service was saved, but its rate was not: ${rateError?.message || "please try again"}. Edit it to add the rate.`);
         }
       } else {
-        saved = service?.id ? await db.entities.Service.update(service.id, data) : await db.entities.Service.create(data);
+        saved = service?.id ? await db.entities.Service.update(service.id, data, { base: service }) : await db.entities.Service.create(data);
       }
       onOpenChange(false);
       await onSaved?.(saved);

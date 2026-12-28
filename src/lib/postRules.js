@@ -328,3 +328,24 @@ export function contentDashboardCounts(posts, today, weekEnd) {
     awaitingApproval: posts.filter((post) => ["internal_review", "client_approval"].includes(postStage(post))),
   };
 }
+
+/**
+ * What a post still needs before it goes to the client, or "" when it is ready.
+ * Same rule as social_post_ready in the database: a caption, and at least one
+ * image or video (a media file or a cover image), unless an admin chose
+ * "No image needed".
+ */
+export function postReadinessProblem({ caption, noMediaNeeded = false, mediaCount = 0, coverImage = "" }) {
+  const hasCaption = String(caption || "").trim() !== "";
+  const hasMedia = noMediaNeeded || mediaCount > 0 || String(coverImage || "").trim() !== "";
+  if (!hasCaption && !hasMedia) return "Add a caption and at least one image or video before sending this to the client.";
+  if (!hasCaption) return "Add a caption before sending this to the client.";
+  if (!hasMedia) return "Add at least one image or video before sending this to the client.";
+  return "";
+}
+
+/** A post waiting for the client that is not ready (sent before the rule existed). */
+export function isWaitingButNotReady(post, mediaCount = 0) {
+  return postStage(post) === "client_approval"
+    && postReadinessProblem({ caption: post?.caption, noMediaNeeded: Boolean(post?.no_media_needed), mediaCount, coverImage: post?.cover_image_url }) !== "";
+}

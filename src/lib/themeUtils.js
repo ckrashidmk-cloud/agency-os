@@ -280,3 +280,38 @@ export function themeContrastIssues(settings) {
     .map(([label, foreground, back]) => ({ label, ratio: Math.round(contrastRatio(foreground, back) * 10) / 10 }))
     .filter((pair) => pair.ratio < 4.5);
 }
+
+// Set by applyPortalBrand, cleared by clearPortalBrand.
+const PORTAL_PROPERTIES = [
+  "--primary", "--ring", "--primary-foreground", "--primary-text",
+  "--secondary", "--secondary-foreground", "--accent", "--accent-foreground",
+];
+
+/**
+ * The agency's colours in the customer portal. Unlike applyTheme it never changes
+ * the page, card or text colours, and every brand colour gets its own readable
+ * text colour (white or near-black, whichever contrasts more), so any brand
+ * colour stays readable.
+ */
+export function applyPortalBrand({ primary_hex, secondary_hex, accent_hex } = {}) {
+  const root = document.documentElement;
+  clearPortalBrand();
+  if (primary_hex) {
+    root.style.setProperty("--primary", hexToHsl(primary_hex));
+    root.style.setProperty("--ring", hexToHsl(primary_hex));
+    root.style.setProperty("--primary-foreground", readableForeground(primary_hex));
+    root.style.setProperty("--primary-text", brandTextOnLight(primary_hex));
+  }
+  if (secondary_hex) {
+    root.style.setProperty("--secondary", hexToHsl(secondary_hex));
+    root.style.setProperty("--secondary-foreground", readableForeground(secondary_hex));
+  }
+  if (accent_hex) {
+    root.style.setProperty("--accent", hexToHsl(accent_hex));
+    root.style.setProperty("--accent-foreground", readableForeground(accent_hex));
+  }
+}
+
+export function clearPortalBrand() {
+  PORTAL_PROPERTIES.forEach((property) => document.documentElement.style.removeProperty(property));
+}

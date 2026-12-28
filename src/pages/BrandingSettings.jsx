@@ -25,6 +25,8 @@ import TerminologyEditor from "@/components/branding/TerminologyEditor";
 import CustomFieldsManager from "@/components/branding/CustomFieldsManager";
 import { Moon, Sun, Plus, Trash2, Download, RotateCcw, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { applyTheme, loadFont, themeContrastIssues } from "@/lib/themeUtils";
+import { useSharedList } from "@/lib/sharedLists";
+import BrowserListsImport from "@/components/branding/BrowserListsImport";
 
 
 
@@ -66,13 +68,6 @@ const BUILT_IN_PRESETS = [
   { id: "peach",      label: "Peach",          primary: "#ea580c", secondary: "#fff7ed", accent: "#ffedd5", text: "#431407", sidebar_text: "#7c2d12", mode: "light" },
 ];
 
-const CUSTOM_PRESETS_KEY = "__agency_os_custom_presets__";
-function loadCustomPresets() {
-  try { return JSON.parse(localStorage.getItem(CUSTOM_PRESETS_KEY) || "[]"); } catch { return []; }
-}
-function saveCustomPresets(presets) {
-  localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
-}
 
 const DEFAULT_FORM = {
   logo_url: "",
@@ -209,7 +204,9 @@ export default function BrandingSettings() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [customPresets, setCustomPresets] = useState([]);
+  // Saved in the workspace settings, so every admin sees the same presets.
+  const presetList = useSharedList("theme_presets");
+  const customPresets = presetList.items;
   const [savePresetOpen, setSavePresetOpen] = useState(false);
   const [presetName, setPresetName] = useState("");
 
@@ -233,7 +230,6 @@ export default function BrandingSettings() {
         setLoading(false);
       }
     })();
-    setCustomPresets(loadCustomPresets());
   }, []);
 
   const set = useCallback((k, v) => {
@@ -258,7 +254,7 @@ export default function BrandingSettings() {
     applyTheme(next);
   };
 
-  const handleSavePreset = () => {
+  const handleSavePreset = async () => {
     if (!presetName.trim()) return;
     const newPreset = {
       id: "custom_" + Date.now(),
@@ -270,19 +266,25 @@ export default function BrandingSettings() {
       sidebar_text: form.sidebar_text_hex,
       mode: form.theme_mode,
     };
-    const updated = [...customPresets, newPreset];
-    setCustomPresets(updated);
-    saveCustomPresets(updated);
-    setPresetName("");
-    setSavePresetOpen(false);
-    toast({ title: "Preset saved", description: `"${newPreset.label}" added to your presets.` });
+    try {
+      await presetList.add(newPreset);
+      setPresetName("");
+      setSavePresetOpen(false);
+      toast({ title: "Preset saved", description: `"${newPreset.label}" added to the workspace presets.` });
+    } catch (presetError) {
+      toast({ title: "Preset not saved", description: presetError?.message || "Please try again.", variant: "destructive" });
+    }
   };
 
-  const deleteCustomPreset = (id) => {
-    const updated = customPresets.filter(p => p.id !== id);
-    setCustomPresets(updated);
-    saveCustomPresets(updated);
-    toast({ title: "Preset deleted" });
+  const deleteCustomPreset = async (id) => {
+    const preset = customPresets.find((item) => item.id === id);
+    if (!preset) return;
+    try {
+      await presetList.remove(preset);
+      toast({ title: "Preset deleted" });
+    } catch (presetError) {
+      toast({ title: "Preset not deleted", description: presetError?.message || "Please try again.", variant: "destructive" });
+    }
   };
 
   const dirty = hasChanges(form, baseline, FORM_KEYS);
@@ -363,6 +365,7 @@ export default function BrandingSettings() {
         description="White-label your workspace with custom logos, colors, and terminology"
         action={null}
       />
+      <BrowserListsImport />
 
       <Tabs defaultValue="brand" className="w-full">
         <TabsList className="mb-6 max-sm:h-auto max-sm:max-w-full max-sm:flex-wrap max-sm:justify-start">
@@ -560,7 +563,7 @@ export default function BrandingSettings() {
             >
               <Plus className="h-4 w-4" /> Save Current Colors as Preset
             </button>
-            <p className="mt-2 text-center text-xs text-muted-foreground">Custom presets are saved only in this browser. They won't appear on other devices or for other admins.</p>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Custom presets are shared with every admin, on every device.</p>
           </div>
 
           {/* Color Pickers */}
@@ -625,7 +628,7 @@ export default function BrandingSettings() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Save Color Preset</DialogTitle>
-            <DialogDescription>Saved only in this browser. It won't appear on other devices or for other admins.</DialogDescription>
+            <DialogDescription>Shared with every admin, on every device.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">

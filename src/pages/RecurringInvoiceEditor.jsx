@@ -179,7 +179,7 @@ export default function RecurringInvoiceEditor() {
     setSaving(true);
     setError("");
     try {
-      const saved = record ? await db.entities.RecurringInvoice.update(record.id, data) : await db.entities.RecurringInvoice.create(data);
+      const saved = record ? await db.entities.RecurringInvoice.update(record.id, data, { base: record }) : await db.entities.RecurringInvoice.create(data);
       toast({ title: "Recurring invoice saved", description: record ? "Changes apply to drafts made from now on." : nextPeriod(saved) ? `First draft: ${formatDate(nextPeriod(saved))}` : undefined });
       navigate("/recurring-invoices");
     } catch (saveError) {

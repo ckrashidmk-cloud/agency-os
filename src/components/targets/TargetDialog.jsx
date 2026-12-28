@@ -74,7 +74,7 @@ export default function TargetDialog({ open, onOpenChange, onSaved, users = [], 
     setError("");
     try {
       const saved = editTarget?.id
-        ? await db.entities.IncentiveTarget.update(editTarget.id, data)
+        ? await db.entities.IncentiveTarget.update(editTarget.id, data, { base: editTarget })
         : await db.entities.IncentiveTarget.create(data);
       onOpenChange(false);
       await onSaved?.(saved);

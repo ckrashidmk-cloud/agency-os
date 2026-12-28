@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
-import { applyBranding, cacheBranding, resetBranding } from "@/lib/themeUtils";
+import { applyBranding, applyPortalBrand, cacheBranding, resetBranding } from "@/lib/themeUtils";
 import { withTimeout } from "@/lib/withTimeout";
-import { loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
+import { loadPortalBranding, loadWorkspaceSettings, saveWorkspaceSettings } from "@/lib/workspaceSettingsService";
 import { saveWithoutOverwriting } from "@/lib/unsavedChanges";
 
 /** @typedef {Window & { __AGENCY_OS_SETTINGS__?: { default_currency?: string, currency_display?: string, default_language?: string, date_format?: string, timezone?: string } }} SettingsWindow */
@@ -89,10 +89,23 @@ export function WorkspaceSettingsProvider({ children }) {
       setLoadedKey("");
       // Customers cannot read workspace settings, so do not leave another user's cached brand on screen.
       if (userId) resetBranding();
-      setSettings(DEFAULT_SETTINGS);
+      // A customer sees no name until the agency's own name has loaded.
+      setSettings(role === "customer" ? { ...DEFAULT_SETTINGS, workspace_name: "" } : DEFAULT_SETTINGS);
       settingsWindow.__AGENCY_OS_SETTINGS__ = DEFAULT_SETTINGS;
       setLoading(false);
       setError("");
+      // Customers see the agency's name, logo and colours, and nothing else.
+      if (userId && role === "customer") {
+        loadPortalBranding()
+          .then((branding) => {
+            if (loadId !== latestLoad.current || !branding) return;
+            const branded = { ...DEFAULT_SETTINGS, workspace_name: "", ...branding };
+            setSettings(branded);
+            // Colours only, each with readable text on it; page and card colours stay.
+            applyPortalBrand(branding);
+          })
+          .catch((brandingError) => console.warn("Portal branding could not be loaded:", brandingError?.message || brandingError));
+      }
       return DEFAULT_SETTINGS;
     }
     const background = loadedFor.current === key;

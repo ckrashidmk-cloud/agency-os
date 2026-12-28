@@ -21,9 +21,9 @@ describe("recurring expenses migration", () => {
   const leads = read("20270112000000_leads.sql");
   const code = strip(sql);
 
-  it("is the only new migration, and the latest one", () => {
-    const files = readdirSync(dir).filter((name) => name.endsWith(".sql")).sort();
-    expect(files.at(-1)).toBe(RECURRING_EXPENSE_MIGRATION);
+  it("holds the latest version of the access rules: no later migration changes them", () => {
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > RECURRING_EXPENSE_MIGRATION);
+    for (const name of later) expect(read(name)).not.toMatch(/create policy agency_records_/);
   });
 
   it("leads.sql holds the latest version of the three rules (no later migration changes them)", () => {

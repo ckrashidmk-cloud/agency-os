@@ -56,6 +56,15 @@ export class ChangedElsewhereError extends Error {
 }
 export const isChangedElsewhere = (error) => error?.code === "changed_elsewhere";
 
+/** A save the database refused although the record had not changed: no permission. */
+export class NoPermissionError extends Error {
+  constructor() {
+    super("You don't have permission to change this.");
+    this.name = "NoPermissionError";
+    this.code = "no_permission";
+  }
+}
+
 // After "changed by someone else", the person has seen it: saving the same record
 // again saves their values over the latest copy (unless it changes yet again).
 const seenLatest = new Map();
@@ -201,7 +210,18 @@ function entityApi(entity) {
           .maybeSingle();
         if (error) throw error;
         if (data) { seenLatest.delete(seenKey); return { ...data.payload, id: data.record_id }; }
-        // Changed since it was read: read it again and put these changes on top.
+        // Nothing was saved. If the record is unchanged since it was read, the
+        // database refused the save (no permission); otherwise someone else saved
+        // in between: read it again and put these changes on top.
+        const { data: after, error: checkError } = await client
+          .from("agency_records")
+          .select("updated_at")
+          .eq("entity", entity)
+          .eq("record_id", id)
+          .maybeSingle();
+        if (checkError) throw checkError;
+        if (!after) throw new Error("This was deleted by someone else.");
+        if (after.updated_at === row.updated_at) throw new NoPermissionError();
       }
       throw new Error("This record keeps changing. Please try again in a moment.");
     },

@@ -119,6 +119,14 @@ export const REQUIRED_SCHEMA = {
     "function:enforce_recurring_expense_rules",
     "trigger:agency_records_enforce_recurring_expense_rules",
   ],
+  "20270115000000_posts_branding_invoiced_time.sql": [
+    "function:social_post_ready",
+    "function:portal_branding",
+    "function:time_log_is_invoiced",
+    "trigger:agency_records_enforce_time_log_invoice_rules",
+    "trigger:agency_records_release_invoiced_time",
+    "trigger:agency_records_touch_updated_at",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

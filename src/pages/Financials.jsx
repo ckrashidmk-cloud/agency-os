@@ -29,7 +29,6 @@ import { formatCurrency, formatCurrencyThousands, formatDate, addMonthsISO, mont
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   formatExpenseCategory,
-  loadCustomExpenseCategories,
 } from "@/lib/expenseCategories";
 import { incomeSourceLabel } from "@/lib/income";
 import { monthOf } from "@/lib/monthlyTotals";
@@ -41,6 +40,7 @@ import MissingRateNotice from "@/components/MissingRateNotice";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isRealInvoice } from "@/lib/invoices";
+import { useSharedList } from "@/lib/sharedLists";
 import { isFileRef, legacyPath, openStoredFile } from "@/lib/fileStorage";
 
 
@@ -50,7 +50,7 @@ export default function Financials() {
   const lookups = useLookups();
   const { toast } = useToast();
   const [expenses, setExpenses] = useState([]);
-  const [customCategories, setCustomCategories] = useState([]);
+  const customCategories = useSharedList("expense_categories").items;
   const [invoices, setInvoices] = useState([]);
   const [incomeEntries, setIncomeEntries] = useState([]);
   const [incomeDialogOpen, setIncomeDialogOpen] = useState(false);
@@ -86,7 +86,6 @@ export default function Financials() {
 
   useEffect(() => {
     load();
-    setCustomCategories(loadCustomExpenseCategories());
   }, []);
 
   const categories = [
@@ -481,7 +480,6 @@ export default function Financials() {
           }
           await load();
         }}
-        onCategoryAdded={setCustomCategories}
       />
     </div>
   );

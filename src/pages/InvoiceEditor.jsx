@@ -23,6 +23,8 @@ import InvoicePayments from "@/components/invoices/InvoicePayments";
 import { usePaymentActions } from "@/components/invoices/usePaymentActions";
 import ConvertAdvanceDialog from "@/components/invoices/ConvertAdvanceDialog";
 import ServicePicker, { addOrFill } from "@/components/services/ServicePicker";
+import UnbilledTimePanel from "@/components/invoices/UnbilledTimePanel";
+import { syncInvoicedTime, timeLinesWithoutRate } from "@/lib/invoicedTime";
 import { convertProblem, unrecordedAdvance } from "@/lib/advanceConvert";
 import { canReviseOrCancel, deleteDraftConfirmation, deleteDraftInvoice } from "@/lib/invoiceActions";
 import { blankSchedulePart, canTakePayments, invoicePaymentState, scheduleFromForm, scheduleProblem, scheduleToForm } from "@/lib/payments";
@@ -167,6 +169,8 @@ function copyOf(source, mode) {
     // A copy is its own invoice: no link to a template, and no dates of the original.
     template_id: "",
     payment_schedule: form.payment_schedule.map((part) => ({ ...part, due_date: "" })),
+    // A duplicate bills no time; a revised copy keeps it (the database moves it when the original is cancelled).
+    items: mode === "revise" ? form.items : form.items.map(({ time_log_ids, ...item }) => item), // eslint-disable-line no-unused-vars
   };
 }
 
@@ -455,6 +459,7 @@ export default function InvoiceEditor() {
         quantity: Number(line.quantity) || 0,
         rate: Number(line.rate) || 0,
         amount: line.amount,
+        ...(Array.isArray(line.time_log_ids) && line.time_log_ids.length ? { time_log_ids: line.time_log_ids } : {}),
       })),
       discount_percent: percentOrNull(next.discount_percent),
       tax_enabled: taxOn,
@@ -497,6 +502,16 @@ export default function InvoiceEditor() {
     }
   };
 
+  /** Link the time the lines bill, and release time whose line was removed. */
+  const linkTime = async (saved, items) => {
+    try {
+      await syncInvoicedTime(saved, items || [], { db });
+    } catch (timeError) {
+      console.error("Invoiced time could not be updated:", timeError);
+      toast({ title: "Time not marked as invoiced", description: `${timeError?.message || "Please save again."} The invoice itself was saved.`, variant: "destructive" });
+    }
+  };
+
   /** Save the draft (or, once sent, only the parts that can still change). */
   const handleSave = async () => {
     if (saving || busy) return;
@@ -521,6 +536,7 @@ export default function InvoiceEditor() {
       }
       const saved = await write(data);
       afterSave(saved);
+      if (!isTemplate && !locked) await linkTime(saved, data.items);
       toast({ title: isTemplate ? "Template saved" : "Invoice saved", description: isTemplate ? saved.template_name : displayNumber(saved) });
     } catch (saveError) {
       console.error("Invoice save failed:", saveError);
@@ -534,6 +550,14 @@ export default function InvoiceEditor() {
     if (busy || saving) return;
     const problem = sendProblem();
     if (problem) { setError(problem); return; }
+    // Time lines without a rate bill nothing: say so before the invoice is sent.
+    const unpriced = timeLinesWithoutRate(form.items);
+    if (unpriced.length && !(await confirmAction({
+      title: unpriced.length === 1 ? "A time line has no rate" : `${unpriced.length} time lines have no rate`,
+      description: "They add 0 to the invoice. Enter the hourly rate for each time line, or send it anyway.",
+      confirmLabel: "Send anyway",
+      cancelLabel: "Enter the rate",
+    }))) return;
     const what = proforma ? "proforma invoice" : "invoice";
     if (!(await confirmAction({
       title: `Mark this ${what} as sent?`,
@@ -580,6 +604,7 @@ export default function InvoiceEditor() {
         }
       }
       afterSave(saved);
+      await linkTime(saved, data.items);
       toast({ title: "Marked as sent", description: `${saved.invoice_number}, sent on ${formatDate(saved.sent_date)}.` });
     } catch (sendError) {
       console.error("Mark as sent failed:", sendError);
@@ -858,6 +883,11 @@ export default function InvoiceEditor() {
                 const n = index + 1;
                 return (
                   <div key={index} className="grid gap-2 rounded-lg border p-3" role="group" aria-label={`Item ${n}`}>
+                    {(item.time_log_ids || []).length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Bills {item.time_log_ids.length} time {item.time_log_ids.length === 1 ? "entry" : "entries"}{!(Number(item.rate) > 0) && <span className="font-medium text-amber-800 dark:text-amber-300"> · No rate yet</span>}
+                      </p>
+                    )}
                     <div className="grid gap-1.5">
                       <Label htmlFor={`item-${index}-description`}>Description</Label>
                       <Textarea id={`item-${index}-description`} rows={2} value={item.description} onChange={(event) => setItem(index, "description", event.target.value)} />
@@ -869,8 +899,8 @@ export default function InvoiceEditor() {
                       {form.tax_enabled && <div className="grid gap-1.5"><Label htmlFor={`item-${index}-hsn`}>HSN/SAC</Label><Input id={`item-${index}-hsn`} value={item.hsn_sac} onChange={(event) => setItem(index, "hsn_sac", event.target.value)} /></div>}
                       <div className="grid gap-1.5"><span className="text-sm font-medium">Amount</span><p className="flex min-h-10 items-center text-sm font-semibold" aria-label={`Amount for item ${n}`}>{money(line?.amount || 0)}</p></div>
                     </div>
-                    {!locked && form.items.length > 1 && (
-                      <Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive" onClick={() => set("items", form.items.filter((_, i) => i !== index))} aria-label={`Remove item ${n}`}>
+                    {!locked && (form.items.length > 1 || (item.time_log_ids || []).length > 0) && (
+                      <Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive" onClick={() => { const rest = form.items.filter((_, i) => i !== index); set("items", rest.length ? rest : [makeInvoiceItem()]); }} aria-label={`Remove item ${n}`}>
                         <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" /> Remove
                       </Button>
                     )}
@@ -882,6 +912,16 @@ export default function InvoiceEditor() {
                   <Button type="button" variant="outline" size="sm" onClick={() => set("items", [...form.items, makeInvoiceItem()])}><Plus className="mr-1 h-4 w-4" aria-hidden="true" /> Add item</Button>
                   <ServicePicker currency={currency} onPick={(item) => set("items", addOrFill(form.items, { ...item, quantity: String(item.quantity), rate: String(item.rate) }, makeInvoiceItem()))} />
                 </div>
+              )}
+              {!locked && !isTemplate && !proforma && client && (
+                <UnbilledTimePanel
+                  client={client}
+                  currency={currency}
+                  workspaceCurrency={currencyCode()}
+                  items={form.items}
+                  projectMap={lookups.projectMap}
+                  onAdd={(lines) => set("items", [...form.items.filter((item) => item.description.trim() || Number(item.rate) || (item.time_log_ids || []).length), ...lines])}
+                />
               )}
             </fieldset>
           </Section>

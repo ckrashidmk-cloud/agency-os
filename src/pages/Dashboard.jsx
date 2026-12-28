@@ -26,6 +26,7 @@ import { isOverdueTask, needsAttention } from "@/lib/attention";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { staffInvitationService } from "@/lib/staffInvitationService";
 import { activeStaffEmails } from "@/lib/invitationHistory";
+import { unbilledMinutes } from "@/lib/invoicedTime";
 import { countsInTotals, displayNumber } from "@/lib/invoices";
 import { useMigrationReady } from "@/hooks/useMigrationReady";
 import { PAYROLL_MIGRATION, payrollPeople } from "@/lib/payroll";
@@ -265,10 +266,8 @@ export default function Dashboard() {
   // Proformas and templates are never counted.
   const pending = sumOpenBalances(data.invoices.filter(countsInTotals), data.income);
   const pendingInvoices = pending.open;
-  // Hours marked billable. Nothing records whether they were invoiced yet.
-  const billable = data.timeLogs
-    .filter((l) => l.is_billable)
-    .reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
+  // Billable time not on an invoice and not marked as already invoiced.
+  const unbilled = unbilledMinutes(data.timeLogs);
   // In the workspace currency; invoices in another currency without a rate are left out.
   const pendingAmount = pending.total;
   const pendingNotices = missingRateNotices(pending.missing, { one: "invoice", many: "invoices" });
@@ -340,7 +339,7 @@ export default function Dashboard() {
       <SummaryRow label="Business summary" focusable className="sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Active Projects" value={activeProjects.length} icon={FolderKanban} {...statState("projects")} />
         <StatCard label="Pending Invoices" value={formatCurrency(pendingAmount)} icon={Receipt} tone="warning" hint={`${pendingInvoices.length} invoices`} {...statState("invoices", "income")} />
-        <StatCard label="Billable hours" value={formatDuration(billable)} icon={Clock} tone="primary" hint="Hours marked billable" {...statState("timeLogs")} />
+        <StatCard label="Unbilled hours" value={formatDuration(unbilled)} icon={Clock} tone="primary" hint="Billable, not on an invoice yet" {...statState("timeLogs")} />
         <StatCard label="Working Now" value={workingNow.size} icon={Users} tone="success" hint="Active timers" {...statState("timeLogs")} />
       </SummaryRow>
       <MissingRateNotice notices={pendingNotices} action={{ to: "/invoices?missing_rate=1", label: "Add exchange rates" }} className="mt-3" />

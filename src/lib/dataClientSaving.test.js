@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** A small stand-in for the agency_records table behind the Supabase query builder. */
-const table = vi.hoisted(() => ({ rows: [], log: [], beforeWrite: null, clock: 0 }));
+const table = vi.hoisted(() => ({ rows: [], log: [], beforeWrite: null, clock: 0, refuse: false }));
 
 vi.mock("@/lib/supabaseClient", () => {
   const query = () => {
@@ -21,6 +21,8 @@ vi.mock("@/lib/supabaseClient", () => {
       let rows = table.rows.filter((row) => state.filters.every(([name, value]) => field(row, name) === value));
       if (state.op === "update") {
         if (table.beforeWrite) { const hook = table.beforeWrite; table.beforeWrite = null; hook(); rows = table.rows.filter((row) => state.filters.every(([name, value]) => field(row, name) === value)); }
+        // Row-level security: a refused update changes no row and returns no error.
+        if (table.refuse) rows = [];
         rows.forEach((row) => { row.payload = JSON.parse(JSON.stringify(state.values.payload)); row.updated_at = `t${++table.clock}`; });
         return { data: rows[0] ? { record_id: rows[0].record_id, payload: rows[0].payload } : null, error: null };
       }
@@ -64,6 +66,7 @@ beforeEach(() => {
   table.log = [];
   table.beforeWrite = null;
   table.clock = 0;
+  table.refuse = false;
 });
 
 describe("reading records", () => {
@@ -151,5 +154,16 @@ describe("saving a record", () => {
     put("SocialPost", "s1", { title: "Diwali", caption: "x" });
     await db.entities.SocialPost.update("s1", { title: " Diwali sale ", caption: "  Big offer  " });
     expect(stored("s1")).toMatchObject({ title: "Diwali sale", caption: "  Big offer  " });
+  });
+
+  it("a save the database refused, on a record nobody changed, says there is no permission", async () => {
+    put("Project", "p1", { name: "Website", budget: 5000 });
+    const opened = { ...stored("p1") };
+    table.refuse = true;
+    await expect(db.entities.Project.update("p1", { ...opened, budget: 9000 }, { base: opened }))
+      .rejects.toThrow("You don't have permission to change this.");
+    // One try only: it does not retry as if the record kept changing.
+    expect(writes()).toHaveLength(1);
+    expect(stored("p1").budget).toBe(5000);
   });
 });

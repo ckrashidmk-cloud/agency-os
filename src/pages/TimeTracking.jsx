@@ -24,6 +24,7 @@ import { taskClientId } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 import { useSearchParams } from "react-router-dom";
 import { isLongRunningTimer } from "@/lib/attention";
+import { isInvoicedTime, isUnbilledTime, needsTimeCheck } from "@/lib/invoicedTime";
 
 
 
@@ -172,6 +173,18 @@ export default function TimeTracking() {
     }
   };
 
+  // Admins only: for time billed before invoices recorded it. Nothing is guessed.
+  const setAlreadyInvoiced = async (log, value) => {
+    setActionError("");
+    try {
+      await db.entities.TimeLog.update(log.id, { already_invoiced: value ? true : undefined }, { base: log });
+      load();
+    } catch (e) {
+      console.error(e);
+      setActionError(actionErrorMessage(value ? "mark the time as already invoiced" : "undo already invoiced", e, "Nothing was changed."));
+    }
+  };
+
   const myLogs = logs.filter((l) => user?.role === "admin" || l.user_id === user?.id);
   const totalMinutes = myLogs.reduce((s, l) => s + (l.duration_minutes || 0), 0);
   const billableMinutes = myLogs.filter((l) => l.is_billable).reduce((s, l) => s + (l.duration_minutes || 0), 0);
@@ -280,17 +293,29 @@ export default function TimeTracking() {
                   })()}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{lookups.userMap[l.user_id]?.full_name || "—"}</td>
-                <td className="px-4 py-3 font-medium">{l.end_time ? formatDuration(l.duration_minutes) : "running…"}</td>
+                <td className="px-4 py-3 font-medium">
+                  {l.end_time ? formatDuration(l.duration_minutes) : "running…"}
+                  {needsTimeCheck(l) && <span className="mt-1 block w-fit rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">Check time</span>}
+                </td>
                 <td className="px-4 py-3">
                   <span className={l.is_billable ? "text-xs font-medium text-emerald-600" : "text-xs font-medium text-muted-foreground"}>
                     {l.is_billable ? "Billable" : "Non-billable"}
                   </span>
+                  {isInvoicedTime(l) && <span className="block text-xs text-muted-foreground">{l.invoice_id ? "On an invoice" : "Already invoiced"}</span>}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{l.description || "—"}</td>
                 <td className="px-4 py-3 text-right">
-                  {l.end_time && user?.role === "admin" && (
-                    <button onClick={() => deleteLog(l.id)} className="text-xs text-rose-500 hover:underline">Delete</button>
-                  )}
+                  <span className="inline-flex flex-wrap justify-end gap-x-3 gap-y-1">
+                    {user?.role === "admin" && isUnbilledTime(l) && (
+                      <button type="button" onClick={() => setAlreadyInvoiced(l, true)} className="min-h-11 text-xs font-medium hover:underline">Mark as already invoiced</button>
+                    )}
+                    {user?.role === "admin" && l.already_invoiced && !l.invoice_id && (
+                      <button type="button" onClick={() => setAlreadyInvoiced(l, false)} className="min-h-11 text-xs font-medium hover:underline">Undo already invoiced</button>
+                    )}
+                    {l.end_time && user?.role === "admin" && (
+                      <button onClick={() => deleteLog(l.id)} className="min-h-11 text-xs text-rose-500 hover:underline">Delete</button>
+                    )}
+                  </span>
                 </td>
               </tr>
             ))}

@@ -1,6 +1,6 @@
 import { db } from "@/lib/dataClient";
 import { confirmAction } from "@/components/ConfirmDialog";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import { StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/ui/button";
@@ -123,6 +123,7 @@ export default function Staff() {
   const { user: currentUser } = useAuth();
   const { toast } = useToast();
   const [users, setUsers] = useState([]);
+  const storedUsers = useRef({});
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -173,6 +174,7 @@ export default function Staff() {
         remoteWorkService.getSettings(),
       ]);
       const detailById = Object.fromEntries(memberDetails.map((member) => [member.id, member]));
+      storedUsers.current = Object.fromEntries((Array.isArray(userRows) ? userRows : []).map((member) => [member.id, member]));
       setUsers((Array.isArray(userRows) ? userRows : []).map((member) => ({
         ...member,
         ...(detailById[member.id] || {}),
@@ -431,7 +433,8 @@ export default function Staff() {
         await staffInvitationService.setRole(staffUser.id, profileChanges.role);
       }
       const savedRemoteProfile = await remoteWorkService.saveProfile(staffUser.id, remoteChanges);
-      const saved = await db.entities.User.update(staffUser.id, profileChanges);
+      // The User record as loaded, without the sign-in details merged into the list.
+      const saved = await db.entities.User.update(staffUser.id, profileChanges, { base: storedUsers.current[staffUser.id] });
       setRemoteProfiles((current) => [
         ...current.filter((item) => item.staff_id !== staffUser.id),
         savedRemoteProfile,

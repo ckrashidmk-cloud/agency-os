@@ -556,3 +556,58 @@ describe("access", () => {
     expect(await screen.findByText("Home page")).toBeInTheDocument();
   });
 });
+
+describe("unbilled time on an invoice", () => {
+  const log = (id, extra = {}) => ({ id, task_id: "t1", is_billable: true, duration_minutes: 120, start_time: "2026-12-02T09:00:00Z", end_time: "2026-12-02T11:00:00Z", ...extra });
+  beforeEach(() => {
+    mocks.store["Task:t1"] = { id: "t1", title: "Brand kit", client_id: "c-in" };
+    mocks.store["TimeLog:l1"] = log("l1");
+    mocks.store["TimeLog:l2"] = log("l2", { duration_minutes: 800 });
+    mocks.store["TimeLog:running"] = log("running", { end_time: undefined });
+    mocks.store["TimeLog:billed"] = log("billed", { already_invoiced: true });
+  });
+
+  it("lists the client's unbilled time, never a running timer, with Check time over 12 hours", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await choose(user, "Client", "Kochi Foods");
+    const panel = within(await screen.findByRole("region", { name: "Unbilled time for this client" }));
+    expect(await panel.findAllByRole("checkbox")).toHaveLength(2);
+    expect(panel.getByText("Check time")).toBeInTheDocument();
+    expect(panel.getByText(/This client has no hourly rate/)).toBeInTheDocument();
+  }, 20000);
+
+  it("adds the time as a line, marks it invoiced on save, and releases it when the line is removed", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await choose(user, "Client", "Kochi Foods");
+    const panel = within(await screen.findByRole("region", { name: "Unbilled time for this client" }));
+    await user.click((await panel.findAllByRole("checkbox"))[0]);
+    await user.click(panel.getByRole("button", { name: /Add 1 entry to invoice/ }));
+    expect(screen.getByDisplayValue("Brand kit: time worked")).toBeInTheDocument();
+    expect(screen.getByText(/No rate yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.store["TimeLog:l1"].invoice_id).toBe("invoice-1"));
+    expect(mocks.store["TimeLog:l2"].invoice_id).toBeUndefined();
+
+    await user.click(await screen.findByRole("button", { name: "Remove item 1" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.store["TimeLog:l1"].invoice_id).toBeUndefined());
+  }, 30000);
+
+  it("warns before marking as sent when a time line has no rate", async () => {
+    const user = userEvent.setup();
+    await openPage("/invoices/new");
+    await choose(user, "Client", "Kochi Foods");
+    // Another line with a rate, so the total is more than 0.
+    await fillOneItem(user);
+    const panel = within(await screen.findByRole("region", { name: "Unbilled time for this client" }));
+    await user.click((await panel.findAllByRole("checkbox"))[0]);
+    await user.click(panel.getByRole("button", { name: /Add 1 entry to invoice/ }));
+    await user.click(screen.getByRole("button", { name: "Mark as sent" }));
+    expect(await screen.findByText("A time line has no rate")).toBeInTheDocument();
+    await confirmWith(user, "Enter the rate");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(lastInvoiceWrite()).toBeUndefined();
+  }, 30000);
+});

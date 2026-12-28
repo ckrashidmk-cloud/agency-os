@@ -24,6 +24,7 @@ import {
   stagePatch,
   STAFF_STAGES,
 } from "./postRules";
+import { postReadinessProblem, isWaitingButNotReady } from "./postRules";
 
 const TODAY = "2027-01-10";
 
@@ -404,5 +405,23 @@ describe("duplicatePostValues", () => {
       client_decided_at: "2027-01-01", client_decided_by: "x", client_decided_by_name: "Priya", client_previous_comment: "Earlier",
     });
     expect(copy).toEqual({ title: "Copy of Reel", caption: "Hi", client_id: "c1", workflow_stage: "planned", status: "draft", client_feedback: "" });
+  });
+});
+
+describe("a post must be ready before the client sees it", () => {
+  it("needs a caption and an image or video, unless an admin chose No image needed", () => {
+    expect(postReadinessProblem({ caption: " ", mediaCount: 0 })).toMatch(/caption and at least one image or video/);
+    expect(postReadinessProblem({ caption: "", mediaCount: 2 })).toBe("Add a caption before sending this to the client.");
+    expect(postReadinessProblem({ caption: "Hi", mediaCount: 0 })).toBe("Add at least one image or video before sending this to the client.");
+    expect(postReadinessProblem({ caption: "Hi", mediaCount: 1 })).toBe("");
+    expect(postReadinessProblem({ caption: "Hi", coverImage: "https://cdn/c.jpg" })).toBe("");
+    expect(postReadinessProblem({ caption: "Text only", noMediaNeeded: true })).toBe("");
+  });
+
+  it("lists posts already waiting for the client that are not ready", () => {
+    const waiting = { workflow_stage: "client_approval", caption: "" };
+    expect(isWaitingButNotReady(waiting, 1)).toBe(true);
+    expect(isWaitingButNotReady({ ...waiting, caption: "Ready" }, 1)).toBe(false);
+    expect(isWaitingButNotReady({ ...waiting, workflow_stage: "draft" }, 0)).toBe(false);
   });
 });

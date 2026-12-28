@@ -9,7 +9,8 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/use-toast";
 import ExchangeRateFields from "@/components/ExchangeRateFields";
 import { currencyCode, currencyLabel, currencyOptionLabel, todayISO } from "@/lib/format";
-import { DEFAULT_EXPENSE_CATEGORIES, formatExpenseCategory, loadCustomExpenseCategories } from "@/lib/expenseCategories";
+import { DEFAULT_EXPENSE_CATEGORIES, formatExpenseCategory } from "@/lib/expenseCategories";
+import { useSharedList } from "@/lib/sharedLists";
 import { AMOUNT_TYPES, CURRENCIES, EXPENSE_REPEATS, METHODS, PAYROLL, itemProblem } from "@/lib/recurringExpenses";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
 
@@ -43,13 +44,14 @@ export default function RecurringExpenseDialog({ open, onOpenChange, item = null
   // Filled when it opens or another item is chosen, never while typing.
   useFillOnOpen(open, item?.id || (initial ? `copy:${initial.name}` : ""), () => setForm(formFrom(item || initial)));
 
+  const sharedCategories = useSharedList("expense_categories").items;
   const categories = useMemo(() => {
     const list = DEFAULT_EXPENSE_CATEGORIES.filter((category) => category.value !== PAYROLL);
-    for (const value of [...loadCustomExpenseCategories(), form.category]) {
+    for (const value of [...sharedCategories, form.category]) {
       if (value && value !== PAYROLL && !list.some((category) => category.value === value)) list.push({ value, label: formatExpenseCategory(value) });
     }
     return list;
-  }, [open, form.category]);
+  }, [sharedCategories, form.category]);
 
   const problem = itemProblem(form);
   const rateValue = { rate: form.exchange_rate, base: "" };

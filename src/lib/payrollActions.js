@@ -43,7 +43,7 @@ export async function savePayslip(slip, changes, { advances = [], payslips = [] 
   const figures = payslipFigures(next);
   if (figures.paid > figures.net) throw new Error("Net pay would be less than what was already paid. Remove a payment first.");
   if (payslipFigures(slip).status === "paid") throw new Error("This payslip is paid and locked. Use Correct, and give a reason.");
-  return db.entities.Payslip.update(slip.id, { ...changes, status: slip.status === "draft" ? "draft" : figures.status });
+  return db.entities.Payslip.update(slip.id, { ...changes, status: slip.status === "draft" ? "draft" : figures.status }, { base: slip });
 }
 
 /** Approve: the payslip gets its number (kept if it already has one). */
@@ -118,7 +118,12 @@ export async function correctPayslip(slip, changes, reason, { by = "", advances 
   if (problem) throw new Error(problem);
   const figures = payslipFigures(next);
   if (figures.paid > figures.net) throw new Error("Net pay would be less than what was already paid. Remove a payment first.");
-  return db.entities.Payslip.update(slip.id, { ...changes, status: figures.status, correction_reason: text, corrections: [...(slip.corrections || []), correctionEntry(text, by)] });
+  // The correction is added to the latest list, so two corrections never wipe each other.
+  const entry = correctionEntry(text, by);
+  return db.entities.Payslip.update(slip.id, { ...changes, status: figures.status, correction_reason: text }, {
+    base: slip,
+    computed: { corrections: (latest) => [...(latest.corrections || []), entry] },
+  });
 }
 
 /** Only drafts are deleted (the database refuses the rest). */

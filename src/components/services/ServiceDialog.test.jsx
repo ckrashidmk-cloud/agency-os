@@ -52,7 +52,7 @@ describe("ServiceDialog", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(Service.update).toHaveBeenCalledWith("s1", expect.objectContaining({
       pricing_type: "hourly", default_amount: 800, category: "design", is_active: false,
-    }));
+    }), { base: expect.objectContaining({ id: "s1" }) });
   });
 
   it("after the database update, the rate goes to the admin-only ServiceRate and leaves the service", async () => {
@@ -64,7 +64,7 @@ describe("ServiceDialog", () => {
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(ServiceRate.create).toHaveBeenCalledWith({ id: "s1", service_id: "s1", rate: 650 });
-    expect(Service.update).toHaveBeenCalledWith("s1", expect.objectContaining({ default_amount: null, default_unit: "post" }));
+    expect(Service.update).toHaveBeenCalledWith("s1", expect.objectContaining({ default_amount: null, default_unit: "post" }), { base: service });
     // The rate is saved before the amount leaves the service.
     expect(ServiceRate.create.mock.invocationCallOrder.at(-1)).toBeLessThan(Service.update.mock.invocationCallOrder.at(-1));
   });

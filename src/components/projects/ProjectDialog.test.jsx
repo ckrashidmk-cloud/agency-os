@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+vi.mock("@/lib/WorkspaceSettingsContext", () => ({ useWorkspaceSettings: () => ({ settings: {}, saveSettings: async () => ({}) }) }));
 
 import ProjectDialog from "./ProjectDialog";
 import SalaryDialog from "@/components/staff/SalaryDialog";

@@ -63,7 +63,7 @@ describe("TargetDialog", () => {
     expect(IncentiveTarget.update).toHaveBeenCalledWith("t1", {
       target_type: "user", month: "2026-11", user_id: "u2", target_tasks: 10,
       milestone_80_reward: 100, milestone_100_reward: 200, milestone_120_reward: 300,
-    });
+    }, { base: expect.objectContaining({ id: "t1" }) });
   });
 
   it("keeps the form open and shows the error when saving fails", async () => {

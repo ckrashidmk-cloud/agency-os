@@ -25,3 +25,27 @@ export async function saveWorkspaceSettings(changes) {
     ? db.entities.WorkspaceSettings.update(current.id, changes)
     : db.entities.WorkspaceSettings.create(changes);
 }
+
+/** Branding fields a customer may see: nothing else ever reaches the portal. */
+export const PORTAL_BRANDING_FIELDS = ["workspace_name", "logo_url", "primary_hex", "secondary_hex", "accent_hex"];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * The workspace name, logo and colours for an active customer (portal_branding()
+ * in the database). Anything else in the answer is dropped, and colours must be
+ * plain hex codes. Null when the function is missing or refuses.
+ */
+export async function loadPortalBranding() {
+  const { data, error } = await requireSupabase().rpc("portal_branding");
+  if (error) throw error;
+  if (!data || typeof data !== "object") return null;
+  const branding = {};
+  PORTAL_BRANDING_FIELDS.forEach((field) => {
+    const value = typeof data[field] === "string" ? data[field].trim() : "";
+    if (!value) return;
+    if (field.endsWith("_hex") && !HEX.test(value)) return;
+    if (field === "logo_url" && !/^https:\/\//i.test(value)) return;
+    branding[field] = value;
+  });
+  return branding;
+}

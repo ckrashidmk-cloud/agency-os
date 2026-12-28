@@ -235,7 +235,7 @@ export default function RecurringExpenses() {
   const saveItem = async (form) => {
     const existing = editing.item;
     const record = itemRecord(form, existing, today);
-    if (existing) await db.entities.RecurringExpense.update(existing.id, record);
+    if (existing) await db.entities.RecurringExpense.update(existing.id, record, { base: existing });
     else await db.entities.RecurringExpense.create(record);
     toast({ title: existing ? "Saved" : "Recurring expense added", description: existing ? "Unpaid and future dates use the new details." : `${record.name}: ${repeatLabel(record.repeat).toLowerCase()}, first due ${formatDate(record.first_due_date)}.` });
     await load();
