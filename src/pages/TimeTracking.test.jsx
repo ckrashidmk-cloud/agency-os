@@ -18,6 +18,7 @@ const PROJECTS = [{ id: "p2", name: "Beta site", client_id: "c2" }];
 
 const mocks = vi.hoisted(() => ({
   logs: [],
+  user: { id: "admin-1", role: "admin" },
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("@/lib/dataClient", () => ({
     },
   },
 }));
-vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin-1", role: "admin" } }) }));
+vi.mock("@/lib/AuthContext", () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/hooks/useLookups", () => ({
   useLookups: () => ({
     users: [], clients: CLIENTS, projects: PROJECTS, userMap: {},
@@ -54,6 +55,7 @@ const runningFor = (minutes) => ({
 
 beforeEach(() => {
   mocks.logs = [...DONE_LOGS];
+  mocks.user = { id: "admin-1", role: "admin", full_name: "Asha" };
   mocks.create.mockReset();
   mocks.update.mockReset();
   mocks.remove.mockReset();
@@ -160,5 +162,71 @@ describe("invoiced time", () => {
     render(<TimeTracking />, { wrapper: MemoryRouter });
     const row = (await screen.findByText("Fixed task")).closest("tr");
     expect(within(row).getByText("Check time")).toBeInTheDocument();
+  });
+});
+
+describe("a timer that ran 8 hours or more", () => {
+  it("Stop asks for the real time and saves nothing until it is entered", async () => {
+    mocks.logs = [runningFor(9 * 60), ...DONE_LOGS];
+    mocks.update.mockResolvedValue({});
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Stop/ }))[0]);
+    expect(await screen.findByRole("dialog", { name: "Enter the real time" })).toHaveTextContent("Fixed task: this timer has run for 9h");
+    expect(mocks.update).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel, keep it running" }));
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("a shorter timer stops at once, as before", async () => {
+    mocks.logs = [runningFor(30), ...DONE_LOGS];
+    mocks.update.mockResolvedValue({});
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Stop/ }))[0]);
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("run", expect.objectContaining({ end_time: expect.any(String) })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("an admin changes the hours of an entry", () => {
+  it("needs a reason, keeps the old value, and shows Edited", async () => {
+    mocks.update.mockResolvedValue({});
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    await userEvent.click(await screen.findByRole("button", { name: "Change hours for Fixed task" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change hours" });
+    expect(within(dialog).getByLabelText("Hours")).toHaveValue(1);
+    await userEvent.clear(within(dialog).getByLabelText("Hours"));
+    await userEvent.type(within(dialog).getByLabelText("Hours"), "2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save hours" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Give a short reason");
+    expect(mocks.update).not.toHaveBeenCalled();
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "Forgot to start the timer");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save hours" }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    const [id, patch, options] = mocks.update.mock.calls[0];
+    expect([id, patch]).toEqual(["l1", { duration_minutes: 120 }]);
+    expect(options.base).toMatchObject({ id: "l1" });
+    expect(options.computed.duration_edits({ duration_edits: [] })).toEqual([
+      expect.objectContaining({ from_minutes: 60, to_minutes: 120, reason: "Forgot to start the timer", by: "Asha" }),
+    ]);
+  });
+
+  it("shows Edited with the old value on a changed entry", async () => {
+    mocks.logs = [{ ...DONE_LOGS[0], duration_minutes: 120, duration_edits: [{ at: "2026-12-21T10:00:00Z", by: "Asha", from_minutes: 60, to_minutes: 120, reason: "Forgot to start the timer" }] }];
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    const row = (await screen.findByText("Fixed task")).closest("tr");
+    expect(row).toHaveTextContent("Edited. Hours changed from 1h to 2h: Forgot to start the timer");
+  });
+
+  it("is not offered for invoiced or running time, or to staff", async () => {
+    mocks.logs = [{ ...DONE_LOGS[0], invoice_id: "inv-1" }, runningFor(30)];
+    const view = render(<TimeTracking />, { wrapper: MemoryRouter });
+    await screen.findByText("On an invoice");
+    expect(screen.queryByRole("button", { name: /Change hours/ })).toBeNull();
+    view.unmount();
+    mocks.user = { id: "admin-1", role: "user" };
+    mocks.logs = [...DONE_LOGS];
+    render(<TimeTracking />, { wrapper: MemoryRouter });
+    await screen.findByText("Fixed task");
+    expect(screen.queryByRole("button", { name: /Change hours/ })).toBeNull();
   });
 });

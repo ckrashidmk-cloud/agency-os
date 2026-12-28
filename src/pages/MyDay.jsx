@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { readLastClient, rememberLastClient } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
+import StopTimerDialog from "@/components/time/StopTimerDialog";
+import { TIMER_STOPPED_EVENT, isForgottenTimer } from "@/lib/forgottenTimer";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
@@ -103,6 +105,13 @@ export default function MyDay() {
   };
 
   useEffect(() => { load(); }, []);
+  const [stopLong, setStopLong] = useState(false);
+  // Stopped from "Are you still working?" on another part of the app.
+  useEffect(() => {
+    const reload = () => load();
+    window.addEventListener(TIMER_STOPPED_EVENT, reload);
+    return () => window.removeEventListener(TIMER_STOPPED_EVENT, reload);
+  }, []);
 
   useEffect(() => {
     if (activeLog) {
@@ -139,6 +148,8 @@ export default function MyDay() {
 
   const stopTimer = async () => {
     if (!activeLog || stopping) return;
+    // A timer that ran 8 hours or more asks for the real time first.
+    if (isForgottenTimer(activeLog)) { setStopLong(true); return; }
     setStopping(true);
     setActionError("");
     try {
@@ -318,6 +329,7 @@ export default function MyDay() {
             </Button>
           </div>
           <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />
+          <StopTimerDialog log={activeLog} open={stopLong && Boolean(activeLog)} onOpenChange={setStopLong} onStopped={() => { setActiveLog(null); load(); }} />
         </div>
       )}
 

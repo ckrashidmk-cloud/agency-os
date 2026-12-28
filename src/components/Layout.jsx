@@ -19,6 +19,7 @@ import { isAdminOnlyPath } from "@/lib/adminOnlyPages";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SchemaCheckBanner from "@/components/SchemaCheckBanner";
 import RecurringRunner from "@/components/RecurringRunner";
+import ForgottenTimerPrompt from "@/components/time/ForgottenTimerPrompt";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // The menu, in groups. Settings is added at the end of Setup for every signed-in user.
@@ -288,6 +289,8 @@ export default function Layout() {
             {/* Runs in the background; the page below renders without waiting for it. */}
             {user?.role === "admin" && !isDevelopmentAuthBypass && <SchemaCheckBanner userId={user.id} />}
             {user?.role === "admin" && !isDevelopmentAuthBypass && <RecurringRunner userId={user.id} enabled={isModuleEnabled("invoices")} />}
+            {/* "Are you still working?" once a timer has run 8 hours, on any page. */}
+            {user && !isDevelopmentAuthBypass && <ForgottenTimerPrompt />}
             <PageErrorBoundary resetKey={location.pathname}><Suspense fallback={<PageLoader />}><Outlet /></Suspense></PageErrorBoundary>
           </div>
         </main>

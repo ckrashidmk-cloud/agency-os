@@ -205,6 +205,21 @@ describe("My Day timer and status errors", () => {
     expect(screen.getByText("Timer Running")).toBeInTheDocument();
   });
 
+  it("stopping a timer that ran 9 hours asks for the real hours before saving", async () => {
+    mocks.logs = [running(9 * 60)];
+    mocks.logUpdate.mockResolvedValue({});
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByRole("button", { name: "Stop Timer" }));
+    expect(await screen.findByRole("dialog", { name: "Enter the real time" })).toBeInTheDocument();
+    expect(mocks.logUpdate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("radio", { name: "Hours worked" }));
+    await user.type(screen.getByLabelText("Hours"), "7");
+    await user.type(screen.getByLabelText("Minutes"), "30");
+    await user.click(screen.getByRole("button", { name: "Stop timer" }));
+    await waitFor(() => expect(mocks.logUpdate).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: 450 }), expect.anything()));
+  });
+
   it("explains when starting fails", async () => {
     mocks.logCreate.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();

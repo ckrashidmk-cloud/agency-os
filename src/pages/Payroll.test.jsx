@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -126,5 +126,40 @@ describe("Payroll: staff and customers", () => {
     mocks.user = { id: "c1", role: "customer" };
     renderAt();
     expect(await screen.findByText("Customer portal")).toBeInTheDocument();
+  });
+});
+
+describe("Payroll on phones", () => {
+  const asPhone = (matches) => {
+    window.matchMedia = vi.fn().mockImplementation((query) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  };
+  afterEach(() => { delete window.matchMedia; });
+
+  it("shows each payslip as a card with its figures and actions, with no table", async () => {
+    asPhone(true);
+    mocks.store[`Payslip:ps1`] = { id: "ps1", person_key: "user:u1", person_name: "Anu", user_id: "u1", month, currency: "INR", status: "approved", base_salary: 30000, payslip_number: "PS/2026-27/0001", payments: [] };
+    renderAt(`/payroll?month=${month}`);
+    const card = (await screen.findByText("Anu")).closest("li");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(card).getByText("Net pay")).toBeInTheDocument();
+    expect(within(card).getByText("PS/2026-27/0001")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Record payment/ })).toBeInTheDocument();
+  });
+
+  it("shows each person as a card", async () => {
+    asPhone(true);
+    renderAt("/payroll?tab=people");
+    const card = (await screen.findByText("Deepa")).closest("li");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(card).toHaveTextContent("No login");
+    expect(within(card).getByRole("button", { name: "Salary setup for Deepa" })).toBeInTheDocument();
+  });
+
+  it("the tabs scroll inside their own row, and table boxes keep hidden labels inside them", async () => {
+    asPhone(false);
+    renderAt("/payroll?tab=people");
+    expect(await screen.findByRole("tablist", { name: "Payroll" })).toHaveClass("overflow-x-auto", "max-w-full");
+    // Without "relative", the hidden "Actions" heading is placed against the page and widens it.
+    expect((await screen.findByRole("table")).parentElement).toHaveClass("relative", "overflow-x-auto");
   });
 });

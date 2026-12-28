@@ -24,6 +24,9 @@ import { taskClientId } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 import { useSearchParams } from "react-router-dom";
 import { isLongRunningTimer } from "@/lib/attention";
+import StopTimerDialog from "@/components/time/StopTimerDialog";
+import { TIMER_STOPPED_EVENT, describeDurationEdit, isForgottenTimer, isRunning, lastDurationEdit } from "@/lib/forgottenTimer";
+import EditHoursDialog from "@/components/time/EditHoursDialog";
 import { isInvoicedTime, isUnbilledTime, needsTimeCheck } from "@/lib/invoicedTime";
 
 
@@ -74,6 +77,14 @@ export default function TimeTracking() {
   };
 
   useEffect(() => { load(); }, []);
+  const [stopLong, setStopLong] = useState(false);
+  const [editingHours, setEditingHours] = useState(null);
+  // Stopped from "Are you still working?" on another part of the app.
+  useEffect(() => {
+    const reload = () => load();
+    window.addEventListener(TIMER_STOPPED_EVENT, reload);
+    return () => window.removeEventListener(TIMER_STOPPED_EVENT, reload);
+  }, []);
 
   // tick
   useEffect(() => {
@@ -112,6 +123,8 @@ export default function TimeTracking() {
 
   const stopTimer = async () => {
     if (!activeLog || stopping) return;
+    // A timer that ran 8 hours or more asks for the real time first.
+    if (isForgottenTimer(activeLog)) { setStopLong(true); return; }
     setStopping(true);
     setActionError("");
     try {
@@ -254,6 +267,8 @@ export default function TimeTracking() {
           </div>
         )}
         {activeLog && <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />}
+        <EditHoursDialog log={editingHours} open={Boolean(editingHours)} onOpenChange={(open) => !open && setEditingHours(null)} onSaved={load} by={user?.full_name || user?.email || user?.id} taskTitle={taskMap[editingHours?.task_id]?.title || ""} />
+        <StopTimerDialog log={activeLog} taskTitle={taskMap[activeLog?.task_id]?.title || ""} open={stopLong && Boolean(activeLog)} onOpenChange={setStopLong} onStopped={() => { setActiveLog(null); load(); }} />
       </div>
 
       {/* Recent logs */}
@@ -296,6 +311,8 @@ export default function TimeTracking() {
                 <td className="px-4 py-3 font-medium">
                   {l.end_time ? formatDuration(l.duration_minutes) : "running…"}
                   {needsTimeCheck(l) && <span className="mt-1 block w-fit rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">Check time</span>}
+                  {lastDurationEdit(l) && <span className="mt-1 block max-w-[220px] text-xs font-normal text-muted-foreground">Edited. {describeDurationEdit(lastDurationEdit(l))}</span>}
+                  {l.timer_note && <span className="mt-1 block max-w-[220px] text-xs font-normal text-muted-foreground">{l.timer_note}</span>}
                 </td>
                 <td className="px-4 py-3">
                   <span className={l.is_billable ? "text-xs font-medium text-emerald-600" : "text-xs font-medium text-muted-foreground"}>
@@ -306,6 +323,9 @@ export default function TimeTracking() {
                 <td className="px-4 py-3 text-muted-foreground">{l.description || "—"}</td>
                 <td className="px-4 py-3 text-right">
                   <span className="inline-flex flex-wrap justify-end gap-x-3 gap-y-1">
+                    {user?.role === "admin" && !isRunning(l) && !isInvoicedTime(l) && (
+                      <button type="button" onClick={() => setEditingHours(l)} className="min-h-11 text-xs font-medium hover:underline" aria-label={`Change hours for ${taskMap[l.task_id]?.title || "this entry"}`}>Change hours</button>
+                    )}
                     {user?.role === "admin" && isUnbilledTime(l) && (
                       <button type="button" onClick={() => setAlreadyInvoiced(l, true)} className="min-h-11 text-xs font-medium hover:underline">Mark as already invoiced</button>
                     )}

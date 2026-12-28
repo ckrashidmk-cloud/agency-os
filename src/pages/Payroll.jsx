@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useWorkspaceSettings } from "@/lib/WorkspaceSettingsContext";
 import { useMigrationReady } from "@/hooks/useMigrationReady";
 import PageHeader from "@/components/PageHeader";
-import RowActions from "@/components/RowActions";
+import RowActions, { useIsPhone } from "@/components/RowActions";
 import LoadFailureBanner from "@/components/LoadFailureBanner";
 import { ListSkeleton, LoadErrorPanel } from "@/components/LoadingState";
 import { StatusBadge } from "@/components/Badges";
@@ -145,7 +145,23 @@ function PaymentsList({ slip, expenses, onRemove, onRetryExpense }) {
   );
 }
 
+/** The main action and the menu for one payslip, the same on the table and on phone cards. */
+function slipActions(slip, actions, busy) {
+  const figures = payslipFigures(slip);
+  const pdf = { label: "Download payslip", onSelect: () => actions.pdf(slip), icon: FileDown };
+  const items = figures.status === "draft"
+    ? [{ label: "Approve", onSelect: () => actions.approve(slip), icon: CheckCircle2, disabled: Boolean(busy) }, { label: "Delete draft", onSelect: () => actions.remove(slip), icon: Trash2, destructive: true, separatorBefore: true }]
+    : figures.status === "paid"
+      ? [{ label: "Correct", onSelect: () => actions.edit(slip), icon: Pencil }]
+      : [{ label: "Edit", onSelect: () => actions.edit(slip), icon: Pencil }, pdf];
+  const main = figures.status === "draft" ? { label: "Edit", onClick: () => actions.edit(slip), icon: Pencil }
+    : figures.status === "paid" ? { label: "Payslip", onClick: () => actions.pdf(slip), icon: FileDown }
+      : { label: "Record payment", onClick: () => actions.pay(slip), icon: Wallet };
+  return { figures, main, items };
+}
+
 function MonthTab({ month, setMonth, people, payslips, expenses, reload, actions }) {
+  const phone = useIsPhone();
   const [busy, setBusy] = useState("");
   const { toast } = useToast();
   const slips = payslips.filter((slip) => slip.month === month).sort((a, b) => (a.person_name || "").localeCompare(b.person_name || ""));
@@ -191,8 +207,44 @@ function MonthTab({ month, setMonth, people, payslips, expenses, reload, actions
 
       {slips.length === 0 ? (
         <p className="rounded-xl border p-6 text-center text-sm text-muted-foreground">{waiting.length ? `No payslips for ${monthLabel(month)} yet.` : "No one with a salary is set up for this month. Add salaries on People."}</p>
+      ) : phone ? (
+        <>
+          <ul className="space-y-3" aria-label={`Payslips for ${monthLabel(month)}`}>
+            {slips.map((slip) => {
+              const { figures, main, items } = slipActions(slip, actions, busy);
+              return (
+                <li key={slip.id} className="min-w-0 rounded-xl border bg-card p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium">{slip.person_name}</p>
+                      <p className="break-words text-xs text-muted-foreground">{slip.payslip_number || "Not numbered until approved"}{slip.payment_method ? ` · ${paymentMethodLabel(slip.payment_method)}` : ""}</p>
+                    </div>
+                    <StatusBadge status={figures.status} label={STATUS_LABELS[figures.status]} />
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                    <div><dt className="text-xs text-muted-foreground">Earnings</dt><dd><Money value={figures.earnings} currency={slip.currency} /></dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Deductions</dt><dd><Money value={figures.deductions} currency={slip.currency} /></dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Net pay</dt><dd><Money value={figures.net} currency={slip.currency} strong /></dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Paid</dt><dd><Money value={figures.paid} currency={slip.currency} /></dd></div>
+                    <div className="col-span-2"><dt className="text-xs text-muted-foreground">Balance</dt><dd><Money value={figures.balance} currency={slip.currency} strong /></dd></div>
+                  </dl>
+                  <PaymentsList slip={slip} expenses={expenses} onRemove={actions.removePayment} onRetryExpense={actions.retryExpense} />
+                  {(slip.corrections || []).length > 0 && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">Corrected: {slip.corrections.at(-1).reason}</p>}
+                  <RowActions name={slip.person_name || "payslip"} main={main} items={items} className="mt-3 justify-start" />
+                </li>
+              );
+            })}
+          </ul>
+          {currencies.length === 1 && (
+            <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl border bg-muted/40 p-3 text-sm font-semibold" aria-label={`Total for ${monthLabel(month)}`}>
+              <div><dt className="text-xs font-normal text-muted-foreground">Net pay</dt><dd><Money value={totals.net} currency={currencies[0]} /></dd></div>
+              <div><dt className="text-xs font-normal text-muted-foreground">Paid</dt><dd><Money value={totals.paid} currency={currencies[0]} /></dd></div>
+              <div><dt className="text-xs font-normal text-muted-foreground">Balance</dt><dd><Money value={totals.balance} currency={currencies[0]} /></dd></div>
+            </dl>
+          )}
+        </>
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="relative overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-muted/50">
               <tr>
@@ -203,17 +255,8 @@ function MonthTab({ month, setMonth, people, payslips, expenses, reload, actions
             </thead>
             <tbody>
               {slips.map((slip) => {
-                const figures = payslipFigures(slip);
+                const { figures, main, items } = slipActions(slip, actions, busy);
                 const name = slip.person_name || "payslip";
-                const pdf = { label: "Download payslip", onSelect: () => actions.pdf(slip), icon: FileDown };
-                const items = figures.status === "draft"
-                  ? [{ label: "Approve", onSelect: () => actions.approve(slip), icon: CheckCircle2, disabled: Boolean(busy) }, { label: "Delete draft", onSelect: () => actions.remove(slip), icon: Trash2, destructive: true, separatorBefore: true }]
-                  : figures.status === "paid"
-                    ? [{ label: "Correct", onSelect: () => actions.edit(slip), icon: Pencil }]
-                    : [{ label: "Edit", onSelect: () => actions.edit(slip), icon: Pencil }, pdf];
-                const main = figures.status === "draft" ? { label: "Edit", onClick: () => actions.edit(slip), icon: Pencil }
-                  : figures.status === "paid" ? { label: "Payslip", onClick: () => actions.pdf(slip), icon: FileDown }
-                    : { label: "Record payment", onClick: () => actions.pay(slip), icon: Wallet };
                 return (
                   <tr key={slip.id} className="border-t align-top">
                     <td className="px-3 py-2">
@@ -253,12 +296,30 @@ function MonthTab({ month, setMonth, people, payslips, expenses, reload, actions
 }
 
 function PeopleTab({ people, onEdit, onAdd }) {
+  const phone = useIsPhone();
   return (
     <div>
       <div className="mb-3 flex justify-end">
         <Button className="h-11 md:h-10" onClick={onAdd}><UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add person without a login</Button>
       </div>
-      <div className="overflow-x-auto rounded-xl border">
+      {phone ? (
+        <ul className="space-y-3" aria-label="People">
+          {people.map((person) => (
+            <li key={person.key} className={cn("min-w-0 rounded-xl border bg-card p-4", !person.active && "text-muted-foreground")}>
+              <p className="break-words font-medium">{person.name}</p>
+              <p className="text-xs text-muted-foreground">{person.kind === "user" ? "Has a login" : "No login"}{person.active ? "" : " · inactive"}</p>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                <div><dt className="text-xs text-muted-foreground">Monthly salary</dt><dd>{person.monthly_salary > 0 ? <Money value={person.monthly_salary} currency={person.currency} /> : <span className="text-amber-800 dark:text-amber-300">No salary set</span>}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Joined</dt><dd>{person.joining_date ? formatDate(person.joining_date) : "—"}</dd></div>
+                <div className="col-span-2"><dt className="text-xs text-muted-foreground">Payment method</dt><dd>{paymentMethodLabel(person.payment_method) || "—"}</dd></div>
+              </dl>
+              <Button variant="outline" className="mt-3 h-11" onClick={() => onEdit(person)} aria-label={`Salary setup for ${person.name}`}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit</Button>
+            </li>
+          ))}
+          {people.length === 0 && <li className="rounded-xl border p-6 text-center text-sm text-muted-foreground">No team members yet.</li>}
+        </ul>
+      ) : (
+      <div className="relative overflow-x-auto rounded-xl border">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="bg-muted/50">
             <tr>{["Person", "Monthly salary", "Joined", "Payment method", ""].map((heading, index) => <th key={heading || index} scope="col" className={cn("px-3 py-2 text-left font-medium", index === 1 && "text-right")}>{heading || <span className="sr-only">Actions</span>}</th>)}</tr>
@@ -280,6 +341,7 @@ function PeopleTab({ people, onEdit, onAdd }) {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -342,7 +404,7 @@ function GovernmentTab({ payslips, expenses, onPay }) {
           {groups.map((group) => (
             <section key={`${group.month}-${group.currency}`} className="rounded-xl border" aria-label={`Deductions for ${monthLabel(group.month)}`}>
               <h3 className="px-4 pt-4 font-heading font-semibold">{monthLabel(group.month)}{group.left > 0 ? <span className="ml-2 text-sm font-normal text-amber-800 dark:text-amber-300">{formatCurrency(group.left, group.currency)} still to pay</span> : <span className="ml-2 text-sm font-normal text-muted-foreground">All paid</span>}</h3>
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="mt-2 w-full min-w-[560px] text-sm">
                   <thead className="bg-muted/50"><tr>{["Deduction", "Deducted", "Paid to the government", "Still to pay", ""].map((heading, index) => <th key={heading || index} scope="col" className={cn("px-3 py-2 font-medium", index > 0 && index < 4 ? "text-right" : "text-left")}>{heading || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
                   <tbody>
@@ -450,7 +512,7 @@ function AdminPayroll({ user }) {
       <PageHeader title="Payroll" description="Salaries, payslips and salary advances. Only admins can see this; staff see only their own payslips." />
       <LoadFailureBanner failed={failed} onRetry={load} retrying={loading} />
 
-      <div role="tablist" aria-label="Payroll" className="mb-4 flex gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+      <div role="tablist" aria-label="Payroll" className="relative mb-4 flex max-w-full gap-1 overflow-x-auto overscroll-x-contain rounded-lg bg-muted p-1">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={item.id === tab} onClick={() => setParam("tab", item.id === "month" ? "" : item.id)}
             className={cn("min-h-11 shrink-0 rounded-md px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-9", item.id === tab ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
