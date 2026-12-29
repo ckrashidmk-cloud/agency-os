@@ -134,6 +134,8 @@ export default function MyDay() {
     setActiveLog,
     reload: load,
     taskTitle: (id) => tasks.find((task) => task.id === id)?.title || "",
+    taskFor: (id) => tasks.find((task) => task.id === id),
+    userMap: lookups.userMap,
   });
   const stopping = timer.busy === "stop";
   // Pressing Start while another timer runs asks to switch.

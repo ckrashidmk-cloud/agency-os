@@ -51,6 +51,8 @@ export default function TaskDetailsSheet({
   stages = [],
   canEdit = false,
   canDelete = false,
+  // Counts saved moves: the stage history reloads after each one, once the database has it.
+  stageSaves = 0,
   saving = false,
   onEdit,
   onDelete,
@@ -300,7 +302,7 @@ export default function TaskDetailsSheet({
             </div>
           </section>
 
-          <StageHistory taskId={task.id} userMap={lookups.userMap} refreshKey={`${task.status}|${task.review_note_at || ""}`} />
+          <StageHistory taskId={task.id} userMap={lookups.userMap} refreshKey={`${task.status}|${task.review_note_at || ""}|${stageSaves}`} />
 
           <section>
             <h3 className="mb-2 text-sm font-semibold">Activity history</h3>

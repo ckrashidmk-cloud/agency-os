@@ -664,6 +664,33 @@ describe("approval rules on the Tasks page", () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Not allowed" }));
   });
 
+  it("tells the open task's stage history to reload only once a move is saved", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    let finish;
+    mocks.update.mockImplementation((id, changes) => new Promise((resolve) => { finish = () => resolve({ ...REVIEW, ...changes, id }); }));
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    const before = mocks.sheetProps.stageSaves;
+    let moving;
+    act(() => { moving = mocks.kanbanProps.onMove("r1", "done"); });
+    // Saving: the database has no history for it yet.
+    expect(mocks.sheetProps.stageSaves).toBe(before);
+    await act(async () => { finish(); await moving; });
+    expect(mocks.sheetProps.stageSaves).toBe(before + 1);
+  });
+
+  it("does not reload the stage history when the move is refused", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    mocks.update.mockRejectedValue(new Error("You don't have permission to change this."));
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    const before = mocks.sheetProps.stageSaves;
+    await act(async () => { await mocks.kanbanProps.onMove("r1", "done"); });
+    expect(mocks.sheetProps.stageSaves).toBe(before);
+  });
+
   it("keeps staff from creating a task as Done", async () => {
     mocks.user = { id: "staff-1", role: "user" };
     mocks.users = [];

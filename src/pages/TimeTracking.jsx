@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import StatCard from "@/components/StatCard";
 import SummaryRow from "@/components/SummaryRow";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -49,6 +50,7 @@ export default function TimeTracking() {
   // new timer form
   const [timerTask, setTimerTask] = useState("");
   const [timerBillable, setTimerBillable] = useState(true);
+  const [taskSearch, setTaskSearch] = useState("");
 
 
   const load = async () => {
@@ -111,6 +113,8 @@ export default function TimeTracking() {
     setActiveLog,
     reload: load,
     taskTitle: (id) => allTasks.find((task) => task.id === id)?.title || "",
+    taskFor: (id) => allTasks.find((task) => task.id === id),
+    userMap: lookups.userMap,
   });
   const stopping = timer.busy === "stop";
   // Pressing Start while another timer runs asks to switch.
@@ -118,8 +122,17 @@ export default function TimeTracking() {
     if (!timerTask) return;
     timer.start({ task_id: timerTask, is_billable: timerBillable });
     setTimerTask("");
+    setTaskSearch("");
   };
   const stopTimer = timer.stop;
+
+  // The timer's task list: open tasks only; Done tasks show up only when searched for.
+  const pickerLabel = (t) => [lookups.clientMap[taskClientId(t, lookups.projectMap)]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ");
+  const searchText = taskSearch.trim().toLowerCase();
+  const pickerTasks = tasks.filter((t) => (
+    t.id === timerTask
+    || (searchText ? pickerLabel(t).toLowerCase().includes(searchText) : t.status !== "done")
+  ));
 
   const deleteLog = async (id) => {
     setActionError("");
@@ -250,14 +263,22 @@ export default function TimeTracking() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-2">
               <Label>{activeLog ? "Switch to another task" : "Select a task to start tracking"}</Label>
+              <Input
+                type="search"
+                value={taskSearch}
+                onChange={(event) => setTaskSearch(event.target.value)}
+                placeholder="Search tasks (finished ones show only when searched)"
+                aria-label="Search tasks"
+              />
               <Select value={timerTask} onValueChange={(taskId) => { setTimerTask(taskId); setTimerBillable(startsBillable(taskId, billableLookups)); }}>
                 <SelectTrigger><SelectValue placeholder="Choose task" /></SelectTrigger>
                 <SelectContent>
-                  {tasks.map((t) => (
+                  {pickerTasks.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
-                      {[lookups.clientMap[taskClientId(t, lookups.projectMap)]?.company_name, lookups.projectMap[t.project_id]?.name, t.title].filter(Boolean).join(" · ")}
+                      {pickerLabel(t)}{t.status === "done" ? " (Done)" : ""}
                     </SelectItem>
                   ))}
+                  {!pickerTasks.length && <p className="px-2 py-1.5 text-sm text-muted-foreground">{taskSearch.trim() ? "No task matches the search." : "No open tasks. Search to find a finished one."}</p>}
                 </SelectContent>
               </Select>
             </div>
