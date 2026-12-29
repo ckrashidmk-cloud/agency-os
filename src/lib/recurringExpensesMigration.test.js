@@ -1,4 +1,5 @@
 // The recurring expenses migration, read as text: admin-only access, one payment per due date, no Payroll.
+import { TASK_APPROVAL_MIGRATION } from "./taskApproval";
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,12 +25,13 @@ describe("recurring expenses migration", () => {
   const RESTATED_IN = "20270117000000_client_requests.sql";
 
   it("was the latest version of the access rules until 20270117000000 restated them (see clientRequestsMigration.test.js)", () => {
-    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN);
+    // 20270119000000 restates the update rule again, keeping every line but the Task branch (taskApproval.test.js).
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN && name !== TASK_APPROVAL_MIGRATION);
     for (const name of later) expect(read(name)).not.toMatch(/create policy agency_records_/);
   });
 
   it("leads.sql holds the latest version of the three rules (no later migration changes them)", () => {
-    const files = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > "20270112000000_leads.sql" && name !== RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN);
+    const files = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > "20270112000000_leads.sql" && name !== RECURRING_EXPENSE_MIGRATION && name !== RESTATED_IN && name !== TASK_APPROVAL_MIGRATION);
     for (const name of files) for (const rule of NAMES) expect(read(name)).not.toContain(`create policy ${rule}`);
   });
 

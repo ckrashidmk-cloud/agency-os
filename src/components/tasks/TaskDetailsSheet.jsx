@@ -21,6 +21,8 @@ import { formatDate } from "@/lib/format";
 import { Link } from "react-router-dom";
 import RequestAttachments from "@/components/requests/RequestAttachments";
 import { StoredFileLink } from "@/components/StoredFile";
+import StageHistory from "@/components/tasks/StageHistory";
+import { APPROVAL_NEEDED, STAGE_LABELS, taskCategory } from "@/lib/taskApproval";
 
 function readList(value) {
   try {
@@ -64,6 +66,8 @@ export default function TaskDetailsSheet({
   requestComments = [],
   clientHasNoPortal = false,
   isAdmin = false,
+  moveBlock = () => "",
+  canMove,
 }) {
   const [comment, setComment] = useState("");
   const [savingComment, setSavingComment] = useState(false);
@@ -136,6 +140,7 @@ export default function TaskDetailsSheet({
           <div className="flex items-center gap-2">
             <StatusBadge status={task.status || "todo"} />
             <PriorityBadge priority={task.priority || "medium"} />
+            {taskCategory(task) && <span className="rounded-full bg-emerald-100/70 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100">{taskCategory(task)}</span>}
           </div>
           <SheetTitle className="mt-2 text-left text-xl leading-snug">{task.title}</SheetTitle>
           <SheetDescription className="text-left">
@@ -148,6 +153,13 @@ export default function TaskDetailsSheet({
         </SheetHeader>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          {task.review_note && task.status !== "done" && (
+            <section role="note" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+              <h3 className="font-semibold">Changes requested{lookups.userMap?.[task.review_note_by] ? ` by ${lookups.userMap[task.review_note_by].full_name || lookups.userMap[task.review_note_by].email}` : ""}</h3>
+              <p className="mt-1 whitespace-pre-wrap">{task.review_note}</p>
+              {task.review_note_at && <p className="mt-1 text-xs opacity-80">{new Date(task.review_note_at).toLocaleString()}</p>}
+            </section>
+          )}
           {task.description && <section><h3 className="mb-2 text-sm font-semibold">Description</h3><p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{task.description}</p></section>}
           <section className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-card p-3">
             <div>
@@ -176,19 +188,23 @@ export default function TaskDetailsSheet({
             <div><Label className="text-xs text-muted-foreground">Workflow stage</Label><p className="mt-1 text-sm">{taskWorkflowStages.find((stage) => stage.id === task.workflow_stage_id)?.stage_name || "—"}</p></div>
           </section>
 
-          {canEdit && (
+          {(canMove ?? canEdit) && (
             <section className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label>Status</Label>
                 <Select value={task.status || "todo"} onValueChange={(value) => onStatusChange(task, value)} disabled={saving}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="todo">To Do</SelectItem>
-                    <SelectItem value="in_progress">In Progress</SelectItem>
-                    <SelectItem value="review">Review</SelectItem>
-                    <SelectItem value="done">Done</SelectItem>
-                    <SelectItem value="blocked">Blocked</SelectItem>
+                    {["todo", "in_progress", "review", "done", "blocked"].map((value) => {
+                      const blocked = moveBlock(task, value);
+                      return (
+                        <SelectItem key={value} value={value} disabled={Boolean(blocked)} title={blocked || undefined}>
+                          {STAGE_LABELS[value]}{blocked && value === "done" ? ` (${APPROVAL_NEEDED})` : ""}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
+                {task.status !== "done" && moveBlock(task, "done") && <p className="text-xs text-muted-foreground">Done {APPROVAL_NEEDED.toLowerCase()}. Move it to Review when it is ready.</p>}
               </div>
             </section>
           )}
@@ -283,6 +299,8 @@ export default function TaskDetailsSheet({
               {!comments.length && <p className="text-xs text-muted-foreground">No comments yet.</p>}
             </div>
           </section>
+
+          <StageHistory taskId={task.id} userMap={lookups.userMap} refreshKey={`${task.status}|${task.review_note_at || ""}`} />
 
           <section>
             <h3 className="mb-2 text-sm font-semibold">Activity history</h3>

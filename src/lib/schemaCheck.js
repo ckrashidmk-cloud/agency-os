@@ -161,6 +161,18 @@ export const REQUIRED_SCHEMA = {
     "function:time_log_stop_overlaps",
     "trigger:agency_records_enforce_time_log_timer_rules",
   ],
+  "20270119000000_task_approval.sql": [
+    "table:task_stage_events",
+    "table:task_assignment_history",
+    "function:can_approve_task",
+    "function:has_worked_on_task",
+    "function:task_reviewer_unchanged",
+    "function:enforce_task_stage_rules",
+    "function:record_task_stage_change",
+    "trigger:agency_records_enforce_task_stage_rules",
+    "trigger:agency_records_record_task_stage_change",
+    "trigger:task_stage_events_read_only",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */
