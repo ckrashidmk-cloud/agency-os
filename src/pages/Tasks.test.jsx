@@ -700,6 +700,30 @@ describe("approval rules on the Tasks page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("a save that changes nothing (0 rows) shows an error and puts the task back, never 'updated'", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    const { NoPermissionError } = await vi.importActual("@/lib/dataClient");
+    mocks.update.mockRejectedValue(new NoPermissionError());
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    await act(async () => { await mocks.kanbanProps.onMove("r1", "done"); });
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Could not update task", description: "You don't have permission to change this.", variant: "destructive" }));
+    expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Task updated" }));
+    await waitFor(() => expect(mocks.kanbanProps.tasks.find((item) => item.id === "r1").status).toBe("review"));
+  });
+
+  it("a reviewer from outside the team may move the task but not edit it", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    expect(mocks.kanbanProps.moveBlock({ ...REVIEW, status: "todo" }, "in_progress")).toMatch(/only once it is in Review/);
+    await act(async () => { await mocks.sheetProps.onChecklistChange(REVIEW, { checklist_json: "[]" }); });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Permission required" }));
+  });
+
   it("lets the assignee's manager approve", async () => {
     mocks.user = { id: "mgr-1", role: "user" };
     mocks.users = [{ id: "staff-1", status: "active", reporting_manager_id: "mgr-1" }];

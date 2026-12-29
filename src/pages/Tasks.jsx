@@ -227,9 +227,11 @@ export default function Tasks() {
   );
   const canManageTeamTasks = isAdmin || managedMemberIds.length > 0;
   const isTeamTask = useCallback((task) => managedMemberIds.includes(task.assigned_to), [managedMemberIds]);
-  // Reviewers also work on the tasks they review (to approve or send them back).
+  // Reviewers see the tasks they review, and may only move them (approve, send
+  // back, reopen); everything else on the task stays with the assignee's team.
   const isReviewer = useCallback((task) => Boolean(user?.id) && task.reviewer_id === user.id, [user?.id]);
-  const canManageTask = useCallback((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task) || isReviewer(task), [isAdmin, user?.id, isTeamTask, isReviewer]);
+  const canManageTask = useCallback((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task), [isAdmin, user?.id, isTeamTask]);
+  const canMoveTask = useCallback((task) => canManageTask(task) || isReviewer(task), [canManageTask, isReviewer]);
   const remoteStaffIds = useMemo(
     () => new Set(remoteAvailability.filter((record) => ["remote", "hybrid"].includes(record.work_arrangement)).map((record) => record.staff_id)),
     [remoteAvailability],
@@ -632,7 +634,8 @@ export default function Tasks() {
   };
 
   const updateTask = async (task, changes, message) => {
-    if (!canManageTask(task)) {
+    const onlyMoving = Object.keys(changes).every((field) => field === "status" || field === "stage_note");
+    if (!(onlyMoving ? canMoveTask(task) : canManageTask(task))) {
       toast({ title: "Permission required", description: "You can only change tasks assigned to you or your direct reports.", variant: "destructive" });
       return false;
     }
@@ -1083,6 +1086,7 @@ export default function Tasks() {
         lookups={lookups}
         stages={stages}
         canEdit={Boolean(selectedTask && canManageTask(selectedTask))}
+        canMove={Boolean(selectedTask && canMoveTask(selectedTask))}
         canDelete={isAdmin}
         saving={Boolean(selectedTask && savingTaskIds.includes(selectedTask.id))}
         onDelete={handleDelete}

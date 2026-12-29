@@ -20,8 +20,9 @@ describe("posts, branding and invoiced time migration", () => {
   it("changes no access rules", () => {
     expect(code).not.toMatch(/create policy|drop policy|alter policy/i);
     // A later migration may restate the agency_records rules only by keeping every
-    // line (20270117000000 does; clientRequestsMigration.test.js checks it).
-    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > NAME && name !== "20270117000000_client_requests.sql");
+    // line (20270117000000 does; clientRequestsMigration.test.js checks it), or, for
+    // 20270119000000, every line but the Task branch (taskApproval.test.js checks it).
+    const later = readdirSync(dir).filter((name) => name.endsWith(".sql") && name > NAME && !["20270117000000_client_requests.sql", "20270119000000_task_approval.sql"].includes(name));
     for (const name of later) expect(read(name)).not.toMatch(/(create|drop|alter) policy (if exists )?agency_records_/i);
   });
 

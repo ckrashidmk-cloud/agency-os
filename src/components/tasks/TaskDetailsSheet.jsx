@@ -67,6 +67,7 @@ export default function TaskDetailsSheet({
   clientHasNoPortal = false,
   isAdmin = false,
   moveBlock = () => "",
+  canMove,
 }) {
   const [comment, setComment] = useState("");
   const [savingComment, setSavingComment] = useState(false);
@@ -187,7 +188,7 @@ export default function TaskDetailsSheet({
             <div><Label className="text-xs text-muted-foreground">Workflow stage</Label><p className="mt-1 text-sm">{taskWorkflowStages.find((stage) => stage.id === task.workflow_stage_id)?.stage_name || "—"}</p></div>
           </section>
 
-          {canEdit && (
+          {(canMove ?? canEdit) && (
             <section className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label>Status</Label>
                 <Select value={task.status || "todo"} onValueChange={(value) => onStatusChange(task, value)} disabled={saving}>

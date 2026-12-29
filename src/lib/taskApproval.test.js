@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  canApproveTask, stageMoveBlock, moveNeedsReason, startStages, categoryOptions, categoryChips,
+  canApproveTask, isReviewerOnly, stageMoveBlock, moveNeedsReason, startStages, categoryOptions, categoryChips,
   inCategory, describeStageEvent, NO_CATEGORY, ALL_CATEGORIES, TASK_APPROVAL_MIGRATION, APPROVAL_NEEDED,
 } from "./taskApproval";
 import { REQUIRED_SCHEMA } from "./schemaCheck";
@@ -49,7 +49,7 @@ describe("stageMoveBlock", () => {
 
   it("lets approvers finish only from Review", () => {
     expect(stageMoveBlock(task("review"), "done", reviewer, userMap)).toBe("");
-    expect(stageMoveBlock(task("in_progress"), "done", reviewer, userMap)).toBe("A task goes to Done only from Review.");
+    expect(stageMoveBlock(task("in_progress"), "done", manager, userMap)).toBe("A task goes to Done only from Review.");
   });
 
   it("lets only approvers reopen a Done task", () => {
@@ -65,6 +65,21 @@ describe("stageMoveBlock", () => {
   it("lets admins make any move", () => {
     expect(stageMoveBlock(task("todo"), "done", admin, userMap)).toBe("");
     expect(stageMoveBlock(task("done"), "todo", admin, userMap)).toBe("");
+  });
+});
+
+describe("isReviewerOnly", () => {
+  it("is the reviewer who is not the assignee or their manager", () => {
+    expect(isReviewerOnly(task("review"), reviewer, userMap)).toBe(true);
+    expect(isReviewerOnly(task("review", { reviewer_id: "m" }), manager, userMap)).toBe(false);
+    expect(isReviewerOnly(task("review"), staff, userMap)).toBe(false);
+    expect(isReviewerOnly(task("review", { reviewer_id: "a" }), admin, userMap)).toBe(false);
+  });
+
+  it("lets that reviewer move the task only once it is in Review or Done", () => {
+    expect(stageMoveBlock(task("todo"), "in_progress", reviewer, userMap)).toMatch(/only once it is in Review/);
+    expect(stageMoveBlock(task("review"), "in_progress", reviewer, userMap)).toBe("");
+    expect(stageMoveBlock(task("done"), "in_progress", reviewer, userMap)).toBe("");
   });
 });
 
@@ -147,8 +162,29 @@ describe("task approval migration", () => {
     expect(sql).toContain("A task goes to Done only from Review.");
   });
 
-  it("does not restate the agency_records access policies", () => {
-    expect(sql).not.toMatch(/create policy agency_records_/i);
+  it("restates only the update rule, word for word from 20270117000000 except the Task branch", () => {
+    expect(sql.match(/create policy agency_records_\w+/gi)).toEqual(["create policy agency_records_update_member"]);
+    const strip = (text) => text.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
+    const policy = (text) => {
+      const start = text.indexOf("drop policy if exists agency_records_update_member on public.agency_records;");
+      return strip(text.slice(start, text.indexOf("\n  );\n", start) + 6));
+    };
+    const before = policy(readFileSync(resolve(__dirname, "../../supabase/migrations/20270117000000_client_requests.sql"), "utf8"));
+    const now = policy(sql);
+    const usingBefore = "entity = 'Task' and public.is_agency_team_task_assignment(payload ->> 'assigned_to') )";
+    const usingNow = "entity = 'Task' and ( public.is_agency_team_task_assignment(payload ->> 'assigned_to') or payload ->> 'reviewer_id' = auth.uid()::text ) )";
+    const checkBefore = "entity = 'Task' and public.is_agency_team_task_assignment(payload ->> 'assigned_to') and ( nullif(payload ->> 'reviewer_id', '') is null or public.is_agency_team_task_assignment(payload ->> 'reviewer_id') ) )";
+    const checkNow = "entity = 'Task' and ( ( public.is_agency_team_task_assignment(payload ->> 'assigned_to') and ( nullif(payload ->> 'reviewer_id', '') is null or public.is_agency_team_task_assignment(payload ->> 'reviewer_id') or public.task_reviewer_unchanged(record_id, payload ->> 'reviewer_id') ) ) or ( payload ->> 'reviewer_id' = auth.uid()::text and public.task_reviewer_unchanged(record_id, auth.uid()::text) ) ) )";
+    expect(now).toContain(usingNow);
+    expect(now).toContain(checkNow);
+    // Put the old branches back: what is left must be the 20270117000000 rule exactly.
+    expect(now.replace(usingNow, usingBefore).replace(checkNow, checkBefore)).toBe(before);
+  });
+
+  it("writes history after the save, not before", () => {
+    expect(sql).toMatch(/after insert or update on public\.agency_records\s+for each row\s+when \(new\.entity = 'Task'\)\s+execute function public\.record_task_stage_change\(\)/);
+    const before = sql.slice(sql.indexOf("create or replace function public.enforce_task_stage_rules()"), sql.indexOf("drop trigger if exists agency_records_enforce_task_stage_rules"));
+    expect(before).not.toMatch(/insert into public\.task_stage_events/);
   });
 
   it("gives staff no way to write history", () => {

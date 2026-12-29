@@ -22,11 +22,24 @@ export function canApproveTask(task, user, userMap = {}) {
   return Boolean(task.assigned_to) && userMap[task.assigned_to]?.reporting_manager_id === user.id;
 }
 
+/**
+ * The task's Reviewer who is neither its assignee nor the assignee's manager: they
+ * may only approve, send back or reopen it, never change anything else on it.
+ */
+export function isReviewerOnly(task, user, userMap = {}) {
+  if (!task || !user?.id || user.role === "admin") return false;
+  if (task.reviewer_id !== user.id || task.assigned_to === user.id) return false;
+  return !(task.assigned_to && userMap[task.assigned_to]?.reporting_manager_id === user.id);
+}
+
 /** Why this move is not allowed, or "" when it is. */
 export function stageMoveBlock(task, to, user, userMap = {}) {
   if (!task || !user?.id) return "Sign in to move tasks.";
   const from = stage(task);
   if (from === to || user.role === "admin") return "";
+  if (isReviewerOnly(task, user, userMap) && !["review", "done"].includes(from)) {
+    return "As the reviewer you can move this task only once it is in Review.";
+  }
   const approver = canApproveTask(task, user, userMap);
   if (from === "done" && !approver) return "Only the reviewer, the assignee's manager or an admin can reopen a finished task.";
   if (to === "done") {
