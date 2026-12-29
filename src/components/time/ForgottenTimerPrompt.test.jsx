@@ -4,6 +4,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mocks = vi.hoisted(() => ({ logs: [], update: vi.fn() }));
+// The database as it was before 20270118000000: no timer functions, so the app saves
+// timers the old way (the fallback that old pages also use).
+vi.mock("@/lib/supabaseClient", async (importOriginal) => ({
+  ...(await importOriginal()),
+  requireSupabase: () => ({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) }),
+}));
 vi.mock("@/lib/dataClient", () => ({
   db: { entities: {
     TimeLog: { filter: async () => ({ items: mocks.logs }), update: (...args) => mocks.update(...args) },

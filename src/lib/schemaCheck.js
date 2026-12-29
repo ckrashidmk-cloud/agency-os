@@ -151,6 +151,16 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_enforce_client_intake_admin_only",
     "trigger:agency_records_stamp_whatsapp_post_approval",
   ],
+  // The unique index (one running timer each) is made in the same file; the check
+  // sees the functions and the trigger.
+  "20270118000000_one_timer_per_person.sql": [
+    "function:enforce_time_log_timer_rules",
+    "function:start_timer",
+    "function:stop_timer",
+    "function:switch_timer",
+    "function:time_log_stop_overlaps",
+    "trigger:agency_records_enforce_time_log_timer_rules",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

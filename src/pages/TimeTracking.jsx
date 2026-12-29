@@ -15,13 +15,13 @@ import {
 } from "@/components/ui/select";
 
 import { Timer, Play, Square, Plus, Clock, DollarSign, ListChecks } from "lucide-react";
-import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
+import { formatDuration, formatDate, todayISO } from "@/lib/format";
 import { taskClientId } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
 import { useSearchParams } from "react-router-dom";
 import { isLongRunningTimer } from "@/lib/attention";
-import StopTimerDialog from "@/components/time/StopTimerDialog";
-import { TIMER_STOPPED_EVENT, isForgottenTimer, isRunning, lastDurationEdit } from "@/lib/forgottenTimer";
+import { useTimerControls } from "@/components/time/useTimerControls";
+import { TIMER_STOPPED_EVENT, isRunning, lastDurationEdit } from "@/lib/forgottenTimer";
 import TimeEntryDialog from "@/components/time/TimeEntryDialog";
 import { useIsPhone } from "@/components/RowActions";
 import { describeHistory } from "@/lib/timeEntry";
@@ -45,7 +45,6 @@ export default function TimeTracking() {
   const [elapsed, setElapsed] = useState(0);
   const timerRef = useRef(null);
   const [actionError, setActionError] = useState("");
-  const [stopping, setStopping] = useState(false);
 
   // new timer form
   const [timerTask, setTimerTask] = useState("");
@@ -72,7 +71,6 @@ export default function TimeTracking() {
   };
 
   useEffect(() => { load(); }, []);
-  const [stopLong, setStopLong] = useState(false);
   const [entryDialog, setEntryDialog] = useState({ open: false, log: null });
   // Admins see which invoice holds invoiced time (staff cannot read invoices).
   const [invoiceNames, setInvoiceNames] = useState({});
@@ -107,50 +105,21 @@ export default function TimeTracking() {
     }
   }, [activeLog]);
 
-  const startTimer = async () => {
+  const timer = useTimerControls({
+    user,
+    activeLog,
+    setActiveLog,
+    reload: load,
+    taskTitle: (id) => allTasks.find((task) => task.id === id)?.title || "",
+  });
+  const stopping = timer.busy === "stop";
+  // Pressing Start while another timer runs asks to switch.
+  const startTimer = () => {
     if (!timerTask) return;
-    setActionError("");
-    try {
-      const created = await db.entities.TimeLog.create({
-        entry_method: "timer",
-        task_id: timerTask,
-        user_id: user.id,
-        start_time: nowISO(),
-        is_billable: timerBillable,
-        date: todayISO(),
-        description: "",
-      });
-      setActiveLog(created);
-      setTimerTask("");
-    } catch (e) {
-      console.error(e);
-      setActionError(actionErrorMessage("start the timer", e, "Nothing is being tracked yet; try again."));
-    }
+    timer.start({ task_id: timerTask, is_billable: timerBillable });
+    setTimerTask("");
   };
-
-  const stopTimer = async () => {
-    if (!activeLog || stopping) return;
-    // A timer that ran 8 hours or more asks for the real time first.
-    if (isForgottenTimer(activeLog)) { setStopLong(true); return; }
-    setStopping(true);
-    setActionError("");
-    try {
-      const end = nowISO();
-      const duration = Math.max(1, Math.round((new Date(end) - new Date(activeLog.start_time)) / 60000));
-      await db.entities.TimeLog.update(activeLog.id, {
-        end_time: end,
-        duration_minutes: duration,
-      });
-      setActiveLog(null);
-      load();
-    } catch (e) {
-      console.error(e);
-      // The timer stays on screen and keeps running.
-      setActionError(actionErrorMessage("stop the timer", e, "It is still running, so try again."));
-    } finally {
-      setStopping(false);
-    }
-  };
+  const stopTimer = timer.stop;
 
   const deleteLog = async (id) => {
     setActionError("");
@@ -249,6 +218,8 @@ export default function TimeTracking() {
       />
 
       <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
+      {timer.notices}
+      {timer.dialogs}
 
       <SummaryRow label="Time summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Today" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
@@ -273,10 +244,12 @@ export default function TimeTracking() {
               <Square className="mr-2 h-4 w-4" /> {stopping ? "Stopping…" : "Stop Timer"}
             </Button>
           </div>
-        ) : (
+        ) : null}
+        {/* The same picker while a timer runs: Start then asks to switch. */}
+        <div className={activeLog ? "mt-4 border-t pt-4" : ""}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-2">
-              <Label>Select a task to start tracking</Label>
+              <Label>{activeLog ? "Switch to another task" : "Select a task to start tracking"}</Label>
               <Select value={timerTask} onValueChange={(taskId) => { setTimerTask(taskId); setTimerBillable(startsBillable(taskId, billableLookups)); }}>
                 <SelectTrigger><SelectValue placeholder="Choose task" /></SelectTrigger>
                 <SelectContent>
@@ -292,13 +265,12 @@ export default function TimeTracking() {
               <Switch checked={timerBillable} onCheckedChange={setTimerBillable} id="billable" />
               <Label htmlFor="billable" className="text-sm">Billable</Label>
             </div>
-            <Button size="lg" onClick={startTimer} disabled={!timerTask}>
-              <Play className="mr-2 h-4 w-4" /> Start Timer
+            <Button size="lg" variant={activeLog ? "outline" : "default"} onClick={startTimer} disabled={!timerTask || Boolean(timer.busy)}>
+              <Play className="mr-2 h-4 w-4" /> {activeLog ? "Start" : "Start Timer"}
             </Button>
           </div>
-        )}
+        </div>
         {activeLog && <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />}
-        <StopTimerDialog log={activeLog} taskTitle={taskMap[activeLog?.task_id]?.title || ""} open={stopLong && Boolean(activeLog)} onOpenChange={setStopLong} onStopped={() => { setActiveLog(null); load(); }} />
       </div>
 
       {/* Recent logs */}
@@ -377,6 +349,7 @@ export default function TimeTracking() {
         open={entryDialog.open}
         onOpenChange={(open) => setEntryDialog((current) => ({ ...current, open }))}
         log={entryDialog.log}
+        logs={logs}
         tasks={tasks}
         users={staffChoices}
         isAdmin={isAdmin}

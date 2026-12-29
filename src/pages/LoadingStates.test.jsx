@@ -126,7 +126,8 @@ describe("a failed load shows an error with Retry, not 0", () => {
     expect(await screen.findByText(/Couldn’t load staff records/)).toBeInTheDocument();
     expect(screen.queryByText("Total Staff")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Asha Nair")).toBeInTheDocument();
+    // Also listed under "Working now".
+    expect((await screen.findAllByText("Asha Nair")).length).toBeGreaterThan(0);
     expect(screen.getByText("Total Staff")).toBeInTheDocument();
   });
 

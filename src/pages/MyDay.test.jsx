@@ -21,6 +21,12 @@ const mocks = vi.hoisted(() => ({
   logCreate: vi.fn(),
 }));
 
+// The database as it was before 20270118000000: no timer functions, so the app saves
+// timers the old way (the fallback that old pages also use).
+vi.mock("@/lib/supabaseClient", async (importOriginal) => ({
+  ...(await importOriginal()),
+  requireSupabase: () => ({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) }),
+}));
 vi.mock("@/lib/dataClient", () => ({
   db: {
     entities: {
@@ -220,6 +226,21 @@ describe("My Day timer and status errors", () => {
     await waitFor(() => expect(mocks.logUpdate).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: 450 }), expect.anything()));
   });
 
+  it("Start on another task while a timer runs asks to switch, instead of being disabled", async () => {
+    mocks.tasks = [TASK, { ...TASK, id: "t2", title: "Second job" }];
+    mocks.logs = [running(80)];
+    const user = userEvent.setup();
+    renderMyDay();
+    const row = (await screen.findByText("Second job")).closest("li, div[class*='border']");
+    const start = within(row).getByRole("button", { name: "Start" });
+    expect(start).toBeEnabled();
+    await user.click(start);
+    const ask = await screen.findByRole("dialog", { name: "Switch task?" });
+    expect(ask).toHaveTextContent(`You are working on ${TASK.title} (1h 20m). Stop it and start Second job?`);
+    expect(within(ask).getByRole("button", { name: "Switch" })).toBeInTheDocument();
+    expect(mocks.logCreate).not.toHaveBeenCalled();
+  });
+
   it("explains when starting fails", async () => {
     mocks.logCreate.mockRejectedValue(new Error("Network down"));
     const user = userEvent.setup();
@@ -253,6 +274,6 @@ describe("My Day timer and status errors", () => {
     const notice = (await screen.findByText("Still working on this?")).closest("[role=status]");
     expect(mocks.logUpdate).not.toHaveBeenCalled();
     await user.click(within(notice).getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(mocks.logUpdate).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: expect.any(Number) })));
+    await waitFor(() => expect(mocks.logUpdate).toHaveBeenCalledWith("run", expect.objectContaining({ duration_minutes: expect.any(Number) }), { base: expect.objectContaining({ id: "run" }) }));
   });
 });

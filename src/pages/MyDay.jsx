@@ -15,15 +15,15 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { readLastClient, rememberLastClient } from "@/lib/taskClient";
 import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/components/TimerNotices";
-import StopTimerDialog from "@/components/time/StopTimerDialog";
-import { TIMER_STOPPED_EVENT, isForgottenTimer } from "@/lib/forgottenTimer";
+import { useTimerControls } from "@/components/time/useTimerControls";
+import { TIMER_STOPPED_EVENT } from "@/lib/forgottenTimer";
 import { startsBillable } from "@/lib/ownCompany";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
 } from "lucide-react";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
-import { formatDuration, formatDate, todayISO, nowISO } from "@/lib/format";
+import { formatDuration, formatDate, todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import LateBadge from "@/components/content/LateBadge";
@@ -72,7 +72,6 @@ export default function MyDay() {
   const [quickSaving, setQuickSaving] = useState(false);
   const timerRef = useRef(null);
   const [actionError, setActionError] = useState("");
-  const [stopping, setStopping] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -106,7 +105,6 @@ export default function MyDay() {
   };
 
   useEffect(() => { load(); }, []);
-  const [stopLong, setStopLong] = useState(false);
   // Stopped from "Are you still working?" on another part of the app.
   useEffect(() => {
     const reload = () => load();
@@ -128,47 +126,21 @@ export default function MyDay() {
     }
   }, [activeLog]);
 
-  const startTimer = async (taskId) => {
-    if (activeLog) return;
-    setActionError("");
-    try {
-      const created = await db.entities.TimeLog.create({
-        entry_method: "timer",
-        task_id: taskId,
-        user_id: user.id,
-        start_time: nowISO(),
-        // Time for our own company starts as non-billable.
-        is_billable: startsBillable(taskId, { taskMap: Object.fromEntries(tasks.map((task) => [task.id, task])), projectMap: lookups.projectMap, clientMap: lookups.clientMap }),
-        date: todayISO(),
-        description: "",
-      });
-      setActiveLog(created);
-    } catch (e) {
-      console.error(e);
-      setActionError(actionErrorMessage("start the timer", e, "Nothing is being tracked yet; try again."));
-    }
-  };
-
-  const stopTimer = async () => {
-    if (!activeLog || stopping) return;
-    // A timer that ran 8 hours or more asks for the real time first.
-    if (isForgottenTimer(activeLog)) { setStopLong(true); return; }
-    setStopping(true);
-    setActionError("");
-    try {
-      const end = nowISO();
-      const duration = Math.max(1, Math.round((new Date(end) - new Date(activeLog.start_time)) / 60000));
-      await db.entities.TimeLog.update(activeLog.id, { end_time: end, duration_minutes: duration });
-      setActiveLog(null);
-      load();
-    } catch (e) {
-      console.error(e);
-      // The timer stays on screen and keeps running.
-      setActionError(actionErrorMessage("stop the timer", e, "It is still running, so try again."));
-    } finally {
-      setStopping(false);
-    }
-  };
+  const timer = useTimerControls({
+    user,
+    activeLog,
+    setActiveLog,
+    reload: load,
+    taskTitle: (id) => tasks.find((task) => task.id === id)?.title || "",
+  });
+  const stopping = timer.busy === "stop";
+  // Pressing Start while another timer runs asks to switch.
+  const startTimer = (taskId) => timer.start({
+    task_id: taskId,
+    // Time for our own company starts as non-billable.
+    is_billable: startsBillable(taskId, { taskMap: Object.fromEntries(tasks.map((task) => [task.id, task])), projectMap: lookups.projectMap, clientMap: lookups.clientMap }),
+  });
+  const stopTimer = timer.stop;
 
   const markDone = async (taskId) => {
     setActionError("");
@@ -301,6 +273,8 @@ export default function MyDay() {
 
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={loading} />
       <ActionErrorAlert message={actionError} onDismiss={() => setActionError("")} />
+      {timer.notices}
+      {timer.dialogs}
 
       <SummaryRow label="Today summary" focusable className="mb-6 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Today's Time" value={formatDuration(todayMinutes)} icon={Clock} tone="primary" />
@@ -332,7 +306,6 @@ export default function MyDay() {
             </Button>
           </div>
           <LongTimerNotice elapsedMinutes={elapsed} onStop={stopTimer} stopping={stopping} />
-          <StopTimerDialog log={activeLog} open={stopLong && Boolean(activeLog)} onOpenChange={setStopLong} onStopped={() => { setActiveLog(null); load(); }} />
         </div>
       )}
 
@@ -505,7 +478,7 @@ export default function MyDay() {
                         size="sm"
                         variant="outline"
                         onClick={() => startTimer(task.id)}
-                        disabled={!!activeLog}
+                        disabled={Boolean(timer.busy)}
                       >
                         <Play className="mr-1 h-3 w-3" /> Start
                       </Button>
