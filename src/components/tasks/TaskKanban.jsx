@@ -2,13 +2,14 @@ import React, { useState } from "react";
 import { NeedsClientBadge } from "@/components/tasks/NeedsClient";
 import { taskNeedsClient } from "@/lib/taskClient";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-import { AlertTriangle, Calendar, CheckSquare, Clock, GripVertical, MoreVertical } from "lucide-react";
+import { AlertTriangle, Calendar, Check, CheckSquare, Clock, GripVertical, Lock, MessageSquareWarning, MoreVertical, Undo2 } from "lucide-react";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { formatDate, todayISO } from "@/lib/format";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { APPROVAL_NEEDED, taskCategory } from "@/lib/taskApproval";
 
 const COLUMNS = [
   { id: "todo", title: "To Do", color: "bg-slate-500", ring: "ring-slate-400/30" },
@@ -36,13 +37,16 @@ function initials(user) {
     .toUpperCase();
 }
 
-function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pending, provided, isDragging }) {
+function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, moveBlock, canApprove, pending, provided, isDragging }) {
   const assignee = userMap?.[task.assigned_to];
   const project = projectMap?.[task.project_id];
   const client = clientMap?.[task.client_id || project?.client_id];
   const checklist = readChecklist(task.checklist_json);
   const completedItems = checklist.filter((item) => item.done).length;
   const isOverdue = Boolean(task.deadline && task.deadline.slice(0, 10) < todayISO() && task.status !== "done");
+  const category = taskCategory(task);
+  const approvable = task.status === "review" && canApprove(task);
+  const reviewer = userMap?.[task.review_note_by];
 
   return (
     <article
@@ -68,15 +72,30 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
                 <MoreVertical className="h-3.5 w-3.5" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onClick={() => onOpen(task)}>Open details</DropdownMenuItem>
-              {COLUMNS.filter((column) => column.id !== task.status).map((column) => (
-                <DropdownMenuItem key={column.id} disabled={pending} onClick={() => onMove(task.id, column.id)}>Move to {column.title}</DropdownMenuItem>
-              ))}
+              {COLUMNS.filter((column) => column.id !== task.status).map((column) => {
+                const blocked = moveBlock(task, column.id);
+                return (
+                  <DropdownMenuItem key={column.id} disabled={pending || Boolean(blocked)} title={blocked || undefined} onClick={() => onMove(task.id, column.id)}>
+                    {blocked ? <Lock className="mr-1.5 h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+                    <span className="flex flex-col">
+                      <span>Move to {column.title}</span>
+                      {blocked && <span className="text-[10px] leading-tight text-muted-foreground">{column.id === "done" ? APPROVAL_NEEDED : blocked}</span>}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
 
+        {task.review_note && task.status !== "done" && (
+          <p className="mt-1.5 flex gap-1 rounded-md bg-amber-50 px-2 py-1 text-[11px] leading-snug text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <MessageSquareWarning className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="line-clamp-3"><span className="font-semibold">Changes requested{reviewer ? ` by ${reviewer.full_name?.split(" ")[0] || reviewer.email}` : ""}:</span> {task.review_note}</span>
+          </p>
+        )}
         {task.description && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{task.description}</p>}
 
         <div className="mt-2 flex min-w-0 flex-col gap-1">
@@ -90,6 +109,7 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <PriorityBadge priority={task.priority || "medium"} />
+          {category && <span className="inline-flex max-w-[10rem] truncate rounded-full bg-emerald-100/70 px-2 py-0.5 text-[11px] font-medium text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100">{category}</span>}
           {task.status === "blocked" && <StatusBadge status="blocked" />}
           {task.estimated_hours != null && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"><Clock className="h-2.5 w-2.5" />{task.estimated_hours}h</span>}
           {task.deadline && (
@@ -114,6 +134,17 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
             {checklist.length > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" title="Checklist progress"><CheckSquare className="h-3 w-3" />{completedItems}/{checklist.length}</span>}
           </div>
         )}
+        {approvable && (
+          <div className="mt-2.5 flex gap-1.5 border-t border-border/60 pt-2">
+            <button type="button" disabled={pending} onClick={() => onMove(task.id, "done")} className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-md bg-emerald-700 px-2 text-xs font-semibold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />Approve
+            </button>
+            <button type="button" disabled={pending} onClick={() => onMove(task.id, "in_progress")} className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border px-2 text-xs font-semibold hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />Send back
+            </button>
+          </div>
+        )}
+        {task.status === "review" && !approvable && <p className="mt-2 text-[10px] text-muted-foreground">Waiting for {task.reviewer_id && userMap?.[task.reviewer_id] ? (userMap[task.reviewer_id].full_name?.split(" ")[0] || "the reviewer") : "approval"}</p>}
         {pending && <span className="mt-2 block text-[10px] font-medium text-emerald-700 dark:text-emerald-300">Saving status…</span>}
       </div>
     </article>
@@ -124,9 +155,18 @@ function TaskCard({ task, userMap, projectMap, clientMap, onOpen, onMove, pendin
 export const DONE_SHOWN = 10;
 const finishedAt = (task) => task.updated_date || task.created_date || "";
 
-export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
+const allowAll = () => "";
+const approveNone = () => false;
+
+/**
+ * moveBlock(task, stage) says why a move is not allowed ("" when it is); the column
+ * then refuses the drop. canApprove(task) shows Approve / Send back on Review cards.
+ */
+export default function TaskKanban({ tasks, lookups, onOpen, onMove, moveBlock = allowAll, canApprove = approveNone }) {
   const [doneShown, setDoneShown] = useState(DONE_SHOWN);
   const [pendingIds, setPendingIds] = useState([]);
+  const [draggingId, setDraggingId] = useState("");
+  const draggingTask = draggingId ? tasks.find((task) => task.id === draggingId) : null;
   const userMap = lookups?.userMap || {};
   const projectMap = lookups?.projectMap || {};
   const clientMap = lookups?.clientMap || {};
@@ -142,17 +182,19 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
   };
 
   const handleDragEnd = async (result) => {
+    setDraggingId("");
     if (!result.destination) return;
     const { draggableId, destination, source } = result;
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
     const task = tasks.find((item) => item.id === draggableId);
     const destinationColumn = destination.droppableId;
     if (!task || (destinationColumn === "todo" && task.status === "todo")) return;
+    if (moveBlock(task, destinationColumn)) return;
     await moveTask(draggableId, destinationColumn);
   };
 
   return (
-    <DragDropContext onDragEnd={handleDragEnd}>
+    <DragDropContext onDragStart={(start) => setDraggingId(start.draggableId)} onDragEnd={handleDragEnd}>
       <div className="grid min-w-0 grid-cols-1 gap-4 pb-4 md:grid-cols-2 2xl:grid-cols-4">
         {COLUMNS.map((column) => {
           const columnTasks = tasks.filter((task) => column.id === "todo"
@@ -164,14 +206,16 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
             ? [...columnTasks].sort((a, b) => finishedAt(b).localeCompare(finishedAt(a))).slice(0, doneShown)
             : columnTasks;
           const hiddenCount = columnTasks.length - shownTasks.length;
+          const dropBlock = draggingTask && (draggingTask.status || "todo") !== column.id ? moveBlock(draggingTask, column.id) : "";
           return (
             <section key={column.id} className="flex min-w-0 flex-col">
               <header className="mb-3 flex items-center gap-2 px-1">
                 <span className={cn("h-2.5 w-2.5 rounded-full", column.color)} />
                 <h3 className="text-sm font-semibold">{column.title}</h3>
+                {isDone && <span title={APPROVAL_NEEDED} className="text-muted-foreground"><Lock className="h-3 w-3" aria-label={APPROVAL_NEEDED} /></span>}
                 <span className="ml-auto rounded-full bg-white/80 px-2 py-0.5 text-xs font-medium text-muted-foreground dark:bg-card" aria-label={`${columnTasks.length} ${columnTasks.length === 1 ? "task" : "tasks"}`}>{columnTasks.length}</span>
               </header>
-              <Droppable droppableId={column.id}>
+              <Droppable droppableId={column.id} isDropDisabled={Boolean(dropBlock)}>
                 {(provided, snapshot) => (
                   <div
                     ref={provided.innerRef}
@@ -179,8 +223,15 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
                     className={cn(
                       "flex min-h-[260px] flex-1 flex-col gap-2.5 rounded-xl border border-emerald-950/5 bg-emerald-50/50 p-2.5 transition-colors dark:border-border dark:bg-muted/30 sm:min-h-[380px]",
                       snapshot.isDraggingOver && `ring-2 ${column.ring} bg-emerald-50 dark:bg-muted/60`,
+                      dropBlock && "opacity-60",
                     )}
+                    title={dropBlock || undefined}
                   >
+                    {dropBlock && (
+                      <p role="status" className="flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                        <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />{column.id === "done" ? APPROVAL_NEEDED : dropBlock}
+                      </p>
+                    )}
                     {shownTasks.map((task, index) => (
                       <Draggable key={task.id} draggableId={task.id} index={index} isDragDisabled={pendingIds.includes(task.id)}>
                         {(providedDraggable, snapshotDraggable) => (
@@ -191,6 +242,8 @@ export default function TaskKanban({ tasks, lookups, onOpen, onMove }) {
                             clientMap={clientMap}
                             onOpen={onOpen}
                             onMove={moveTask}
+                            moveBlock={moveBlock}
+                            canApprove={canApprove}
                             pending={pendingIds.includes(task.id)}
                             isDragging={snapshotDraggable.isDragging}
                             provided={providedDraggable}

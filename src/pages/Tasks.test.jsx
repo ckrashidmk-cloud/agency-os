@@ -47,7 +47,7 @@ vi.mock("@/hooks/useLookups", () => ({
 }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/components/tasks/TaskKanban", () => ({
-  default: ({ tasks }) => <ul aria-label="Board">{tasks.map((task) => <li key={task.id}>{task.title}</li>)}</ul>,
+  default: (props) => { mocks.kanbanProps = props; return <ul aria-label="Board">{props.tasks.map((task) => <li key={task.id}>{task.title}</li>)}</ul>; },
 }));
 vi.mock("@/components/tasks/TaskDialog", () => ({
   default: (props) => { mocks.dialogProps = props; return null; },
@@ -584,5 +584,127 @@ describe("a link to one task (from a notification)", () => {
     render(<MemoryRouter initialEntries={["/tasks?task=t1"]}><Tasks /></MemoryRouter>);
     expect(await screen.findByText("You no longer have access to that task, or it was removed.")).toBeInTheDocument();
     expect(mocks.sheetProps?.open).not.toBe(true);
+  });
+});
+
+describe("category bar", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    window.localStorage.clear();
+    mocks.user = { id: "admin-1", role: "admin" };
+    mocks.clients = [{ id: "c1", company_name: "Acme" }];
+    mocks.projects = [];
+    mocks.users = [];
+    mocks.lists.Task = ok([
+      { id: "a", title: "Logo", status: "todo", category: "Designs", client_id: "c1", deadline: "2020-01-01" },
+      { id: "b", title: "Banner", status: "in_progress", category: "Designs", client_id: "c1" },
+      { id: "c", title: "Old logo", status: "done", category: "Designs", client_id: "c1" },
+      { id: "d", title: "Lunch menu", status: "review", category: "Menu", client_id: "c1" },
+      { id: "e", title: "Loose end", status: "todo", client_id: "c1" },
+    ]);
+  });
+
+  it("shows pending counts per category, with an overdue mark", async () => {
+    render(<Tasks />, { wrapper: MemoryRouter });
+    const bar = await screen.findByRole("navigation", { name: "Task categories" });
+    expect(within(bar).getByRole("button", { name: "All Categories, 4 pending" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(bar).getByRole("button", { name: "Designs, 2 pending, 1 overdue" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Menu, 1 pending" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "No category, 1 pending" })).toBeInTheDocument();
+    expect(within(bar).queryByRole("button", { name: /Posters/ })).not.toBeInTheDocument();
+  });
+
+  it("filters the board at once and works with search; clicking again clears it", async () => {
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    const bar = await screen.findByRole("navigation", { name: "Task categories" });
+    await user.click(within(bar).getByRole("button", { name: /Designs/ }));
+    const board = screen.getByRole("list", { name: "Board" });
+    expect(within(board).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Logo", "Banner", "Old logo"]);
+    expect(within(screen.getByRole("list", { name: "Active filters" })).getByRole("button", { name: "Remove filter Category: Designs" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Search tasks" }), "ban");
+    expect(within(board).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Banner"]);
+    // Counts follow the other filters too.
+    expect(within(bar).getByRole("button", { name: "Designs, 1 pending" })).toBeInTheDocument();
+    await user.click(within(bar).getByRole("button", { name: /Designs/ }));
+    expect(within(bar).getByRole("button", { name: /All Categories/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers the categories in the task form", async () => {
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Logo");
+    expect(mocks.dialogProps.categories.slice(0, 7)).toEqual(["Designs", "Posters", "Menu", "Web/Dev", "Print/Packaging", "Video", "Ads"]);
+  });
+});
+
+describe("approval rules on the Tasks page", () => {
+  const REVIEW = { id: "r1", title: "Poster draft", status: "review", assigned_to: "staff-1", reviewer_id: "rev-1", client_id: "c1" };
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    allLoad();
+    window.localStorage.clear();
+    mocks.toast.mockReset();
+    mocks.update.mockReset();
+    mocks.update.mockImplementation(async (id, changes) => ({ ...REVIEW, ...changes, id }));
+    mocks.clients = [{ id: "c1", company_name: "Acme" }];
+    mocks.projects = [];
+    mocks.lists.Task = ok([REVIEW]);
+  });
+
+  it("refuses Done for the assignee, without saving", async () => {
+    mocks.user = { id: "staff-1", role: "user" };
+    mocks.users = [];
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    expect(mocks.kanbanProps.moveBlock(REVIEW, "done")).toMatch(/Requires Reviewer\/Admin approval/);
+    expect(mocks.kanbanProps.canApprove(REVIEW)).toBe(false);
+    await act(async () => { await mocks.kanbanProps.onMove("r1", "done"); });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Not allowed" }));
+  });
+
+  it("keeps staff from creating a task as Done", async () => {
+    mocks.user = { id: "staff-1", role: "user" };
+    mocks.users = [];
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    expect(mocks.dialogProps.statusBlock(null, "done")).toMatch(/cannot start as Done/);
+    expect(mocks.dialogProps.statusBlock(null, "review")).toBe("");
+  });
+
+  it("shows the reviewer the tasks they review and lets them approve", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    expect(mocks.kanbanProps.canApprove(REVIEW)).toBe(true);
+    await act(async () => { await mocks.kanbanProps.onMove("r1", "done"); });
+    expect(mocks.update).toHaveBeenCalledWith("r1", expect.objectContaining({ status: "done" }));
+  });
+
+  it("asks the reviewer for a reason before sending back, and saves it", async () => {
+    mocks.user = { id: "rev-1", role: "user" };
+    mocks.users = [];
+    const user = userEvent.setup();
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    await act(async () => { await mocks.kanbanProps.onMove("r1", "in_progress"); });
+    expect(mocks.update).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", { name: "Send back to In Progress" });
+    const send = within(dialog).getByRole("button", { name: "Send back" });
+    expect(send).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Reason (required)"), "Logo too small");
+    await user.click(send);
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("r1", expect.objectContaining({ status: "in_progress", stage_note: "Logo too small" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("lets the assignee's manager approve", async () => {
+    mocks.user = { id: "mgr-1", role: "user" };
+    mocks.users = [{ id: "staff-1", status: "active", reporting_manager_id: "mgr-1" }];
+    render(<Tasks />, { wrapper: MemoryRouter });
+    await screen.findByText("Poster draft");
+    expect(mocks.kanbanProps.canApprove(REVIEW)).toBe(true);
   });
 });

@@ -48,6 +48,11 @@ import { customerPortalService } from "@/lib/customerPortalService";
 import { clientRequestService, taskFromRequest } from "@/lib/clientRequests";
 import PasteFromWhatsAppDialog from "@/components/requests/PasteFromWhatsAppDialog";
 import { ClipboardPaste } from "lucide-react";
+import CategoryBar from "@/components/tasks/CategoryBar";
+import SendBackDialog from "@/components/tasks/SendBackDialog";
+import {
+  ALL_CATEGORIES, NO_CATEGORY, STAGE_LABELS, canApproveTask, categoryChips, categoryOptions, inCategory, moveNeedsReason, stageMoveBlock,
+} from "@/lib/taskApproval";
 
 
 const ALL = "__all__";
@@ -60,7 +65,7 @@ const LIST_LABELS = {
   jobs: "Customer jobs",
   deliveries: "Customer deliveries",
 };
-const DEFAULT_FILTERS = { search: "", status: "all", priority: "all", client: ALL, project: ALL, assignee: ALL, remoteStaff: "all", due: "all" };
+const DEFAULT_FILTERS = { search: "", category: ALL_CATEGORIES, status: "all", priority: "all", client: ALL, project: ALL, assignee: ALL, remoteStaff: "all", due: "all" };
 const STATUS_OPTIONS = [["todo", "To Do"], ["in_progress", "In Progress"], ["review", "Review"], ["done", "Done"], ["blocked", "Blocked"]];
 const PRIORITY_OPTIONS = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
 const DUE_OPTIONS = [["overdue", "Overdue"], ["today", "Due today"], ["next_7_days", "Next 7 days"], ["no_date", "No due date"]];
@@ -222,14 +227,16 @@ export default function Tasks() {
   );
   const canManageTeamTasks = isAdmin || managedMemberIds.length > 0;
   const isTeamTask = useCallback((task) => managedMemberIds.includes(task.assigned_to), [managedMemberIds]);
-  const canManageTask = useCallback((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task), [isAdmin, user?.id, isTeamTask]);
+  // Reviewers also work on the tasks they review (to approve or send them back).
+  const isReviewer = useCallback((task) => Boolean(user?.id) && task.reviewer_id === user.id, [user?.id]);
+  const canManageTask = useCallback((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task) || isReviewer(task), [isAdmin, user?.id, isTeamTask, isReviewer]);
   const remoteStaffIds = useMemo(
     () => new Set(remoteAvailability.filter((record) => ["remote", "hybrid"].includes(record.work_arrangement)).map((record) => record.staff_id)),
     [remoteAvailability],
   );
   const accessibleTasks = useMemo(
-    () => tasks.filter((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task)),
-    [tasks, isAdmin, user?.id, isTeamTask],
+    () => tasks.filter((task) => isAdmin || task.assigned_to === user?.id || isTeamTask(task) || isReviewer(task)),
+    [tasks, isAdmin, user?.id, isTeamTask, isReviewer],
   );
   // "yyyy-MM-dd" in the workspace timezone; deadlines compare as date strings.
   const today = todayISO();
@@ -248,9 +255,11 @@ export default function Tasks() {
   };
   const moreFilterCount = MORE_FILTER_KEYS.filter((key) => filters[key] !== DEFAULT_FILTERS[key]).length;
 
-  const filteredTasks = useMemo(() => {
+  // Every filter but the category: the category chips count within these, so a
+  // chip's number is what clicking it shows (pending ones).
+  const otherFilteredTasks = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
-    const filtered = accessibleTasks.filter((task) => {
+    return accessibleTasks.filter((task) => {
       const project = lookups.projectMap[task.project_id];
       const clientId = taskClientId(task, lookups.projectMap);
       const client = lookups.clientMap[clientId];
@@ -278,8 +287,26 @@ export default function Tasks() {
       if (dashboardFilter === "needs_client" && !taskNeedsClient(task, lookups.projectMap)) return false;
       return true;
     });
-    return filtered.sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9));
-  }, [accessibleTasks, filters, dashboardFilter, lookups.projectMap, lookups.clientMap, today, remoteStaffIds]);
+  }, [accessibleTasks, filters.search, filters.status, filters.priority, filters.client, filters.project, filters.assignee, filters.remoteStaff, filters.due, dashboardFilter, lookups.projectMap, lookups.clientMap, today, remoteStaffIds]);
+
+  const filteredTasks = useMemo(
+    () => otherFilteredTasks
+      .filter((task) => inCategory(task, filters.category))
+      .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9)),
+    [otherFilteredTasks, filters.category],
+  );
+  const chips = useMemo(() => categoryChips(otherFilteredTasks, today), [otherFilteredTasks, today]);
+  const pendingInView = useMemo(() => otherFilteredTasks.filter((task) => task.status !== "done").length, [otherFilteredTasks]);
+  const categoryList = useMemo(() => categoryOptions(accessibleTasks), [accessibleTasks]);
+
+  // Who may move a task where; the database enforces the same rules.
+  const moveBlock = useCallback((task, to) => stageMoveBlock(task, to, user, lookups.userMap), [user, lookups.userMap]);
+  const canApprove = useCallback((task) => canApproveTask(task, user, lookups.userMap), [user, lookups.userMap]);
+  const dialogStatusBlock = useCallback((task, to) => {
+    if (!task) return to === "done" && !isAdmin ? "A new task cannot start as Done. Send it to Review for approval." : "";
+    return moveBlock(task, to) || (moveNeedsReason(task, to, user) ? "Use Send back on the board, so you can give a reason." : "");
+  }, [isAdmin, moveBlock, user]);
+  const [sendBack, setSendBack] = useState(null);
 
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
 
@@ -618,7 +645,13 @@ export default function Tasks() {
     try {
       const result = await db.entities.Task.update(task.id, { ...changes, activity_json: JSON.stringify(activity) });
       if (result && typeof result === "object") {
-        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, ...result, ...changes, activity_json: JSON.stringify(activity) } : item));
+        // stage_note only carries a reason to the database, which keeps it as review_note.
+        const { stage_note: _sent, ...kept } = changes;
+        setTasks((current) => current.map((item) => {
+          if (item.id !== task.id) return item;
+          const { stage_note: _old, ...rest } = item;
+          return { ...rest, ...result, ...kept, activity_json: JSON.stringify(activity) };
+        }));
       }
       toast({ title: "Task updated", description: message });
     } catch (error) {
@@ -633,8 +666,26 @@ export default function Tasks() {
 
   const handleMove = async (taskId, status) => {
     const task = tasks.find((item) => item.id === taskId);
-    if (!task) return;
-    return updateTask(task, { status }, `Moved to ${status.replaceAll("_", " ")}`);
+    if (!task || (task.status || "todo") === status) return;
+    const blocked = moveBlock(task, status);
+    if (blocked) {
+      toast({ title: "Not allowed", description: blocked, variant: "destructive" });
+      return false;
+    }
+    // Sending a task back from Review asks why first.
+    if (moveNeedsReason(task, status, user)) {
+      setSendBack({ task, to: status === "review" ? "in_progress" : status });
+      return false;
+    }
+    const message = task.status === "review" && status === "done" ? "Approved: moved to done" : `Moved to ${status.replaceAll("_", " ")}`;
+    return updateTask(task, { status }, message);
+  };
+
+  const confirmSendBack = async (reason) => {
+    if (!sendBack) return;
+    const { task, to } = sendBack;
+    const result = await updateTask(task, { status: to, stage_note: reason }, `Sent back to ${STAGE_LABELS[to] || to}: ${reason}`);
+    if (result !== false) setSendBack(null);
   };
 
   const handleChecklistChange = async (task, changes) => {
@@ -698,6 +749,7 @@ export default function Tasks() {
     filters.search.trim() && { key: "search", label: `Search: “${filters.search.trim()}”`, remove: () => resetFilter("search") },
     filters.assignee !== ALL && { key: "assignee", label: `Assignee: ${filters.assignee === "__unassigned__" ? "Unassigned" : (lookups.userMap[filters.assignee]?.full_name || lookups.userMap[filters.assignee]?.email || (filters.assignee === user?.id ? "Me" : "Selected"))}`, remove: () => resetFilter("assignee") },
     filters.client !== ALL && { key: "client", label: `Client: ${lookups.clientMap[filters.client]?.company_name || "Selected"}`, remove: () => { resetFilter("client"); resetFilter("project"); } },
+    filters.category !== ALL_CATEGORIES && { key: "category", label: `Category: ${filters.category === NO_CATEGORY ? "No category" : filters.category}`, remove: () => resetFilter("category") },
     filters.status !== "all" && { key: "status", label: `Status: ${optionLabel(STATUS_OPTIONS, filters.status)}`, remove: () => resetFilter("status") },
     filters.priority !== "all" && { key: "priority", label: `Priority: ${optionLabel(PRIORITY_OPTIONS, filters.priority)}`, remove: () => resetFilter("priority") },
     filters.project !== ALL && { key: "project", label: `Project: ${lookups.projectMap[filters.project]?.name || "Selected"}`, remove: () => resetFilter("project") },
@@ -747,6 +799,10 @@ export default function Tasks() {
         <StatPill label="Overdue" value={counts.overdue} icon={AlertTriangle} color={counts.overdue ? "border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "overdue"} onClick={() => handleStatClick("overdue")} />
         {isAdmin && <StatPill label="Needs client" value={counts.needsClient} icon={UserRoundX} color={counts.needsClient ? "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" : "border-emerald-950/10 bg-white text-emerald-950 dark:bg-card dark:text-foreground"} active={dashboardFilter === "needs_client"} onClick={() => handleStatClick("needs_client")} />}
       </section>
+      )}
+
+      {!loading && !tasksUnavailable && (
+        <CategoryBar chips={chips} total={pendingInView} value={filters.category} onChange={(value) => setFilter("category", value)} />
       )}
 
       <section className="space-y-3 rounded-xl border border-emerald-950/10 bg-white/85 p-3 shadow-sm dark:bg-card sm:p-4" aria-label="Task filters">
@@ -857,7 +913,7 @@ export default function Tasks() {
           <p className="font-medium">No tasks match these filters</p><p className="mt-1 text-sm text-muted-foreground">Clear or adjust your filters to see more tasks.</p><Button variant="outline" className="mt-4" onClick={clearFilters}>Clear filters</Button>
         </div>
       ) : view === "kanban" ? (
-        <TaskKanban tasks={filteredTasks} lookups={lookups} onOpen={(task) => setSelectedTaskId(task.id)} onMove={handleMove} />
+        <TaskKanban tasks={filteredTasks} lookups={lookups} onOpen={(task) => setSelectedTaskId(task.id)} onMove={handleMove} moveBlock={moveBlock} canApprove={canApprove} />
       ) : (
         <div className="space-y-3">
         {isAdmin && bulkReport && (
@@ -1015,8 +1071,11 @@ export default function Tasks() {
         stages={stages}
         workflowsUnavailable={workflowsUnavailable}
         canManageAssignments={canManageTeamTasks}
+        categories={categoryList}
+        statusBlock={dialogStatusBlock}
         onSave={handleSave}
       />
+      <SendBackDialog task={sendBack?.task || null} to={sendBack?.to} onCancel={() => setSendBack(null)} onConfirm={confirmSendBack} />
       <TaskDetailsSheet
         open={Boolean(selectedTask)}
         onOpenChange={(nextOpen) => { if (!nextOpen) setSelectedTaskId(""); }}
@@ -1029,6 +1088,7 @@ export default function Tasks() {
         onDelete={handleDelete}
         onEdit={(task) => openEdit(task)}
         onStatusChange={(task, status) => handleMove(task.id, status)}
+        moveBlock={moveBlock}
         onChecklistChange={handleChecklistChange}
         onAddComment={handleAddComment}
         customerJob={selectedCustomerJob}

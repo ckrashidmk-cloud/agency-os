@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { ChevronDown, FileText, Plus, Trash2, Upload, X } from "lucide-react";
 import { StoredFileLink } from "@/components/StoredFile";
 import { useFillOnOpen } from "@/hooks/useFillOnOpen";
+import { APPROVAL_NEEDED } from "@/lib/taskApproval";
 
 const STATUSES = ["todo", "in_progress", "review", "done", "blocked"];
 const PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -47,6 +48,7 @@ const emptyTaskForm = {
   project_id: "",
   status: "todo",
   priority: "medium",
+  category: "",
   assigned_to: "",
   reviewer_id: "",
   workflow_id: "",
@@ -98,6 +100,8 @@ export default function TaskDialog({
   stages = [],
   workflowsUnavailable = false,
   canManageAssignments = false,
+  categories = [],
+  statusBlock = () => "",
   onSave,
 }) {
   const { toast } = useToast();
@@ -127,6 +131,7 @@ export default function TaskDialog({
       project_id: task?.project_id || "",
       status: task?.status || "todo",
       priority: task?.priority || "medium",
+      category: task?.category || "",
       assigned_to: task?.assigned_to || task?.assignee_id || "",
       reviewer_id: task?.reviewer_id || "",
       workflow_id: task?.workflow_id || "",
@@ -227,6 +232,7 @@ export default function TaskDialog({
         project_id: form.project_id || undefined,
         status: form.status,
         priority: form.priority,
+        category: form.category.trim(),
         assigned_to: form.assigned_to || undefined,
         reviewer_id: form.reviewer_id || undefined,
         workflow_id: form.workflow_id || undefined,
@@ -298,11 +304,24 @@ export default function TaskDialog({
             </div>
           </div>
 
+          <div className="grid gap-1.5">
+            <Label htmlFor="task-category">Category</Label>
+            <Input id="task-category" list="task-category-options" value={form.category} onChange={(event) => set("category", event.target.value)} maxLength={60} placeholder="Designs, Posters, Menu… or type a new one" autoComplete="off" />
+            <datalist id="task-category-options">{categories.map((name) => <option key={name} value={name} />)}</datalist>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label>Status</Label>
               <Select value={form.status} onValueChange={(value) => set("status", value)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{STATUSES.map((status) => <SelectItem key={status} value={status}>{status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}</SelectItem>)}</SelectContent>
+                <SelectContent>{STATUSES.map((status) => {
+                  const blocked = status === (task?.id ? task.status || "todo" : "") ? "" : statusBlock(task?.id ? task : null, status);
+                  return (
+                    <SelectItem key={status} value={status} disabled={Boolean(blocked)} title={blocked || undefined}>
+                      {status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}{blocked && status === "done" ? ` (${APPROVAL_NEEDED})` : ""}
+                    </SelectItem>
+                  );
+                })}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-1.5"><Label>Priority</Label>

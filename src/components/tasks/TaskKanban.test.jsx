@@ -55,3 +55,41 @@ describe("Done column", () => {
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
   });
 });
+
+describe("approval on the board", () => {
+  const staffBlock = (task, to) => (to === "done" ? "Requires Reviewer/Admin approval. You cannot approve your own task." : "");
+
+  it("locks Move to Done for people who cannot approve, saying why", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const { vi } = await import("vitest");
+    const user = userEvent.setup();
+    const onMove = vi.fn();
+    render(<TaskKanban lookups={lookups} onOpen={() => {}} onMove={onMove} moveBlock={staffBlock} tasks={[{ id: "r", title: "Poster", status: "review", assigned_to: "s" }]} />);
+    await user.click(screen.getByRole("button", { name: "Task actions" }));
+    const item = await screen.findByRole("menuitem", { name: /Move to Done/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("Requires Reviewer/Admin approval");
+    expect(screen.getByRole("menuitem", { name: /Move to In Progress/ })).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.getByText("Waiting for approval")).toBeInTheDocument();
+  });
+
+  it("shows Approve and Send back on Review cards for approvers", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const { vi } = await import("vitest");
+    const user = userEvent.setup();
+    const onMove = vi.fn().mockResolvedValue(undefined);
+    render(<TaskKanban lookups={lookups} onOpen={() => {}} onMove={onMove} canApprove={() => true} tasks={[{ id: "r", title: "Poster", status: "review", assigned_to: "s" }]} />);
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onMove).toHaveBeenLastCalledWith("r", "done");
+    await user.click(screen.getByRole("button", { name: "Send back" }));
+    expect(onMove).toHaveBeenLastCalledWith("r", "in_progress");
+  });
+
+  it("shows the category and the send-back reason on the card", () => {
+    render(<TaskKanban lookups={{ ...lookups, userMap: { m: { full_name: "Mina Lead" } } }} onOpen={() => {}} onMove={() => {}} tasks={[{ id: "x", title: "Menu card", status: "in_progress", category: "Menu", review_note: "Prices are wrong", review_note_by: "m" }]} />);
+    expect(screen.getByText("Menu")).toBeInTheDocument();
+    expect(screen.getByText("Changes requested by Mina:")).toBeInTheDocument();
+    expect(screen.getByText("Prices are wrong")).toBeInTheDocument();
+  });
+});

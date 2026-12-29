@@ -18,6 +18,7 @@ import { ActionErrorAlert, LongTimerNotice, actionErrorMessage } from "@/compone
 import { useTimerControls } from "@/components/time/useTimerControls";
 import { TIMER_STOPPED_EVENT } from "@/lib/forgottenTimer";
 import { startsBillable } from "@/lib/ownCompany";
+import { APPROVAL_NEEDED } from "@/lib/taskApproval";
 import {
   Clock, Play, Square, CheckCircle2, AlertTriangle,
   CalendarClock, Timer, Sun, Plus,
@@ -53,6 +54,7 @@ const TABS = [
 
 export default function MyDay() {
   const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const lookups = useLookups();
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
@@ -142,22 +144,33 @@ export default function MyDay() {
   });
   const stopTimer = timer.stop;
 
+  // These are the person's own tasks: staff send them to Review, where the reviewer,
+  // their manager or an admin approves them. An admin may finish their own.
+  const finishStatus = isAdmin ? "done" : "review";
   const markDone = async (taskId) => {
     setActionError("");
     try {
-      await db.entities.Task.update(taskId, { status: "done" });
+      await db.entities.Task.update(taskId, { status: finishStatus });
       load();
     } catch (e) {
       console.error(e);
-      setActionError(actionErrorMessage("mark the task done", e, "Its status has not changed."));
+      setActionError(actionErrorMessage(isAdmin ? "mark the task done" : "send the task for review", e, "Its status has not changed."));
     }
   };
 
   const cycleStatus = async (taskId, current) => {
-    const flow = { todo: "in_progress", in_progress: "review", review: "done", done: "todo" };
+    const flow = isAdmin
+      ? { todo: "in_progress", in_progress: "review", review: "done", done: "todo", blocked: "in_progress" }
+      : { todo: "in_progress", in_progress: "review", blocked: "in_progress" };
     setActionError("");
+    if (!flow[current || "todo"]) {
+      setActionError(current === "done"
+        ? "This task is finished. Only the reviewer, your manager or an admin can reopen it."
+        : `This task is waiting for approval. ${APPROVAL_NEEDED}.`);
+      return;
+    }
     try {
-      await db.entities.Task.update(taskId, { status: flow[current] || "todo" });
+      await db.entities.Task.update(taskId, { status: flow[current || "todo"] });
       load();
     } catch (e) {
       console.error(e);
@@ -483,9 +496,11 @@ export default function MyDay() {
                         <Play className="mr-1 h-3 w-3" /> Start
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => markDone(task.id)} title="Mark done">
-                      <CheckCircle2 className="h-4 w-4" />
-                    </Button>
+                    {(isAdmin || task.status !== "review") && (
+                      <Button size="sm" variant="ghost" onClick={() => markDone(task.id)} title={isAdmin ? "Mark done" : "Send for review"} aria-label={isAdmin ? "Mark done" : "Send for review"}>
+                        <CheckCircle2 className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

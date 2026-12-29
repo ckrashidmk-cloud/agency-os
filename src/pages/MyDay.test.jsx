@@ -250,12 +250,30 @@ describe("My Day timer and status errors", () => {
     expect(screen.queryByText("Timer Running")).not.toBeInTheDocument();
   });
 
-  it("explains when marking a task done fails", async () => {
+  it("explains when sending a task for review fails", async () => {
     mocks.taskUpdate.mockRejectedValue(new Error("Not allowed"));
     const user = userEvent.setup();
     renderMyDay();
+    await user.click(await screen.findByTitle("Send for review"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not send the task for review. Its status has not changed. (Not allowed)");
+  });
+
+  it("sends staff's own task to Review, never straight to Done", async () => {
+    const user = userEvent.setup();
+    renderMyDay();
+    await user.click(await screen.findByTitle("Send for review"));
+    await waitFor(() => expect(mocks.taskUpdate).toHaveBeenCalled());
+    expect(mocks.taskUpdate.mock.calls[0][1]).toEqual({ status: "review" });
+    expect(screen.queryByTitle("Mark done")).not.toBeInTheDocument();
+  });
+
+  it("lets an admin mark their own task done", async () => {
+    mocks.user = { id: "staff-1", role: "admin", full_name: "Ada Admin" };
+    const user = userEvent.setup();
+    renderMyDay();
     await user.click(await screen.findByTitle("Mark done"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not mark the task done. Its status has not changed. (Not allowed)");
+    await waitFor(() => expect(mocks.taskUpdate).toHaveBeenCalled());
+    expect(mocks.taskUpdate.mock.calls[0][1]).toEqual({ status: "done" });
   });
 
   it("explains when changing a task's status fails", async () => {
