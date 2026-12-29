@@ -158,6 +158,8 @@ export default function Tasks() {
   const [requestComments, setRequestComments] = useState([]);
   const [portalStatuses, setPortalStatuses] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("");
+  // Goes up after every saved move, so the open task's stage history reads the database again.
+  const [stageSaves, setStageSaves] = useState(0);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [dashboardFilter, setDashboardFilter] = useState("all");
@@ -656,6 +658,7 @@ export default function Tasks() {
           return { ...rest, ...result, ...kept, activity_json: JSON.stringify(activity) };
         }));
       }
+      if ("status" in changes) setStageSaves((count) => count + 1);
       toast({ title: "Task updated", description: message });
     } catch (error) {
       console.error("Task update failed:", error);
@@ -1088,6 +1091,7 @@ export default function Tasks() {
         canEdit={Boolean(selectedTask && canManageTask(selectedTask))}
         canMove={Boolean(selectedTask && canMoveTask(selectedTask))}
         canDelete={isAdmin}
+        stageSaves={stageSaves}
         saving={Boolean(selectedTask && savingTaskIds.includes(selectedTask.id))}
         onDelete={handleDelete}
         onEdit={(task) => openEdit(task)}

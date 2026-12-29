@@ -1,5 +1,6 @@
 // Start, stop and switch, the same on My Day, Time Tracking and the timer bar.
 // One running timer per person: pressing Start while one runs asks to switch.
+// A finished (Done) task is reopened first, by someone the approval rules allow.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
@@ -8,20 +9,24 @@ import { Button } from "@/components/ui/button";
 import StopTimerDialog from "@/components/time/StopTimerDialog";
 import { formatDuration } from "@/lib/format";
 import { isForgottenTimer, runningMinutes } from "@/lib/forgottenTimer";
+import { db } from "@/lib/dataClient";
+import { stageMoveBlock } from "@/lib/taskApproval";
 import { announceTimerChanged, fetchRunningTimer, startTimer, stopTimer, switchTimer, timerError } from "@/lib/timerService";
 
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
 /**
  * activeLog / setActiveLog: the page's running timer. reload(): the page reads its
- * entries again. taskTitle(id): a task's name.
+ * entries again. taskTitle(id): a task's name. taskFor(id): the task itself, to see
+ * whether it is Done. userMap: people by id, for the reopening rules.
  */
-export function useTimerControls({ user, activeLog, setActiveLog, reload, taskTitle }) {
+export function useTimerControls({ user, activeLog, setActiveLog, reload, taskTitle, taskFor, userMap = {} }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [overlaps, setOverlaps] = useState([]);
   const [ask, setAsk] = useState(null); // { from, entry }: the Switch question
   const [longStop, setLongStop] = useState(null); // { log, then: "stop" | "switch", entry }
+  const [reopen, setReopen] = useState(null); // { entry, block }: a Done task, reopen it first?
   const busyRef = useRef(false);
   const title = useCallback((id) => taskTitle?.(id) || "a task", [taskTitle]);
 
@@ -60,6 +65,35 @@ export function useTimerControls({ user, activeLog, setActiveLog, reload, taskTi
   };
 
   const start = (entry) => {
+    if (busyRef.current) return;
+    const task = taskFor?.(entry.task_id);
+    if (task?.status === "done") {
+      setReopen({ entry, block: stageMoveBlock(task, "in_progress", user, userMap) });
+      return;
+    }
+    begin(entry);
+  };
+
+  // Reopen (Done → In Progress), then start. The database checks who may reopen.
+  const confirmReopen = async () => {
+    if (!reopen || reopen.block) return;
+    const { entry } = reopen;
+    let reopened = false;
+    await run("reopen", async () => {
+      try {
+        await db.entities.Task.update(entry.task_id, { status: "in_progress" });
+        reopened = true;
+      } catch (reopenError) {
+        setError(`Could not reopen ${title(entry.task_id)}, so no timer was started. (${reopenError?.message || "Unknown error"})`);
+      }
+    });
+    setReopen(null);
+    if (!reopened) return;
+    reload?.();
+    begin(entry);
+  };
+
+  const begin = (entry) => {
     if (busyRef.current) return;
     if (activeLog) { if (activeLog.task_id !== entry.task_id) setAsk({ from: activeLog, entry }); return; }
     run("start", async () => {
@@ -133,6 +167,24 @@ export function useTimerControls({ user, activeLog, setActiveLog, reload, taskTi
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" className="h-11 md:h-10" onClick={() => setAsk(null)} disabled={Boolean(busy)}>Cancel</Button>
             <Button type="button" className="h-11 md:h-10" onClick={confirmSwitch} disabled={Boolean(busy)}>{busy === "switch" ? "Switching…" : "Switch"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(reopen)} onOpenChange={(open) => { if (!open && !busy) setReopen(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>This task is finished. Reopen it first?</DialogTitle>
+            <DialogDescription>
+              {reopen && (reopen.block
+                ? `${title(reopen.entry.task_id)} is Done. ${reopen.block} No timer was started.`
+                : `Reopening moves ${title(reopen.entry.task_id)} back to In Progress, then the timer starts.`)}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" className="h-11 md:h-10" onClick={() => setReopen(null)} disabled={Boolean(busy)}>{reopen?.block ? "OK" : "Cancel"}</Button>
+            {reopen && !reopen.block && (
+              <Button type="button" className="h-11 md:h-10" onClick={confirmReopen} disabled={Boolean(busy)}>{busy === "reopen" ? "Reopening…" : "Reopen and start"}</Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
