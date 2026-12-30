@@ -173,6 +173,27 @@ checks(n, result) as (
     else 'FAIL missing tables: ' || string_agg(name, ', ') end
   from expected_tables where to_regclass('public.' || name) is null
   union all
+  select 4, case
+    when not has_schema_privilege('service_role', 'public', 'USAGE')
+      then 'FAIL service_role (used by the Edge Functions) cannot use the public schema, so every Edge Function would fail. Grant it access before going on.'
+    when count(*) = 0 then 'PASS service_role (used by the Edge Functions) can read, add, change and delete in all ${tables.length} tables'
+    else 'FAIL service_role (used by the Edge Functions) lacks access to ' || count(*) || ' of ${tables.length} tables, so the Edge Functions would fail: '
+      || string_agg(name || ' (no ' || missing || ')', ', ' order by name) || '. Grant it access before going on.' end
+  from (
+    select e.name, array_to_string(array_remove(array[
+        case when not has_table_privilege('service_role', 'public.' || e.name, 'SELECT') then 'SELECT' end,
+        case when not has_table_privilege('service_role', 'public.' || e.name, 'INSERT') then 'INSERT' end,
+        case when not has_table_privilege('service_role', 'public.' || e.name, 'UPDATE') then 'UPDATE' end,
+        case when not has_table_privilege('service_role', 'public.' || e.name, 'DELETE') then 'DELETE' end
+      ], null), '/') as missing
+    from expected_tables e where to_regclass('public.' || e.name) is not null
+  ) t where missing <> ''
+  union all
+  select 5, case when count(*) = 0 then 'PASS service_role can use every number counter (sequence) in public'
+    else 'FAIL service_role cannot use these number counters, so adding rows would fail: ' || string_agg(sequence_name, ', ' order by sequence_name) end
+  from information_schema.sequences
+  where sequence_schema = 'public' and not has_sequence_privilege('service_role', 'public.' || quote_ident(sequence_name), 'USAGE')
+  union all
   select 10 + row_number() over (order by e.id),
     case when b.id is null then 'FAIL bucket ' || e.id || ' is missing'
       when b.public is distinct from e.is_public then 'FAIL bucket ' || e.id || ' should be ' || case when e.is_public then 'public' else 'private' end

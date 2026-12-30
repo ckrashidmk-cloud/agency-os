@@ -281,4 +281,25 @@ describe("on a new, empty test project", () => {
     expect(await run(db, SAMPLE)).toMatch(/^STOPPED: the sample data is already loaded/);
     expect(await snapshot(db)).toEqual(before);
   });
+  it("check.sql says FAIL when service_role (the Edge Functions) has no access to the tables, and names them", async () => {
+    // Like a new Supabase project that gives no automatic table access: only one table left granted.
+    await as(db, null);
+    await db.exec(`revoke all on all tables in schema public from service_role;
+      grant select, insert, update, delete on public.agency_records to service_role;
+      revoke update on public.notifications from service_role;`);
+    try {
+      const line = (await checkLines(db)).find((text) => text.includes("service_role (used by the Edge Functions)"));
+      expect(line).toMatch(/^FAIL service_role \(used by the Edge Functions\) lacks access to 20 of 21 tables, so the Edge Functions would fail: /);
+      expect(line).toContain("agency_profiles (no SELECT/INSERT/UPDATE/DELETE)");
+      expect(line).not.toContain("agency_records");
+      expect(line).toMatch(/Grant it access before going on\.$/);
+
+      await db.exec("revoke usage on schema public from public, service_role");
+      expect((await checkLines(db)).find((text) => text.includes("service_role (used by"))).toMatch(/^FAIL service_role .* cannot use the public schema/);
+    } finally {
+      await db.exec(`grant usage on schema public to public, service_role;
+        grant select, insert, update, delete on all tables in schema public to service_role;`);
+    }
+    expect((await checkLines(db)).filter((text) => !text.startsWith("PASS"))).toEqual([]);
+  });
 });
