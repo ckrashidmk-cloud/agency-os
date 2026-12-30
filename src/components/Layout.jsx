@@ -227,7 +227,7 @@ export default function Layout() {
   };
 
   return (
-    <div className={`flex h-screen overflow-hidden bg-background ${isDevelopmentAuthBypass ? "pt-10" : ""}`}>
+    <div className={`flex h-[calc(100vh-var(--test-bar-height,0px))] overflow-hidden bg-background ${isDevelopmentAuthBypass ? "pt-10" : ""}`}>
       {isDevelopmentAuthBypass && (
         <div className="fixed inset-x-0 top-0 z-50 border-b border-amber-300 bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-950 shadow-sm dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
           Development preview — authentication is bypassed locally. No database session is provided; protected reads and writes can fail under Supabase RLS.

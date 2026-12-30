@@ -14,9 +14,11 @@ import { changedFields, hasChanges, rebaseForm, saveWithoutOverwriting, SaveConf
 import { emailSettingsService } from "@/lib/emailSettingsService";
 import TechnicalDetails from "@/components/settings/TechnicalDetails";
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+import { projectRef } from "@/lib/environment";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PROJECT_REF = "kpxqjpzilsfsyeusubyb";
+// The project the app is connected to (the test copy names its own, never the live one).
+const PROJECT_REF = projectRef() || "YOUR_PROJECT_REF";
 const DEFAULT_SETTINGS = {
   organization_name: "Agency Planner",
   // Blank until the workspace sets its own sender: never another business's name or address.

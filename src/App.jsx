@@ -16,6 +16,7 @@ import PageLoader from '@/components/PageLoader';
 import { NewVersionBanner, PageErrorBoundary } from '@/components/NewVersionNotice';
 import { lazyPage } from '@/lib/lazyPage';
 import { isDevelopmentAuthBypass } from "@/lib/supabaseClient";
+import TestEnvironmentBar from "@/components/TestEnvironmentBar";
 // Pages are split into their own files and downloaded when first opened.
 // Auth pages
 const Login = lazyPage(() => import('@/pages/Login'));
@@ -126,6 +127,7 @@ function App() {
 
   return (
     <AuthProvider>
+      <TestEnvironmentBar />
       <WorkspaceSettingsProvider>
         <QueryClientProvider client={queryClientInstance}>
           <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

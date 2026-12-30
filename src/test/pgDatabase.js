@@ -40,10 +40,16 @@ alter default privileges in schema public grant all on functions to anon, authen
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 `;
 
-/** Postgres with every migration in supabase/migrations applied, in order. */
-export async function migratedDatabase() {
+/** A new, empty Supabase project: auth and storage stand-ins, no migrations. */
+export async function supabaseDatabase() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(SUPABASE_STANDINS);
+  return db;
+}
+
+/** Postgres with every migration in supabase/migrations applied, in order. */
+export async function migratedDatabase() {
+  const db = await supabaseDatabase();
   for (const name of readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql")).sort()) {
     try {
       await db.exec(readFileSync(resolve(MIGRATIONS_DIR, name), "utf8"));

@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The TEST bar (TestEnvironmentBar) sits above every page on a test copy. */
+:root { --test-bar-height: 0px; }
+html[data-environment="test"] { --test-bar-height: 1.75rem; }
+html[data-environment="test"] body { padding-top: var(--test-bar-height); }
+
 @layer base {
   :root {
     --background: 0 0% 98%;
