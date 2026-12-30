@@ -67,6 +67,15 @@ begin
 end
 $guard$;`;
 
+export const SERVICE_ROLE_GRANTS = `grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant execute on functions to service_role;
+`;
+
 export function buildSetupSql(list = migrations()) {
   const buckets = Object.keys(migrationBuckets(list)).sort();
   const names = list.map((item) => item.name);
@@ -131,6 +140,14 @@ insert into test_copy.marker (label, migrations) values ('agency-os-test', ${tex
     parts.push(`\n-- ============================================================================\n-- ${name}\n-- ============================================================================\n${sql.trimEnd()}\n`);
   }
   parts.push(`
+-- ============================================================================
+-- service_role access (the Edge Functions use it)
+-- ============================================================================
+-- A new Supabase project may not give automatic table access, and the migrations before
+-- the grants rule (see AGENTS.md) rely on it. Give service_role access to everything in
+-- public, now and for what is created later. anon and authenticated are not changed:
+-- they keep only what the migrations grant them.
+${SERVICE_ROLE_GRANTS}
 commit;
 
 select 'Setup finished: ${names.length} migrations applied. Next: add the test logins, then run sample-data.sql.' as result;

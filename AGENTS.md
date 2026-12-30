@@ -19,6 +19,10 @@
    Every new migration must also add the tables, columns, functions and triggers it creates
    to `REQUIRED_SCHEMA` in `src/lib/schemaCheck.js` (keyed by its file name, at most 200
    items in all), so admins see "Database update needed" when it has not been run.
+   Every new migration must also state its own grants: for each table, view, sequence and
+   function it creates in `public`, a `grant` or `revoke` naming `service_role`,
+   `authenticated` and `anon`. Never rely on Supabase's automatic access: a new project may
+   not give any. `src/lib/migrationGrants.test.js` fails a migration that leaves one out.
 5. **No merge or push with a new migration until "migration done".** If anything to be
    merged or pushed adds or changes a file in `supabase/migrations/`, never merge into
    `main` and never run `git push` until the user writes the exact words

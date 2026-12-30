@@ -303,3 +303,57 @@ describe("on a new, empty test project", () => {
     expect((await checkLines(db)).filter((text) => !text.startsWith("PASS"))).toEqual([]);
   });
 });
+
+describe("on a new project that gives no automatic table access", () => {
+  let db;
+  beforeAll(async () => {
+    db = await supabaseDatabase();
+    await as(db, null);
+    // Like the test project: nothing is granted automatically on new tables, sequences or functions.
+    await db.exec(`alter default privileges in schema public revoke all on tables from anon, authenticated, service_role;
+      alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;
+      alter default privileges in schema public revoke all on functions from anon, authenticated, service_role;`);
+    const error = await run(db, SETUP);
+    if (error) throw new Error(`setup.sql failed: ${error}`);
+  }, SLOW);
+
+  it("setup.sql leaves service_role with access to every table, and check.sql says PASS for it", async () => {
+    const lines = await checkLines(db);
+    expect(lines.find((text) => text.includes("service_role (used by"))).toBe(
+      "PASS service_role (used by the Edge Functions) can read, add, change and delete in all 21 tables");
+    // No logins were added here, so only the "login … is missing" lines may say FAIL.
+    expect(lines.filter((text) => text.startsWith("FAIL") && !/^FAIL login .* is missing$/.test(text))).toEqual([]);
+    await as(db, null);
+    const { rows } = await db.query(`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and not has_function_privilege('service_role', p.oid, 'EXECUTE')`);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("what is created later is open to service_role too, by default", async () => {
+    await as(db, null);
+    await db.exec(`create table public.later_table (id bigserial primary key);
+      create function public.later_function() returns int language sql as 'select 1';`);
+    const { rows } = await db.query(`select has_table_privilege('service_role', 'public.later_table', 'SELECT,INSERT,UPDATE,DELETE') as t_any,
+      has_table_privilege('service_role', 'public.later_table', 'INSERT') and has_table_privilege('service_role', 'public.later_table', 'DELETE') as t,
+      has_sequence_privilege('service_role', 'public.later_table_id_seq', 'USAGE') as s,
+      has_function_privilege('service_role', 'public.later_function()', 'EXECUTE') as f,
+      has_table_privilege('anon', 'public.later_table', 'SELECT') as anon_t,
+      has_table_privilege('authenticated', 'public.later_table', 'SELECT') as auth_t`);
+    expect(rows[0]).toEqual({ t_any: true, t: true, s: true, f: true, anon_t: false, auth_t: false });
+    await db.exec("drop table public.later_table; drop function public.later_function();");
+  });
+
+  it("anon and authenticated keep only what the migrations grant them", async () => {
+    await as(db, null);
+    const { rows } = await db.query(`select
+      has_table_privilege('authenticated', 'public.agency_records', 'SELECT') as auth_reads_records,
+      has_table_privilege('authenticated', 'public.agency_records', 'TRUNCATE') as auth_truncates_records,
+      has_table_privilege('anon', 'public.agency_records', 'SELECT') as anon_reads_records,
+      has_table_privilege('anon', 'public.agency_profiles', 'SELECT') as anon_reads_profiles,
+      has_table_privilege('authenticated', 'public.staff_invitations', 'INSERT') as auth_adds_invitations,
+      has_table_privilege('authenticated', 'public.stripe_webhook_events', 'SELECT') as auth_reads_stripe,
+      has_table_privilege('anon', 'public.stripe_webhook_events', 'SELECT') as anon_reads_stripe`);
+    expect(rows[0]).toEqual({ auth_reads_records: true, auth_truncates_records: false, anon_reads_records: false,
+      anon_reads_profiles: false, auth_adds_invitations: false, auth_reads_stripe: false, anon_reads_stripe: false });
+  });
+});
