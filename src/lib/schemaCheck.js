@@ -231,6 +231,8 @@ export const REQUIRED_SCHEMA = {
     "function:protect_workspace_one",
     "trigger:workspaces_protect_workspace_one",
   ],
+  // 20270126000000_policy_speed.sql only rewrites access rules (same logic, calls as
+  // (select …)) and creates nothing; supabase/test-copy/check.sql line 32 checks it.
 };
 
 /** The migration that adds agency_missing_schema itself. */

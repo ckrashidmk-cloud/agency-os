@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { MIGRATIONS_DIR, addPeople, as, attempt, migratedDatabase, supabaseDatabase } from "@/test/pgDatabase";
-import { PEOPLE, allCounts, appSaves, insertAs, record } from "@/test/workspaceScenario";
+import { PEOPLE, addEveryKind, allCounts, appSaves, insertAs, record } from "@/test/workspaceScenario";
 import { makeRecordsBackup } from "@/lib/backup";
 import { buildRestoreSql, readBackup } from "../../scripts/restoreTestCopy.mjs";
 
@@ -225,25 +225,6 @@ describe("every ON CONFLICT and upsert still works after steps 5 and 6", () => {
 // ---------------------------------------------------------------------------
 
 const KINDS = ["admin", "manager", "staff", "owner", "second", "pending", "inactive", "unverified", "google", "noProfile", "signedOut"];
-
-/** The same people on any database: every kind of person the role checks tell apart. */
-async function addEveryKind(db) {
-  const ids = await addPeople(db, {
-    admin: { role: "admin" }, manager: { role: "user" }, staff: { role: "user", manager: "manager" },
-    owner: { role: "customer" }, second: { role: "customer" }, inactive: { role: "user" },
-    unverified: { role: "user" }, google: { role: "admin" }, noProfile: { role: "user" },
-  });
-  await as(db, null);
-  await db.query("update public.agency_profiles set customer_owner = true where id = $1", [ids.owner]);
-  await db.query("update public.agency_profiles set status = 'inactive' where id = $1", [ids.inactive]);
-  await db.query("update auth.users set email_confirmed_at = null where id = $1", [ids.unverified]);
-  await db.query("update public.auth_security_settings set google_login_enabled = false where id = true");
-  await db.query("delete from public.agency_profiles where id = $1", [ids.noProfile]);
-  ids.pending = (await db.query("insert into auth.users (email, email_confirmed_at) values ('pending@example.test', now()) returning id")).rows[0].id;
-  await insertAs(db, ids.admin, record("Task", "t1", { title: "T", client_id: "test-client", assigned_to: ids.staff, status: "todo" }));
-  await insertAs(db, ids.admin, record("Lead", "lead-1", { name: "A lead", owner_id: ids.manager, stage: "new" }));
-  return ids;
-}
 
 /** Signs in as this kind of person (signedOut: no sign-in at all, the anon role). */
 async function signIn(db, ids, kind) {

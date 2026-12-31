@@ -353,6 +353,23 @@ describe("on a new, empty test project", () => {
     }
     expect(await lines()).toEqual([]);
   });
+
+  it("check.sql says FAIL for an access rule that runs a role check once per row", async () => {
+    await as(db, null);
+    const lines = async () => (await checkLines(db)).filter((text) => !text.startsWith("PASS"));
+    expect(await lines()).toEqual([]);
+    const [{ qual }] = (await db.query("select qual from pg_policies where policyname = 'notifications_read_own'")).rows;
+    const [{ qual: filesQual }] = (await db.query("select qual from pg_policies where policyname = 'agency_files_read'")).rows;
+    await db.exec("alter policy notifications_read_own on public.notifications using (recipient_id = auth.uid())");
+    await db.exec("alter policy agency_files_read on storage.objects using (bucket_id = 'agency-files' and is_agency_admin())");
+    try {
+      expect(await lines()).toEqual(["FAIL access rules that run a role check once per row (not as (select ...)): public.notifications notifications_read_own, storage.objects agency_files_read"]);
+    } finally {
+      await db.exec(`alter policy notifications_read_own on public.notifications using (${qual})`);
+      await db.exec(`alter policy agency_files_read on storage.objects using (${filesQual})`);
+    }
+    expect(await lines()).toEqual([]);
+  });
 });
 
 describe("on a new project that gives no automatic table access", () => {

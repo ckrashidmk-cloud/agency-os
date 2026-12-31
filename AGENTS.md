@@ -32,6 +32,16 @@
 6. **Never print keys.** Do not read, print or paste `.env` / `.env.*` files, API keys,
    service-role keys, tokens or other secrets, and never commit them. Refer to variables by
    name only (for example `VITE_SUPABASE_URL`).
+7. **Access rules call role checks once per query.** In every new or changed access rule
+   (policy), in `USING` and `WITH CHECK`, write each role check that takes no value from
+   the row as `(select …)`: `(select is_agency_admin())`, `(select is_active_agency_staff())`,
+   `(select is_active_agency_customer())`, `(select is_active_agency_member())`,
+   `(select current_portal_client_id())`, `(select auth.uid())`, and any new no-argument
+   check such as a workspace check. Written bare, Postgres runs them once per row (about
+   1 ms a row on the live database). Functions that take a value from the row, such as
+   `can_read_record(entity, record_id)`, stay as they are. Step 7 of
+   `docs/workspaces-plan.md` follows this; `supabase/test-copy/check.sql` line 32 fails a
+   rule that does not.
 
 ## Before handing work back
 

@@ -60,6 +60,8 @@ export const WORKSPACE_COLUMNS_MIGRATION = "20270122000000_workspace_columns.sql
 export const WORKSPACE_UNIQUE_RULES_MIGRATION = "20270123000000_workspace_unique_rules.sql";
 export const WORKSPACE_KEYS_MIGRATION = "20270124000000_workspace_keys.sql";
 export const WORKSPACE_ROLES_MIGRATION = "20270125000000_workspace_roles.sql";
+// The speed migration: access rules call their no-argument role checks as (select …).
+export const POLICY_SPEED_MIGRATION = "20270126000000_policy_speed.sql";
 // Step 5: each table's new primary key, and its old key, kept as the unique rule <table>_old_key.
 export const WORKSPACE_KEYS = {
   agency_records: [["workspace_id", "entity", "record_id"], ["entity", "record_id"]],
@@ -311,6 +313,16 @@ ${Object.entries(WORKSPACE_KEYS).map(([table, [primary, old]]) => `    select ${
     when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('is_active_agency_member', 'is_agency_admin', 'is_active_agency_staff', 'is_active_agency_customer', 'current_portal_client_id', 'is_active_portal_client_owner') and prosrc like '%workspace_members%') <> 6
       then 'FAIL not every old role check reads workspace 1''s membership'
     else 'PASS the role checks read workspace 1''s membership; workspace 1 is ' || (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') || ' and protected; one owner per client in workspace_members' end
+` : ""}${list.some((item) => item.name === POLICY_SPEED_MIGRATION) ? `  union all
+  select 32, case when count(*) = 0 then 'PASS every access rule runs its role checks once per query, as (select ...)'
+    else 'FAIL access rules that run a role check once per row (not as (select ...)): ' || string_agg(name, ', ' order by name) end
+  from (
+    select schemaname || '.' || tablename || ' ' || policyname as name
+    from pg_policies
+    where (schemaname = 'public' or (schemaname = 'storage' and tablename = 'objects'))
+      and regexp_replace(coalesce(qual, '') || ' ' || coalesce(with_check, ''), '\\( SELECT [a-z_.]+\\(\\) AS [a-z_]+\\)', '', 'g')
+        ~ '(^|[^a-z_.])(auth\\.uid|is_agency_admin|is_active_agency_staff|is_active_agency_customer|is_active_agency_member|current_portal_client_id)\\(\\)'
+  ) slow
 ` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'

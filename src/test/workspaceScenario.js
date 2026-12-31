@@ -1,6 +1,6 @@
 // Saves made the way the live app makes them, for the workspaces migration tests: run the
 // same list on a database before and after a migration, and the results must match.
-import { as, attempt } from "@/test/pgDatabase";
+import { addPeople, as, attempt } from "@/test/pgDatabase";
 
 const run = async (db, text, params = []) => {
   await as(db, null);
@@ -111,3 +111,22 @@ export async function appSaves(db, ids) {
 }
 
 export const PEOPLE = { admin: { role: "admin" }, staff: { role: "user", manager: "admin" }, customer: { role: "customer" } };
+
+/** The same people on any database: every kind of person the role checks tell apart. */
+export async function addEveryKind(db) {
+  const ids = await addPeople(db, {
+    admin: { role: "admin" }, manager: { role: "user" }, staff: { role: "user", manager: "manager" },
+    owner: { role: "customer" }, second: { role: "customer" }, inactive: { role: "user" },
+    unverified: { role: "user" }, google: { role: "admin" }, noProfile: { role: "user" },
+  });
+  await as(db, null);
+  await db.query("update public.agency_profiles set customer_owner = true where id = $1", [ids.owner]);
+  await db.query("update public.agency_profiles set status = 'inactive' where id = $1", [ids.inactive]);
+  await db.query("update auth.users set email_confirmed_at = null where id = $1", [ids.unverified]);
+  await db.query("update public.auth_security_settings set google_login_enabled = false where id = true");
+  await db.query("delete from public.agency_profiles where id = $1", [ids.noProfile]);
+  ids.pending = (await db.query("insert into auth.users (email, email_confirmed_at) values ('pending@example.test', now()) returning id")).rows[0].id;
+  await insertAs(db, ids.admin, record("Task", "t1", { title: "T", client_id: "test-client", assigned_to: ids.staff, status: "todo" }));
+  await insertAs(db, ids.admin, record("Lead", "lead-1", { name: "A lead", owner_id: ids.manager, stage: "new" }));
+  return ids;
+}

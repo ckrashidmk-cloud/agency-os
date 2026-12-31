@@ -1,7 +1,8 @@
 # Workspaces plan: one shared app for many agencies
 
 Status: **approved in direction** (2026-12-29). Steps 1 to 4 are built and live (2026-12-31).
-Steps 5 and 6 are built on `feature/workspaces-3` and not run yet (7.5).
+Steps 5 and 6, and the access-rule speed change, are built on `feature/workspaces-3` and not
+run yet (7.5).
 Written against
 `main` at e5462ff (36 migrations, the last being `20270119000000_task_approval.sql`).
 
@@ -671,6 +672,30 @@ platform console (step 13) must keep that rule for workspace 1.
 
 **One owner per client** is now also a rule of `workspace_members`, per workspace. The rule
 on `agency_profiles` is dropped when roles stop being edited there.
+
+**Speed of the access rules** (`20270126000000_policy_speed.sql`, run together with steps 5
+and 6). After step 6 each role check reads `workspace_members` as well, and the rules
+called them once per row: about 1 ms a row on live (966 records read in 965 ms). The
+migration rewrites all 52 rules (38 on tables in `public`, 14 on `storage.objects`) so that
+every no-argument call is `(select …)`: `is_agency_admin()`, `is_active_agency_staff()`,
+`is_active_agency_customer()`, `is_active_agency_member()`, `current_portal_client_id()`
+and `auth.uid()`, 147 calls in all. Names, tables, roles, commands and logic stay the same;
+functions that take a value from the row are left alone. The old and new text of every
+rule is written out in the migration; it stops and changes nothing if a rule on the
+database is not exactly the old text (or already the new), if one is missing, or if there
+is a rule it does not know. Measured on the test database (PGlite), 5,000 records read by
+three people: 7,157 ms before, 23 ms after.
+
+What it does not change: row checks (triggers) on `agency_records` such as
+`prevent_self_staff_access_edits` still call `is_agency_admin()` and
+`is_active_agency_member()` for each saved row. The app saves one record at a time, so this
+matters only to saves of many rows at once (a restore, a bulk change). They are functions,
+so step 8 looks at them.
+
+From now on every access rule must write no-argument role checks as `(select …)`
+(AGENTS.md, rule 7). **Step 7 follows this**: its rules use
+`workspace_id = any ((select public.my_workspace_ids()))` and `(select …)` for every other
+no-argument check, and `check.sql` line 32 fails any rule that does not.
 
 ### 7.6 Not covered yet
 
