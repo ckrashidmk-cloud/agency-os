@@ -12,7 +12,7 @@ end
 $guard$;
 
 with
-expected_tables(name) as (select unnest(array['agency_customer_invitations', 'agency_email_activity', 'agency_email_settings', 'agency_number_sequences', 'agency_private_settings', 'agency_profiles', 'agency_records', 'agency_remote_work_profiles', 'agency_remote_work_settings', 'agency_staff_availability', 'auth_security_audit', 'auth_security_settings', 'client_request_links', 'notification_settings', 'notifications', 'request_link_sessions', 'staff_invitations', 'stripe_webhook_events', 'task_assignment_history', 'task_stage_events', 'user_account_profiles']::text[])),
+expected_tables(name) as (select unnest(array['agency_customer_invitations', 'agency_email_activity', 'agency_email_settings', 'agency_number_sequences', 'agency_private_settings', 'agency_profiles', 'agency_records', 'agency_remote_work_profiles', 'agency_remote_work_settings', 'agency_staff_availability', 'auth_security_audit', 'auth_security_settings', 'backup_runs', 'client_request_links', 'notification_settings', 'notifications', 'request_link_sessions', 'staff_invitations', 'stripe_webhook_events', 'task_assignment_history', 'task_stage_events', 'user_account_profiles']::text[])),
 expected_buckets(id, is_public) as (
   values
     ('agency-assets', true),
@@ -31,18 +31,18 @@ checks(n, result) as (
   select 1, case when (select label from marker) = 'agency-os-test' then 'PASS' else 'FAIL' end
     || ' this is the test copy (marker made ' || coalesce((select created_at::date::text from marker), '?') || ')'
   union all
-  select 2, case when (select migrations from marker) = array['20261015000000_independent_auth_and_data.sql', '20261016000000_auth_controls_and_verified_access.sql', '20261017000000_user_account_settings.sql', '20261017120000_email_configuration.sql', '20261018000000_remote_staff_management.sql', '20261115000000_customer_portal_release_1.sql', '20261115100000_email_activity.sql', '20261223000000_restrict_financial_records.sql', '20261224000000_restrict_service_and_timelog_writes.sql', '20261225000000_content_post_rules.sql', '20261226000000_lock_approved_posts.sql', '20261227000000_approval_log_task_media_rules.sql', '20261228000000_client_project_staff_limits.sql', '20261228100000_portal_posts.sql', '20261229000000_client_approved_changes.sql', '20261230000000_client_decision_lifecycle.sql', '20261231000000_schema_check.sql', '20270101000000_project_currency.sql', '20270102000000_proposal_numbers.sql', '20270103000000_proposal_number_padding.sql', '20270104000000_agency_private_settings.sql', '20270105000000_admin_only_project_create.sql', '20270106000000_invoice_numbers.sql', '20270107000000_invoice_payments.sql', '20270108000000_invoice_payments_fix.sql', '20270109000000_recurring_and_service_rates.sql', '20270110000000_payroll.sql', '20270111000000_private_files.sql', '20270112000000_leads.sql', '20270113000000_request_links.sql', '20270114000000_recurring_expenses.sql', '20270115000000_posts_branding_invoiced_time.sql', '20270116000000_notifications.sql', '20270117000000_client_requests.sql', '20270118000000_one_timer_per_person.sql', '20270119000000_task_approval.sql']::text[]
-    then 'PASS' else 'FAIL' end || ' setup used the current 36 migrations (last 20270119000000_task_approval.sql)'
+  select 2, case when (select migrations from marker) = array['20261015000000_independent_auth_and_data.sql', '20261016000000_auth_controls_and_verified_access.sql', '20261017000000_user_account_settings.sql', '20261017120000_email_configuration.sql', '20261018000000_remote_staff_management.sql', '20261115000000_customer_portal_release_1.sql', '20261115100000_email_activity.sql', '20261223000000_restrict_financial_records.sql', '20261224000000_restrict_service_and_timelog_writes.sql', '20261225000000_content_post_rules.sql', '20261226000000_lock_approved_posts.sql', '20261227000000_approval_log_task_media_rules.sql', '20261228000000_client_project_staff_limits.sql', '20261228100000_portal_posts.sql', '20261229000000_client_approved_changes.sql', '20261230000000_client_decision_lifecycle.sql', '20261231000000_schema_check.sql', '20270101000000_project_currency.sql', '20270102000000_proposal_numbers.sql', '20270103000000_proposal_number_padding.sql', '20270104000000_agency_private_settings.sql', '20270105000000_admin_only_project_create.sql', '20270106000000_invoice_numbers.sql', '20270107000000_invoice_payments.sql', '20270108000000_invoice_payments_fix.sql', '20270109000000_recurring_and_service_rates.sql', '20270110000000_payroll.sql', '20270111000000_private_files.sql', '20270112000000_leads.sql', '20270113000000_request_links.sql', '20270114000000_recurring_expenses.sql', '20270115000000_posts_branding_invoiced_time.sql', '20270116000000_notifications.sql', '20270117000000_client_requests.sql', '20270118000000_one_timer_per_person.sql', '20270119000000_task_approval.sql', '20270120000000_backups.sql']::text[]
+    then 'PASS' else 'FAIL' end || ' setup used the current 37 migrations (last 20270120000000_backups.sql)'
   union all
-  select 3, case when count(*) = 0 then 'PASS every one of the 21 tables exists'
+  select 3, case when count(*) = 0 then 'PASS every one of the 22 tables exists'
     else 'FAIL missing tables: ' || string_agg(name, ', ') end
   from expected_tables where to_regclass('public.' || name) is null
   union all
   select 4, case
     when not has_schema_privilege('service_role', 'public', 'USAGE')
       then 'FAIL service_role (used by the Edge Functions) cannot use the public schema, so every Edge Function would fail. Grant it access before going on.'
-    when count(*) = 0 then 'PASS service_role (used by the Edge Functions) can read, add, change and delete in all 21 tables'
-    else 'FAIL service_role (used by the Edge Functions) lacks access to ' || count(*) || ' of 21 tables, so the Edge Functions would fail: '
+    when count(*) = 0 then 'PASS service_role (used by the Edge Functions) can read, add, change and delete in all 22 tables'
+    else 'FAIL service_role (used by the Edge Functions) lacks access to ' || count(*) || ' of 22 tables, so the Edge Functions would fail: '
       || string_agg(name || ' (no ' || missing || ')', ', ' order by name) || '. Grant it access before going on.' end
   from (
     select e.name, array_to_string(array_remove(array[

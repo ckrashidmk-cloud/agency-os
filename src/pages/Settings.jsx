@@ -31,6 +31,7 @@ import { currencyOptionLabel, currencySymbol, formatCurrency } from "@/lib/forma
 import { recordsWithOtherBase } from "@/lib/money";
 import { PREFIX_PATTERN, sampleNumber } from "@/lib/invoices";
 import FileMigrationPanel from "@/components/settings/FileMigrationPanel";
+import BackupPanel from "@/components/settings/BackupPanel";
 
 // Records that can store a base amount in the workspace currency.
 const BASE_AMOUNT_ENTITIES = [
@@ -942,6 +943,11 @@ export default function Settings() {
         <TechnicalDetails>
           <p>Private files are in the agency-files Storage bucket, under &lt;record type&gt;/&lt;record id&gt;/&lt;uploader&gt;/, and open through signed links (1 hour on screen, 10 minutes when opened). Branding images are in the public agency-branding bucket. The old agency-assets bucket stays public until its closing migration runs; originals are never deleted. Storage rules: {"20270111000000_private_files.sql"}.</p>
         </TechnicalDetails>
+      </SettingsCard>
+    ),
+    "backup": () => (
+      <SettingsCard title="Backup" description="Download every record, and the stored files, to keep somewhere safe." icon={ShieldCheck}>
+        <BackupPanel />
       </SettingsCard>
     ),
     "import": () => (

@@ -32,6 +32,7 @@ import { useMigrationReady } from "@/hooks/useMigrationReady";
 import { PAYROLL_MIGRATION, payrollPeople } from "@/lib/payroll";
 import { LEADS_MIGRATION } from "@/lib/leads";
 import { RECURRING_EXPENSE_MIGRATION, thisMonth } from "@/lib/recurringExpenses";
+import { BackupReminder } from "@/components/settings/BackupPanel";
 
 const ATTENTION_ICONS = {
   overdue: AlertTriangle,
@@ -336,6 +337,7 @@ export default function Dashboard() {
   return (
     <div>
       <PageHeader title="Dashboard" description="Business overview" />
+      <BackupReminder />
       {nothingLoaded ? errorPanel : <>
       <LoadFailureBanner failed={loadFailures} onRetry={load} retrying={retrying} />
       {attentionSection}

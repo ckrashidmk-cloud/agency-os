@@ -110,3 +110,27 @@ Edge Functions, so each one checks the caller in its own code:
 
 Every record has `sample_group` A or B. Group B becomes the second agency in the
 two-workspace tests (`docs/workspaces-plan.md`, section 5).
+
+## Back up and restore (test copy only)
+
+**Back up** on the preview: Settings → Advanced → **Backup** → **Download backup** (admins
+only; the database checks it). One ZIP: `data/*.json` (every record), `records.xlsx`,
+`files.json` (the list of stored files), `summary.txt` (counts and money totals) and
+`manifest.json`. **Download stored files** saves the files themselves, in ZIP parts of about
+200 MB. Logins, passwords, keys, invitations, request link codes and sessions are never in it.
+
+**Restore** into the test project. In the Terminal app on your Mac:
+`cd ~/.gemini/antigravity-ide/scratch/agency-os`, then
+`node scripts/restore-test-copy.mjs isoonryhbsllsliazpli ~/Downloads/<backup>.zip`.
+It writes `restore-<backup>.sql` next to the ZIP and connects to nothing. Then, in the
+**test** project: SQL Editor → paste that file → Run (for a large file, use `psql` in your
+own Terminal instead). The last result lists each table's rows now and in the backup.
+
+| What | Refuses when |
+|---|---|
+| `scripts/restore-test-copy.mjs` | the project ID is missing, invalid, or the live one; the backup was made from the live project; the backup is incomplete (a count that does not match its rows, a missing part) |
+| the restore SQL it writes | the test-copy marker is missing (the live database has none), or a login the records belong to is missing |
+
+The restore makes each backed-up table exactly what the backup holds: rows not in the
+backup are deleted. Logins, invitations, request links and the backup history are left as
+they are. It runs in one transaction, with the app's triggers off until it ends.

@@ -173,6 +173,14 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_record_task_stage_change",
     "trigger:task_stage_events_read_only",
   ],
+  "20270120000000_backups.sql": [
+    "table:backup_runs",
+    "function:backup_start",
+    "function:backup_page",
+    "function:backup_file_page",
+    "function:backup_counts",
+    "function:backup_finish",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

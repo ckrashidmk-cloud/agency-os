@@ -51,6 +51,7 @@ export const SETTINGS_GROUPS = [
     sections: [
       { id: "integrations", label: "Integrations" },
       { id: "files", label: "Files" },
+      { id: "backup", label: "Backup" },
       { id: "import", label: "Import old records" },
     ],
   },

@@ -289,7 +289,8 @@ describe("on a new, empty test project", () => {
       revoke update on public.notifications from service_role;`);
     try {
       const line = (await checkLines(db)).find((text) => text.includes("service_role (used by the Edge Functions)"));
-      expect(line).toMatch(/^FAIL service_role \(used by the Edge Functions\) lacks access to 20 of 21 tables, so the Edge Functions would fail: /);
+      const total = migrationTables().length;
+      expect(line.startsWith(`FAIL service_role (used by the Edge Functions) lacks access to ${total - 1} of ${total} tables, so the Edge Functions would fail: `)).toBe(true);
       expect(line).toContain("agency_profiles (no SELECT/INSERT/UPDATE/DELETE)");
       expect(line).not.toContain("agency_records");
       expect(line).toMatch(/Grant it access before going on\.$/);
@@ -320,7 +321,7 @@ describe("on a new project that gives no automatic table access", () => {
   it("setup.sql leaves service_role with access to every table, and check.sql says PASS for it", async () => {
     const lines = await checkLines(db);
     expect(lines.find((text) => text.includes("service_role (used by"))).toBe(
-      "PASS service_role (used by the Edge Functions) can read, add, change and delete in all 21 tables");
+      `PASS service_role (used by the Edge Functions) can read, add, change and delete in all ${migrationTables().length} tables`);
     // No logins were added here, so only the "login … is missing" lines may say FAIL.
     expect(lines.filter((text) => text.startsWith("FAIL") && !/^FAIL login .* is missing$/.test(text))).toEqual([]);
     await as(db, null);
