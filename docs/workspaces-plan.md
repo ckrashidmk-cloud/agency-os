@@ -52,7 +52,7 @@ files, links and numbers working as before.
 
 | New table | What it holds |
 |---|---|
-| `workspaces` | id (uuid), name, short web address (slug), status (`trial` / `active` / `read_only` / `closed`), plan, trial end date, time zone (default Asia/Kolkata), financial-year start month (default April), default currency (default INR), created date |
+| `workspaces` | id (uuid), name, short web address (slug), status (`pending_approval` / `trial` / `active` / `read_only` / `suspended` / `closed`), plan, trial end date, time zone (default Asia/Kolkata), financial-year start month (default April), default currency (default INR), created date |
 | `workspace_members` | workspace_id, user_id, role (`admin`, `user` = staff, `customer`), status (`pending` / `active` / `inactive`), customer's client record, joined date. One row per person per workspace |
 | `platform_owners` | user ids of the platform owner(s). Checked only by the platform console functions |
 | `platform_audit` | every platform-owner action (who, what, when, which workspace) |
@@ -540,7 +540,45 @@ filters every table, file list and setting by that workspace, and a test checks 
 backup from A contains nothing of B's. The full-database backup before the point of no
 return is a separate, platform-level backup.
 
-### 7.3 Not covered yet
+### 7.3 Left over from steps 1 and 2 (built 2026-12-31 on `feature/workspaces-1`)
+
+Steps 1 and 2 were built with only four tables (`workspaces`, `workspace_members`,
+`platform_owners`, `platform_audit`) and six helpers (`is_workspace_member`,
+`is_workspace_staff`, `is_workspace_admin`, `is_workspace_customer`,
+`workspace_manager_of`, `my_workspaces`), in `20270121000000_workspaces.sql`. Still to do:
+
+| Item | What it is | Belongs to |
+|---|---|---|
+| `workspace_domains` | which address opens which workspace | step 11, before the app reads the workspace from the address |
+| `app.pumpk.media` as workspace 1's address (D12) | a row in `workspace_domains`, data not code | step 11, with `workspace_domains` |
+| `support_access` | the agency admin's time-limited grant of read-only support access, and its log (D9) | step 13, with the console |
+| `my_workspace_ids()` | the person's workspace ids, checked once per query by the access rules | step 7, before the access rules are rewritten |
+| `workspace_writable(ws)` | false when `read_only` (and when `closed`, `suspended` or `pending_approval`); every save rule requires it (D7) | step 7, in the same migration as the rules that use it |
+| `is_platform_owner()` | in `platform_owners` **and** signed in with two-step login (`aal2`) | step 13, with the console |
+
+**The workspace name must follow the agency's own Settings.** Today `workspaces.name` is a
+copy taken once, from the oldest `WorkspaceSettings` record, when the migration runs.
+When an agency changes its name in Settings, `workspaces.name` (and what `my_workspaces()`
+shows) must change with it, in the same save. This belongs to step 3, when
+`WorkspaceSettings` gets its `workspace_id`, and must work before step 11 shows names in
+the workspace picker. Until then, a name changed in Settings is not shown anywhere new,
+because nothing reads `workspaces.name` yet.
+
+**The backup must cover only the admin's own workspace before step 12.** Today the backup
+reads every row of every table in `backup_tables()`, including all of `workspaces` and
+`workspace_members`. That is right while workspace 1 is the only agency, but the moment
+step 12 can create a second workspace, one agency's admin could download another's data.
+So the per-workspace backup of 7.2 (filter every table, file list and setting by the
+admin's workspace, with the two-workspace test) **must be in place before step 12's switch
+can be turned on**, not after. The whole-database backup stays a platform-level job.
+
+**Billing is not for members.** Signed-in people may read only `id`, `name` and `slug`
+of their workspaces; `plan`, `trial_ends_at`, `status` and the settings are not granted
+to them. `my_workspaces()` gives `workspace_status` only to an active admin of that
+workspace. Later steps that show billing or trial details must do so through functions
+that check `is_workspace_admin` (or the platform owner), never by granting the columns.
+
+### 7.4 Not covered yet
 
 - Billing for plans (charging agencies), beyond storing the plan and trial dates.
 - Per-workspace storage and email limits.

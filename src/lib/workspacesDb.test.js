@@ -177,9 +177,12 @@ describe("step 2: helpers for two workspaces", () => {
       await db.query("update public.workspaces set status = $2 where id = $1", [WS2, status]);
       expect(await helpers(ids.bAdmin, WS2), status).toEqual(opens ? adminOf : none);
       expect(await helpers(ids.bCustomer, WS2), status).toEqual(opens ? customerOf : none);
-      await as(db, ids.freelancer);
-      const mine = (await db.query("select workspace_id, workspace_status, can_open from public.my_workspaces()")).rows;
-      expect(mine.find((row) => row.workspace_id === WS2), status).toEqual({ workspace_id: WS2, workspace_status: status, can_open: opens });
+      // can_open is right for everyone; only B's active admin is told the status, even when it is closed.
+      for (const [person, seesStatus] of [["bAdmin", true], ["freelancer", false], ["bCustomer", false], ["bStaff", false]]) {
+        await as(db, ids[person]);
+        const mine = (await db.query("select workspace_id, workspace_status, can_open from public.my_workspaces()")).rows;
+        expect(mine.find((row) => row.workspace_id === WS2), `${person}, B ${status}`).toEqual({ workspace_id: WS2, workspace_status: seesStatus ? status : null, can_open: opens });
+      }
       expect(await helpers(ids.freelancer, WS1), `A while B is ${status}`).toEqual(staffOf);
     }
     await as(db, null);
@@ -237,6 +240,44 @@ describe("step 2: helpers for two workspaces", () => {
     await as(db, ids.nobody);
     expect((await db.query("select count(*)::int as n from public.workspaces")).rows[0].n).toBe(0);
     expect((await db.query("select count(*)::int as n from public.workspace_members")).rows[0].n).toBe(0);
+  });
+
+  it("only id, name and slug of a workspace can be read: no plan, trial end or status for staff, customers, admins or inactive members", async () => {
+    await as(db, null);
+    await db.query("update public.workspaces set plan = 'pro', trial_ends_at = now() + interval '9 days' where id = $1", [WS2]);
+    await db.query("update public.workspace_members set status = 'inactive' where workspace_id = $1 and user_id = $2", [WS2, ids.bStaff]);
+    for (const person of ["bCustomer", "bStaff", "freelancer", "bothCustomer", "bAdmin", "aCustomer"]) {
+      await as(db, ids[person]);
+      for (const column of ["plan", "trial_ends_at", "status", "time_zone", "default_currency", "*"]) {
+        expect((await attempt(db, `select ${column} from public.workspaces`)).error, `${person}: ${column}`).toMatch(/permission denied/);
+      }
+      expect((await attempt(db, "select id, name, slug from public.workspaces")).error, person).toBeUndefined();
+    }
+    // The inactive member still sees the workspace's name (their own membership row), nothing else.
+    await as(db, ids.bStaff);
+    expect((await db.query("select workspace_status, member_status, can_open from public.my_workspaces() where workspace_id = $1", [WS2])).rows)
+      .toEqual([{ workspace_status: null, member_status: "inactive", can_open: false }]);
+    // An inactive admin is not told the status either.
+    await as(db, null);
+    await db.query("update public.workspace_members set status = 'inactive' where workspace_id = $1 and user_id = $2", [WS2, ids.bAdmin]);
+    await as(db, ids.bAdmin);
+    expect((await db.query("select workspace_status from public.my_workspaces() where workspace_id = $1", [WS2])).rows).toEqual([{ workspace_status: null }]);
+    await as(db, null);
+    await db.query("update public.workspace_members set status = 'active' where workspace_id = $1 and user_id = any($2)", [WS2, [ids.bAdmin, ids.bStaff]]);
+    await as(db, ids.bAdmin);
+    expect((await db.query("select workspace_status from public.my_workspaces() where workspace_id = $1", [WS2])).rows).toEqual([{ workspace_status: "active" }]);
+    expect((await db.query("select workspace_status from public.my_workspaces() where workspace_id = $1", [WS1])).rows).toEqual([{ workspace_status: null }]);
+  });
+
+  it("a second run of the migration removes an earlier whole-table grant on workspaces", async () => {
+    await as(db, null);
+    await db.exec("grant select on public.workspaces to authenticated");
+    await db.exec(sql(MIGRATION));
+    const { rows } = await db.query(`select column_name from information_schema.columns c
+      where table_schema = 'public' and table_name = 'workspaces' and has_column_privilege('authenticated', 'public.workspaces', c.column_name, 'SELECT')
+      order by column_name`);
+    expect(rows.map((row) => row.column_name)).toEqual(["id", "name", "slug"]);
+    expect((await db.query("select has_table_privilege('authenticated', 'public.workspaces', 'SELECT') as whole")).rows[0].whole).toBe(false);
   });
 
   it("a signed-out visitor gets nothing: no table, no helper", async () => {

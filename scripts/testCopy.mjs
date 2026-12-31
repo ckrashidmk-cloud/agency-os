@@ -223,6 +223,14 @@ ${tables.includes("workspace_members") ? `  union all
   full join (select * from public.workspace_members where workspace_id = '00000000-0000-0000-0000-000000000001') m on m.user_id = p.id
   where p.id is null or m.user_id is null
      or (p.role, p.status, p.client_record_id, p.customer_owner) is distinct from (m.role, m.status, m.client_record_id, m.customer_owner)
+  union all
+  select 7, case when count(*) filter (where readable) = 3 and bool_and(readable = (column_name in ('id', 'name', 'slug')))
+      and not has_table_privilege('authenticated', 'public.workspaces', 'SELECT')
+    then 'PASS signed-in people can read only id, name and slug of workspaces (no plan, trial end or status)'
+    else 'FAIL signed-in people can read these workspaces columns: ' || coalesce(string_agg(column_name, ', ' order by column_name) filter (where readable), 'none')
+      || case when has_table_privilege('authenticated', 'public.workspaces', 'SELECT') then ' (and the whole table)' else '' end || '. Only id, name and slug are allowed.' end
+  from (select c.column_name, has_column_privilege('authenticated', 'public.workspaces', c.column_name, 'SELECT') as readable
+        from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'workspaces') cols
 ` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'

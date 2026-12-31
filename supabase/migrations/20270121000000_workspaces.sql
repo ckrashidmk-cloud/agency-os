@@ -18,9 +18,11 @@
 --     insert, change or removal there updates workspace 1's membership in the same
 --     transaction (trigger agency_profiles_sync_workspace_one). Other workspaces' rows
 --     are never touched by it.
---   * Row level security on all four. Signed-in people read their own memberships and
---     the workspaces they have a membership in. Nobody writes from the browser: only
---     the database's own functions and service_role do.
+--   * Row level security on all four. Signed-in people read their own memberships and,
+--     of the workspaces they have a membership in, only id, name and slug: never the
+--     plan, trial end, status or other settings (billing is not for staff or customers).
+--     Nobody writes from the browser: only the database's own functions and
+--     service_role do.
 --
 -- Step 2: helpers (security definer; they read workspace_members for the signed-in
 -- person only, never a value the browser sends about who they are)
@@ -44,8 +46,11 @@
 --     reporting manager. Until step 3 gives records a workspace, every record belongs to
 --     workspace 1, so this is false in any other workspace.
 --   * my_workspaces(): every workspace the person has a membership row in (any status),
---     with its status, their role and membership status, and can_open (= what
---     is_workspace_member says). The picker uses it later.
+--     with their role and membership status, and can_open (= what is_workspace_member
+--     says). workspace_status is filled in only for an active admin of that workspace
+--     (active admin membership and a sign-in that passes), whatever the workspace's own
+--     status, so an admin can see why it is suspended or waiting; for everyone else it
+--     is null. The picker uses it later.
 --
 -- Safe to run twice: every statement is "if not exists", "or replace", "on conflict" or
 -- preceded by "drop … if exists".
@@ -124,7 +129,10 @@ revoke all on public.workspaces from public, anon, authenticated;
 revoke all on public.workspace_members from public, anon, authenticated;
 revoke all on public.platform_owners from public, anon, authenticated;
 revoke all on public.platform_audit from public, anon, authenticated;
-grant select on public.workspaces to authenticated;
+-- Only these columns, never plan, trial_ends_at, status or the settings. "revoke all"
+-- above also removes any earlier whole-table or column grant, so a second run (or a
+-- database where an earlier draft granted the whole table) ends with exactly these.
+grant select (id, name, slug) on public.workspaces to authenticated;
 grant select on public.workspace_members to authenticated;
 grant all on public.workspaces to service_role;
 grant all on public.workspace_members to service_role;
@@ -402,7 +410,9 @@ stable
 security definer
 set search_path = public
 as $$
-  select w.id, w.name, w.slug, w.status, m.role, m.status, public.is_workspace_member(w.id)
+  select w.id, w.name, w.slug,
+    case when m.role = 'admin' and m.status = 'active' and public.workspace_sign_in_ok() then w.status end,
+    m.role, m.status, public.is_workspace_member(w.id)
   from public.workspace_members m
   join public.workspaces w on w.id = m.workspace_id
   where m.user_id = auth.uid()

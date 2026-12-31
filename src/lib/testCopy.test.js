@@ -303,6 +303,17 @@ describe("on a new, empty test project", () => {
     }
     expect((await checkLines(db)).filter((text) => !text.startsWith("PASS"))).toEqual([]);
   });
+  it("check.sql says FAIL when signed-in people can read workspaces' plan, trial end or status", async () => {
+    await as(db, null);
+    await db.exec("grant select on public.workspaces to authenticated");
+    try {
+      const line = (await checkLines(db)).find((text) => text.includes("workspaces columns") || text.includes("only id, name and slug"));
+      expect(line).toMatch(/^FAIL signed-in people can read these workspaces columns: .*plan.*status.*trial_ends_at.* \(and the whole table\)\. Only id, name and slug are allowed\.$/);
+    } finally {
+      await db.exec("revoke all on public.workspaces from authenticated; grant select (id, name, slug) on public.workspaces to authenticated;");
+    }
+    expect((await checkLines(db)).filter((text) => !text.startsWith("PASS"))).toEqual([]);
+  });
 });
 
 describe("on a new project that gives no automatic table access", () => {
