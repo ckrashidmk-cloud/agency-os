@@ -15,6 +15,9 @@
 //   files.json            every stored file: bucket, name, size, type, dates
 //   records.xlsx          the same records, one sheet per record type
 // Every part carries workspace_id, so a later per-agency backup keeps the same format.
+// Since workspaces step 3 (20270122000000_workspace_columns.sql) every business row has its
+// own workspace_id column too: it is in the JSON, and in each record sheet of the Excel file.
+// A backup made before that has none; the restore then puts every row in workspace 1.
 import { buildXlsx, zip } from "./xlsx.js";
 import { payslipFigures } from "@/lib/payroll";
 import { proposalValue } from "@/lib/proposals";
@@ -273,7 +276,7 @@ export function backupWorkbook({ summary, tables, files, leftOut = [] }) {
   const byEntity = new Map();
   for (const row of tables.agency_records || []) {
     if (!byEntity.has(row.entity)) byEntity.set(row.entity, []);
-    byEntity.get(row.entity).push({ record_id: row.record_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, ...(row.payload || {}) });
+    byEntity.get(row.entity).push({ record_id: row.record_id, ...(row.workspace_id ? { workspace_id: row.workspace_id } : {}), created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, ...(row.payload || {}) });
   }
   for (const entity of [...byEntity.keys()].sort()) sheets.push(tableSheet(entity, byEntity.get(entity), ["record_id"]));
   for (const name of Object.keys(tables).sort()) if (name !== "agency_records") sheets.push(tableSheet(name, tables[name]));

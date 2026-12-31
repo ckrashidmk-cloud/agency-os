@@ -197,6 +197,34 @@ export const REQUIRED_SCHEMA = {
     "function:workspace_manager_of",
     "function:my_workspaces",
   ],
+  // The 17 columns, the guard and the name follower. The guard triggers on all 17 tables
+  // are made in the same statement as the columns, so the one on agency_records stands
+  // for them all (the check has room for 200 items in all).
+  "20270122000000_workspace_columns.sql": [
+    "column:agency_records.workspace_id",
+    "column:staff_invitations.workspace_id",
+    "column:agency_customer_invitations.workspace_id",
+    "column:agency_email_settings.workspace_id",
+    "column:agency_private_settings.workspace_id",
+    "column:auth_security_audit.workspace_id",
+    "column:agency_remote_work_settings.workspace_id",
+    "column:agency_remote_work_profiles.workspace_id",
+    "column:agency_staff_availability.workspace_id",
+    "column:agency_number_sequences.workspace_id",
+    "column:agency_email_activity.workspace_id",
+    "column:client_request_links.workspace_id",
+    "column:request_link_sessions.workspace_id",
+    "column:notifications.workspace_id",
+    "column:notification_settings.workspace_id",
+    "column:task_stage_events.workspace_id",
+    "column:task_assignment_history.workspace_id",
+    "function:workspace_row_guard",
+    "function:sync_workspace_name",
+    "trigger:agency_records_00_workspace_guard",
+    "trigger:agency_records_sync_workspace_name",
+  ],
+  // 20270123000000_workspace_unique_rules.sql only replaces indexes, which this check
+  // does not look at; supabase/test-copy/check.sql checks them on the test copy.
 };
 
 /** The migration that adds agency_missing_schema itself. */

@@ -54,6 +54,24 @@ export function migrationBuckets(list = migrations()) {
   return buckets;
 }
 
+// Workspaces steps 3 and 4: the tables that have workspace_id, and the unique rules that
+// count per workspace. check.sql checks them once setup.sql includes those migrations.
+export const WORKSPACE_COLUMNS_MIGRATION = "20270122000000_workspace_columns.sql";
+export const WORKSPACE_UNIQUE_RULES_MIGRATION = "20270123000000_workspace_unique_rules.sql";
+export const WORKSPACE_TABLES = [
+  "agency_records", "staff_invitations", "agency_customer_invitations", "agency_email_settings",
+  "agency_private_settings", "auth_security_audit", "agency_remote_work_settings", "agency_remote_work_profiles",
+  "agency_staff_availability", "agency_number_sequences", "agency_email_activity", "client_request_links",
+  "request_link_sessions", "notifications", "notification_settings", "task_stage_events", "task_assignment_history",
+];
+export const WORKSPACE_UNIQUE_RULES = [
+  "agency_records_unique_invoice_number", "agency_records_unique_proposal_number", "agency_records_unique_receipt_number",
+  "agency_records_unique_payslip_number", "agency_records_unique_recurring_expense_period", "agency_records_one_task_per_request",
+  "staff_invitations_one_open_per_email", "agency_customer_invitations_one_open_per_client_email",
+  "agency_customer_invitations_one_open_per_email", "agency_customer_invitations_one_open_owner_per_client",
+  "request_link_sessions_job_id_key",
+];
+
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const textArray = (values) => `array[${values.map(quote).join(", ")}]::text[]`;
 
@@ -231,6 +249,35 @@ ${tables.includes("workspace_members") ? `  union all
       || case when has_table_privilege('authenticated', 'public.workspaces', 'SELECT') then ' (and the whole table)' else '' end || '. Only id, name and slug are allowed.' end
   from (select c.column_name, has_column_privilege('authenticated', 'public.workspaces', c.column_name, 'SELECT') as readable
         from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'workspaces') cols
+` : ""}${list.some((item) => item.name === WORKSPACE_COLUMNS_MIGRATION) ? `  union all
+  select 8, case when count(*) filter (where not has_column) = 0 and sum(outside) = 0
+      then 'PASS every row of the ${WORKSPACE_TABLES.length} workspace tables is in workspace 1 (' || sum(total) || ' rows)'
+    when count(*) filter (where not has_column) > 0
+      then 'FAIL these tables have no workspace_id: ' || string_agg(name, ', ') filter (where not has_column)
+    else 'FAIL rows outside workspace 1: ' || string_agg(name || ' ' || outside, ', ') filter (where outside > 0) end
+  from (
+${WORKSPACE_TABLES.map((table) => `    select ${quote(table)} as name, true as has_column, count(*) as total, count(*) filter (where workspace_id <> '00000000-0000-0000-0000-000000000001') as outside from public.${table}`).join("\n    union all\n")}
+  ) t
+  union all
+  select 9, case when count(*) = 0 then 'PASS the workspace guard is on all ${WORKSPACE_TABLES.length} tables, and the workspace name follows Settings'
+    else 'FAIL missing: ' || string_agg(name, ', ') end
+  from (
+    select e.name || '_00_workspace_guard' as name from unnest(${textArray(WORKSPACE_TABLES)}) as e(name)
+    where not exists (select 1 from pg_trigger g where g.tgrelid = to_regclass('public.' || e.name) and g.tgname = e.name || '_00_workspace_guard' and g.tgenabled <> 'D')
+    union all
+    select 'agency_records_sync_workspace_name' where not exists (select 1 from pg_trigger where tgname = 'agency_records_sync_workspace_name' and tgenabled <> 'D')
+  ) missing
+` : ""}${list.some((item) => item.name === WORKSPACE_UNIQUE_RULES_MIGRATION) ? `  union all
+  select 10, case when count(*) filter (where not per_workspace) = 0
+      and not exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'agency_records_one_running_timer' and indexdef like '%workspace_id%')
+    then 'PASS the ${WORKSPACE_UNIQUE_RULES.length} unique rules count per workspace; one running timer per person across all workspaces'
+    else 'FAIL not per workspace yet: ' || coalesce(string_agg(name, ', ') filter (where not per_workspace), 'agency_records_one_running_timer should not be') end
+  from (
+    select e.name, coalesce(bool_or(i.indexdef ~ 'USING btree \\(workspace_id, '), false) as per_workspace
+    from unnest(${textArray(WORKSPACE_UNIQUE_RULES)}) as e(name)
+    left join pg_indexes i on i.schemaname = 'public' and i.indexname = e.name
+    group by e.name
+  ) rules
 ` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'

@@ -1,6 +1,7 @@
 # Workspaces plan: one shared app for many agencies
 
-Status: **plan only, approved in direction** (2026-12-29). Nothing here has been built or run.
+Status: **approved in direction** (2026-12-29). Steps 1 and 2 are built and live (2026-12-31).
+Steps 3 and 4 are built on `feature/workspaces-2` and not run yet (7.4).
 Written against
 `main` at e5462ff (36 migrations, the last being `20270119000000_task_approval.sql`).
 
@@ -332,8 +333,8 @@ runs on the live database.
 | 0b | Remove the automatic rights on live that the migrations never granted (see 4.1). One migration, run on the test project first | 🟡 | on the test project with live's rights copied in: the rights listing matches the migrations exactly, every role test and the app check with each role pass | grant back the removed rights (listed in the migration) |
 | 1 | Create `workspaces`, `workspace_members`, `platform_owners`, `platform_audit`, `workspace_domains`, `support_access`. Make workspace 1 with the name from today's settings and `app.pumpk.media` as its address (data, not code). Copy each person's role/status into membership of workspace 1 | 🟢 | the new tables match `agency_profiles` exactly; nothing in the app changes | drop the new tables |
 | 2 | Add the `is_workspace_…(ws)`, `my_workspace_ids()`, `workspace_writable(ws)` and `is_platform_owner()` helpers (unused) | 🟢 | two-workspace database tests of the helpers only | drop the functions |
-| 3 | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
-| 4 | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
+| 3 built, not run yet | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
+| 4 built, not run yet | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
 | 5 | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
 | 6 | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
 | 7 | Rewrite all 49 access rules to "member of this row's workspace", using `my_workspace_ids()` once per query, and `workspace_writable` on every save | 🔴 | the attack tests (section 5), on PGlite **and** on the test project; the speed test (5.4) | restore the previous rules (kept in the migration) |
@@ -578,7 +579,46 @@ to them. `my_workspaces()` gives `workspace_status` only to an active admin of t
 workspace. Later steps that show billing or trial details must do so through functions
 that check `is_workspace_admin` (or the platform owner), never by granting the columns.
 
-### 7.4 Not covered yet
+**Done in step 3:** the workspace name now follows Settings (trigger
+`agency_records_sync_workspace_name`, see 7.4).
+
+### 7.4 Steps 3 and 4 as built (on `feature/workspaces-2`)
+
+`20270122000000_workspace_columns.sql` (step 3) and
+`20270123000000_workspace_unique_rules.sql` (step 4). Tests:
+`src/lib/workspaceColumnsDb.test.js`.
+
+- **17 tables have `workspace_id`**, not empty, default workspace 1, linked to `workspaces`
+  with `on delete restrict` (a workspace with rows cannot be removed). Old rows are not
+  rewritten (a constant default), so nothing in them changes and no trigger runs.
+  Not given one: `agency_profiles`, `user_account_profiles` (identity),
+  `auth_security_settings` (to be split, 3.1), `stripe_webhook_events` (global).
+  `auth_security_audit.workspace_id` is not empty for now; platform events (step 13) may
+  need it to allow empty then.
+- **The guard** (`workspace_row_guard()`, trigger `<table>_00_workspace_guard` on all 17):
+  a saved row never changes workspace, and until step 7 a browser user (read from the
+  sign-in token, so also inside the functions they call) saves, changes and deletes only
+  rows of workspace 1. **Step 7 removes this lock** by changing the browser part of that one
+  function to "a workspace you are an active member of, and that can be saved to"
+  (`is_workspace_member`, `workspace_writable`); the rules then say the same in WITH CHECK.
+  The function keeps covering database functions until step 8 makes each check its own
+  workspace. The "never move a row" part stays.
+- **Unique rules per workspace** under their old names (so error texts are unchanged): the
+  4 number rules, recurring-expense period, one task per request, the staff and 3 customer
+  invitation rules, and `request_link_sessions_job_id_key` `(workspace_id, job_id)`.
+  `agency_records_one_running_timer` stays across all workspaces (D3).
+- **Left for later, on purpose:**
+  `agency_profiles_one_customer_owner_per_client` moves to `workspace_members` in step 6,
+  with the roles. `auth_security_audit_email_message_id` (a GIN index) would need the
+  `btree_gin` extension. The 9 speed indexes got a workspace-first copy
+  (`<name>_by_workspace`) **next to** the old ones, because no query names a workspace yet;
+  **step 14 drops the old ones**.
+- Before step 8, a database function that a server-side save in another workspace sets off
+  may still make its side rows (for example a portal copy) in workspace 1, because the
+  functions do not know about workspaces yet. Only the server can save in another
+  workspace before step 7, and nothing does.
+
+### 7.5 Not covered yet
 
 - Billing for plans (charging agencies), beyond storing the plan and trial dates.
 - Per-workspace storage and email limits.

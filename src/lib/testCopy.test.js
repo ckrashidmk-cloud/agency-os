@@ -314,6 +314,26 @@ describe("on a new, empty test project", () => {
     }
     expect((await checkLines(db)).filter((text) => !text.startsWith("PASS"))).toEqual([]);
   });
+
+  it("check.sql says FAIL for a row outside workspace 1, a missing workspace guard, or a unique rule not per workspace", async () => {
+    await as(db, null);
+    const lines = async () => (await checkLines(db)).filter((text) => !text.startsWith("PASS"));
+    await db.exec(`insert into public.workspaces (id, name, slug, status) values ('00000000-0000-0000-0000-0000000000b2', 'Agency B', 'agency-b', 'trial');
+      insert into public.agency_records (workspace_id, entity, record_id, payload) values ('00000000-0000-0000-0000-0000000000b2', 'Note', 'in-b', '{}');`);
+    expect(await lines()).toEqual(["FAIL rows outside workspace 1: agency_records 1"]);
+    await db.exec("delete from public.agency_records where record_id = 'in-b'; delete from public.workspaces where slug = 'agency-b';");
+    await db.exec("alter table public.notifications disable trigger notifications_00_workspace_guard");
+    expect(await lines()).toEqual(["FAIL missing: notifications_00_workspace_guard"]);
+    await db.exec("alter table public.notifications enable trigger notifications_00_workspace_guard");
+    await db.exec(`alter index public.agency_records_unique_invoice_number rename to keep_invoice_rule;
+      create unique index agency_records_unique_invoice_number on public.agency_records ((payload ->> 'invoice_number')) where entity = 'Invoice';`);
+    try {
+      expect(await lines()).toEqual(["FAIL not per workspace yet: agency_records_unique_invoice_number"]);
+    } finally {
+      await db.exec("drop index public.agency_records_unique_invoice_number; alter index public.keep_invoice_rule rename to agency_records_unique_invoice_number;");
+    }
+    expect(await lines()).toEqual([]);
+  });
 });
 
 describe("on a new project that gives no automatic table access", () => {

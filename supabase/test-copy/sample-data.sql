@@ -16,7 +16,8 @@
 -- leaves the database as it was.
 --
 -- Every record has payload.sample_group 'A' or 'B'. Group B becomes the second agency
--- in the later two-workspace tests (docs/workspaces-plan.md, section 5).
+-- in the later two-workspace tests (docs/workspaces-plan.md, section 5). Until then every
+-- record, of both groups, is in workspace 1.
 
 begin;
 
@@ -55,10 +56,10 @@ begin
   select id into customer1_id from auth.users where lower(email) = 'test-customer1@example.com';
   select id into customer2_id from auth.users where lower(email) = 'test-customer2@example.com';
 
-  -- One record. Group A or B, made by the admin.
+  -- One record. Group A or B, made by the admin, in workspace 1 (both groups, for now).
   create function pg_temp.rec(entity text, record_id text, payload jsonb, creator uuid) returns void language sql as $f$
-    insert into public.agency_records (entity, record_id, payload, created_by)
-    values (entity, record_id, payload || jsonb_build_object('id', record_id), creator);
+    insert into public.agency_records (workspace_id, entity, record_id, payload, created_by)
+    values (public.workspace_one_id(), entity, record_id, payload || jsonb_build_object('id', record_id), creator);
   $f$;
 
   -- Settings for the sample agency.
