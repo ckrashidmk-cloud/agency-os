@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -55,6 +55,15 @@ const item = (extra = {}) => ({
 });
 const put = (name, record) => { mocks.store[`${name}:${record.id}`] = record; };
 
+// A fixed date, mid-month: the bills below are due 3 days before "today". A test that
+// needs another day sets its own.
+const TEST_NOW = new Date("2026-12-15T12:00:00+05:30");
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(TEST_NOW);
+});
+afterEach(() => { vi.useRealTimers(); });
+
 beforeEach(() => {
   window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR", timezone: "Asia/Kolkata" };
   mocks.store = {};
@@ -105,6 +114,24 @@ describe("recurring expenses page", () => {
     await expect((await import("@/lib/recurringExpenses")).markPaid(item(), item().first_due_date, { date: today(), amount: 31000 }))
       .rejects.toThrow("already paid");
     expect(expenses()).toHaveLength(1);
+  });
+
+  it("on 1 January, a bill due in December and paid today stays on the page as paid", async () => {
+    vi.setSystemTime(new Date("2027-01-01T10:00:00+05:30"));
+    const user = userEvent.setup();
+    put("RecurringExpense", item({ first_due_date: "2026-12-29", tracking_from: "2026-12-01", repeat: "monthly" }));
+    renderAt("/recurring-expenses");
+    // Two are due: 29 December (overdue, listed first) and 29 January.
+    const buttons = await screen.findAllByRole("button", { name: /^Mark paid: Office rent/ });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[0]);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Mark paid" }));
+    await waitFor(() => expect(expenses()).toHaveLength(1));
+    expect(expenses()[0]).toMatchObject({ recurring_period: "2026-12-29", date_incurred: "2027-01-01" });
+    // The 29 January one is still to pay.
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Mark paid: Office rent/ })).toHaveLength(1));
+    expect(await screen.findByRole("region", { name: "Paid" })).toHaveTextContent("Office rent");
   });
 
   it("paid automatically: one tap confirms it, and Undo takes it back", async () => {

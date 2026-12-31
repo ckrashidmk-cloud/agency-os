@@ -126,9 +126,10 @@ export function billEntries(items = [], expenses = [], from, to, today = todayIS
 }
 
 /** Unpaid, not skipped bills due before today, from the day each item was added. */
+const earliestDue = (items, today) => items.reduce((min, item) => (isDate(item.first_due_date) && item.first_due_date < min ? item.first_due_date : min), today);
+
 export function overdueBills(items = [], expenses = [], today = todayISO()) {
-  const earliest = items.reduce((min, item) => (isDate(item.first_due_date) && item.first_due_date < min ? item.first_due_date : min), today);
-  return billEntries(items, expenses, earliest, addDaysISO(today, -1), today).filter((entry) => entry.state === "overdue");
+  return billEntries(items, expenses, earliestDue(items, today), addDaysISO(today, -1), today).filter((entry) => entry.state === "overdue");
 }
 
 /** Unpaid, not skipped bills due from today to 7 days ahead. */
@@ -184,9 +185,15 @@ const add = (total, value) => round2(total + value);
  */
 export function thisMonth({ items = [], expenses = [], people = [], payslips = [], today = todayISO(), workspace = currencyCode() }) {
   const month = today.slice(0, 7);
-  const overdue = overdueBills(items, expenses, today).filter((entry) => entry.period < `${month}-01`);
-  const current = billEntries(items, expenses, `${month}-01`, monthEnd(month), today);
-  const bills = [...overdue, ...current];
+  const start = `${month}-01`;
+  const end = monthEnd(month);
+  // Due before this month: still unpaid (overdue), or paid this month (shown as paid in
+  // the month it was paid). A bill is in one of these lists only, so no total counts it twice.
+  const earlier = billEntries(items, expenses, earliestDue(items, today), addDaysISO(start, -1), today);
+  const overdue = earlier.filter((entry) => entry.state === "overdue");
+  const paidLate = earlier.filter((entry) => entry.state === "paid" && entry.expense.date_incurred >= start && entry.expense.date_incurred <= end);
+  const current = billEntries(items, expenses, start, end, today);
+  const bills = [...overdue, ...paidLate].sort((a, b) => a.period.localeCompare(b.period) || String(a.item.name).localeCompare(String(b.item.name))).concat(current);
   const salaries = salaryEntries({ people, payslips, month, workspace });
   let toPay = 0;
   let paid = 0;

@@ -1,6 +1,6 @@
 // The time and task tabs on Reports: filters, staff access, downloads, the client report.
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -124,7 +124,13 @@ describe("Worth it? (admins)", () => {
 });
 
 describe("staff", () => {
-  beforeEach(() => { mocks.user = { id: "staff-1", role: "user" }; });
+  // The page opens on this month, and the test data is from December 2026: a fixed date.
+  beforeEach(() => {
+    mocks.user = { id: "staff-1", role: "user" };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-28T12:00:00+05:30"));
+  });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("see only the time and task tabs, load no money, and see only their own time", async () => {
     renderPage("/time-reports?report=profit");

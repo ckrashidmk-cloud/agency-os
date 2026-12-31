@@ -146,6 +146,35 @@ describe("this month", () => {
     expect(result.total).toBe(result.toPay + result.paid);
   });
 
+  it("a bill due last month and paid this month stays visible as paid, counted once", () => {
+    // Rent due 31 December, paid on 1 January.
+    const rent = item({ first_due_date: "2026-12-31", tracking_from: "2026-12-01" });
+    const expenses = [paidExpense(rent, "2026-12-31", { date: "2027-01-01", amount: 30000 })];
+    const january = thisMonth({ items: [rent], expenses, today: "2027-01-01" });
+    expect(january.bills.map((entry) => `${entry.period} ${entry.state}`)).toEqual(["2026-12-31 paid", "2027-01-31 upcoming"]);
+    expect(january.paid).toBe(30000);
+    expect(january.toPay).toBe(30000);
+    expect(january.total).toBe(60000);
+    // The coming months (by due date) do not have it again.
+    const coming = comingMonths({ items: [rent], expenses, count: 2, today: "2027-01-01" });
+    expect(coming.months.flatMap((month) => month.entries.map((entry) => entry.period))).toEqual(["2027-01-31", "2027-02-28"]);
+    // Still there on the last day of the month it was paid; gone the month after.
+    expect(thisMonth({ items: [rent], expenses, today: "2027-01-31" }).paid).toBe(30000);
+    const february = thisMonth({ items: [rent], expenses, today: "2027-02-01" });
+    expect(february.bills.map((entry) => entry.period)).toEqual(["2027-01-31", "2027-02-28"]);
+    expect(february.paid).toBe(0);
+  });
+
+  it("a bill from last month paid last month is not shown again; unpaid it stays overdue", () => {
+    const rent = item({ first_due_date: "2026-12-29", tracking_from: "2026-12-01" });
+    const paidInDecember = [paidExpense(rent, "2026-12-29", { date: "2026-12-30", amount: 30000 })];
+    expect(thisMonth({ items: [rent], expenses: paidInDecember, today: "2027-01-02" }).bills.map((entry) => entry.period)).toEqual(["2027-01-29"]);
+    const unpaid = thisMonth({ items: [rent], expenses: [], today: "2027-01-02" });
+    expect(unpaid.bills.map((entry) => `${entry.period} ${entry.state}`)).toEqual(["2026-12-29 overdue", "2027-01-29 upcoming"]);
+    expect(unpaid.toPay).toBe(60000);
+    expect(unpaid.paid).toBe(0);
+  });
+
   it("an item in another currency without a rate is shown as missing a rate, never added", () => {
     const tool = item({ id: "r3", name: "Design tool", category: "software", currency: "USD", amount: 20, first_due_date: "2026-03-20" });
     const result = thisMonth({ items: [tool], today: "2026-03-10" });
