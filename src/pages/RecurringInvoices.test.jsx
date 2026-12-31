@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -64,7 +64,18 @@ const schedule = (extra = {}) => ({
   start_date: monthsAgo(6), repeat: "monthly", day_of_month: 1, end_date: "", last_period: "", ...extra,
 });
 
+// A fixed "today" (mid-month, in Asia/Kolkata), so no result depends on the real date:
+// on the 31st, "day 31" would be today and a schedule starting today would already be due.
+// Only Date is faked; timers stay real, so typing and waiting work as usual.
+const TEST_NOW = new Date("2026-12-15T10:00:00+05:30");
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(TEST_NOW);
   window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR", timezone: "Asia/Kolkata" };
   mocks.store = {};
   mocks.creates = [];
