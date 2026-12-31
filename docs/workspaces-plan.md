@@ -1,0 +1,548 @@
+# Workspaces plan: one shared app for many agencies
+
+Status: **plan only, approved in direction** (2026-12-29). Nothing here has been built or run.
+Written against
+`main` at e5462ff (36 migrations, the last being `20270119000000_task_approval.sql`).
+
+Goal: one shared app and one database. Each agency that signs up gets its own private
+**workspace**. Today's agency (Pumpkin) becomes **workspace 1**, with all of today's data,
+files, links and numbers working as before.
+
+---
+
+## 1. Rules every step must keep
+
+1. **Every row belongs to exactly one workspace.** Every business table gets a
+   `workspace_id` column that is never empty.
+2. **The database decides access, from a membership table.** It never relies on a value
+   the browser sends. The browser may say *which* of its own workspaces it is working in,
+   which only narrows what it sees. It can never widen access. **No membership means no
+   access.**
+3. **One email can belong to several workspaces**, for example a freelancer working for
+   two agencies, or a customer of two agencies. Their role and status are kept per
+   workspace.
+4. **Per workspace:** record ids, invoice / proposal / receipt / payslip numbers,
+   invitations and every "only one of these" rule.
+5. **Nothing old breaks:** existing files, request links, portal links, invitation links
+   and invoice numbers keep working.
+6. **Platform owner:** a separate role that manages workspaces, plans and trials. It can
+   **not** read any workspace's business data (clients, money, salaries, files). It is
+   separate from being an agency admin **even when the same person holds both**: being
+   admin of an agency gives nothing on the platform, and being platform owner gives
+   nothing inside an agency. The platform console requires **two-step login**.
+7. **No agency in code:** name, logo, domain and sender email come from each workspace's
+   settings. No new code may contain "Pumpkin". Today only one test fixture does:
+   `src/test/fakeSupabase.js` line 28.
+8. **Pages left open during the change** keep working, or ask the person to refresh.
+   They never save to the wrong workspace or fail silently.
+9. **A shared person's identity belongs to them.** Their login email, name, username and
+   photo are changed only by the person. An agency admin changes only that person's
+   **membership** in their own agency: role, status, job details and pay. An invitation
+   never reveals whether an email already has an account or belongs to another agency.
+10. **Speed:** access rules never run the membership check once per row (section 5.4).
+11. **Read-only is enforced by the database.** A workspace after its trial or a missed
+    payment can read and download its data but cannot save (section 6, D7).
+12. **Future features follow the same rules.** Live updates (Supabase Realtime) are not
+    used today. Any future chat or live feature must carry `workspace_id` and pass the
+    same membership checks and attack tests.
+
+---
+
+## 2. The new building blocks
+
+| New table | What it holds |
+|---|---|
+| `workspaces` | id (uuid), name, short web address (slug), status (`trial` / `active` / `read_only` / `closed`), plan, trial end date, time zone (default Asia/Kolkata), financial-year start month (default April), default currency (default INR), created date |
+| `workspace_members` | workspace_id, user_id, role (`admin`, `user` = staff, `customer`), status (`pending` / `active` / `inactive`), customer's client record, joined date. One row per person per workspace |
+| `platform_owners` | user ids of the platform owner(s). Checked only by the platform console functions |
+| `platform_audit` | every platform-owner action (who, what, when, which workspace) |
+| `workspace_domains` | which address opens which workspace (for example `app.pumpk.media` → workspace 1, later `<slug>.<your domain>`). Stored as data, so no code names an agency |
+| `support_access` | an agency admin's time-limited grant of read-only support access, and its log, which the agency can read (D9) |
+
+**New database helpers** (all `security definer`, all reading `workspace_members` for the
+signed-in person):
+
+- `is_workspace_member(ws)`, `is_workspace_staff(ws)`, `is_workspace_admin(ws)`,
+  `is_workspace_customer(ws)`, `workspace_manager_of(ws, person)`.
+- `my_workspaces()`: the workspaces the signed-in person belongs to, for the workspace
+  picker.
+- `my_workspace_ids()`: the same as a list of ids, used by the access rules so the check
+  runs **once per query, not once per row** (section 5.4).
+- `workspace_writable(ws)`: false when the workspace is `read_only` or `closed`. Every
+  rule that allows a save also requires it (D7).
+- `is_platform_owner()`: true only for someone in `platform_owners` **and** signed in
+  with two-step login (`aal2` in the sign-in token).
+
+**How the browser says which workspace it is in.** Every read sends
+`workspace_id = <chosen>`, and every write carries it too. The access rules check that
+the row's `workspace_id` is one where the person is an active member with the right role.
+A wrong or made-up id returns nothing and saves nothing. The chosen workspace lives in
+the page address (`/w/<slug>/…`), so two browser tabs can be in two workspaces at once.
+
+**Addresses are built in one place.** One helper in the app and one in the Edge Functions
+(`workspaceUrl(workspace, path)`) builds every link and email address. It gives
+`/w/<slug>/…` now. Sub-addresses like `<slug>.<your domain>` can be switched on at launch
+by changing that one helper and adding rows to `workspace_domains` (D1).
+
+---
+
+## 3. Inventory: everything that assumes one agency, and how it changes
+
+### 3.1 Tables (21)
+
+| Table | Assumes one agency because… | Change |
+|---|---|---|
+| `agency_records` (all business records: 43 kinds, from Client, Task and Invoice to User, WorkspaceSettings and StaffSettings) | key is `(entity, record_id)`; every rule reads "is admin", not "admin of which agency" | add `workspace_id`; key becomes `(workspace_id, entity, record_id)`; all rules below gain the workspace |
+| `agency_profiles` | holds the person's **role and status** for the one agency; `email` unique | keeps only identity (name, email). Role/status move to `workspace_members`. Email stays unique: it is the login. **Only the person** can change their identity (rule 9) |
+| `user_account_profiles` | username unique for everyone; admins may set a person's photo (`admin_set_account_photo`) | stays per person (a login identity), not per workspace. Photo, display name and username are shared across workspaces and **changed only by the person**: `admin_set_account_photo` is removed |
+| `staff_invitations` | "one open invitation per email" | add `workspace_id`; unique per `(workspace_id, email)`; accepting adds a membership in that workspace |
+| `agency_customer_invitations` | one open per email / per client | add `workspace_id`; uniques per workspace |
+| `agency_email_settings` | single row (`id = true`) | one row per workspace (`workspace_id` key); sender name / email / app address per workspace |
+| `agency_private_settings` (bank details) | single row | one row per workspace |
+| `auth_security_settings` | single row; also drives project-wide sign-in settings | split: **platform** part (Google login, email+password, email verification, which are project-wide in Supabase and set by the platform owner only) and **workspace** part (staff invitations on/off) |
+| `auth_security_audit` | admins read everything | add `workspace_id` (empty for platform events); admins read only their workspace's rows |
+| `agency_remote_work_settings` | single row | one row per workspace |
+| `agency_remote_work_profiles` | one per person | one per person **per workspace** |
+| `agency_staff_availability` | one per person | per person per workspace |
+| `agency_number_sequences` | key `(kind, year)` | key `(workspace_id, kind, year)`. Workspace 1 keeps its counters, so the next invoice number continues as today |
+| `agency_email_activity` | admins read all | add `workspace_id` |
+| `client_request_links` | key `client_id` | key `(workspace_id, client_id)`; `code` stays unique for everyone (a link must find its workspace) |
+| `request_link_sessions` | by client | add `workspace_id` |
+| `notifications` | per recipient | add `workspace_id` (bell shows the current workspace, with counts for the others) |
+| *(job details and pay)* | today on the `User` record in `agency_records` | stay on that workspace's `User` record, so each agency keeps its own job title, pay and manager for a shared person |
+| `notification_settings` | per person | per person per workspace |
+| `task_stage_events`, `task_assignment_history` | task ids alone | add `workspace_id` |
+| `stripe_webhook_events` | event ids | stays global (Stripe ids are unique); the event's workspace is read from the checkout's metadata |
+
+### 3.2 Unique rules and indexes (24 indexes, plus 3 unique rules built into tables)
+
+Each **unique** rule below becomes "unique *within a workspace*" by adding `workspace_id`
+as its first column. The other indexes gain `workspace_id` first, for speed.
+
+| Index | Today | After |
+|---|---|---|
+| `agency_records_unique_invoice_number` | invoice number unique everywhere | `(workspace_id, invoice_number)` |
+| `agency_records_unique_proposal_number` | same | per workspace |
+| `agency_records_unique_receipt_number` | same | per workspace |
+| `agency_records_unique_payslip_number` | same | per workspace |
+| `agency_records_unique_recurring_expense_period` | per template + month | per workspace |
+| `agency_records_one_task_per_request` | per request id | per workspace |
+| `agency_records_one_running_timer` | one per person | **stays one per person across all workspaces** (D3). It is kept as a database rule over all workspaces, not per workspace |
+| `agency_records_entity_created_at` | | `(workspace_id, entity, created_at)` |
+| `staff_invitations_one_open_per_email` | | `(workspace_id, lower(email))` |
+| `agency_customer_invitations_one_open_per_email`, `…_per_client_email`, `…_owner_per_client` | | per workspace |
+| `agency_profiles_one_customer_owner_per_client` | | moves to `workspace_members (workspace_id, client_record_id)` |
+| `user_account_profiles_username_ci_unique` | | unchanged (a login name) |
+| `agency_profiles_email_key` (built into the table) | one account per email | unchanged (the login) |
+| `client_request_links_code_key` (built in) | link codes unique | unchanged: unique for everyone, so a link finds its workspace |
+| `request_link_sessions_job_id_key` (built in) | one session per job | `(workspace_id, job_id)` |
+| `agency_email_activity_provider_message_id` | | unchanged (provider ids are unique) |
+| `agency_email_activity_created_at`, `auth_security_audit_created_at`, `auth_security_audit_email_message_id` | | add `workspace_id` first |
+| `notifications_recipient_latest`, `notifications_recipient_unread`, `notifications_join_repeats` | | add `workspace_id` |
+| `request_link_sessions_client_created` | | add `workspace_id` |
+| `task_stage_events_task_idx`, `task_stage_events_actor_idx` | | add `workspace_id` |
+
+### 3.3 Access rules (49 policies)
+
+All of them today say "an active agency member / admin / customer". Each will say "an
+active **member of this row's workspace** with role X".
+
+- **`agency_records` (8):** `read_active_members`, `insert_member`, `update_member`,
+  `admin_delete`, `customer_read`, `customer_insert`, `customer_update`,
+  `staff_delete_own_post_media`. Each gains `is_workspace_…(workspace_id)`. Inserts must
+  name a workspace the person is an active member of (WITH CHECK). Changing a row's
+  `workspace_id` is refused by a trigger.
+- **Settings tables (9):** `agency_private_settings_admin_insert / _read / _update`,
+  `agency_remote_work_settings_admin_update / _read_member`,
+  `auth_security_settings_admin_read`, `agency_email_activity_admin_read`,
+  `auth_security_audit_admin_read / _read_own`. These become admin of that workspace.
+- **People (6):** `agency_profiles_admin_update / _read_self_or_admin`,
+  `user_account_profiles_read_self_or_admin / _update_self`,
+  `agency_remote_work_profiles_read_self_or_admin / _update_self`. "Admin" becomes "admin
+  of a workspace this person belongs to", **for reading only**. An admin of agency A can
+  never see a person who is only in agency B, and can never change any person's login
+  email, name, username or photo (rule 9). `agency_profiles_admin_update` is replaced by
+  rules on `workspace_members` (role, status) and the workspace's `User` record (job
+  details, pay).
+- **Availability (2):** `agency_staff_availability_read_authorized`,
+  `_update_self_or_admin`. Become per workspace.
+- **Invitations and links (4):** `staff_invitations_admin_read`,
+  `agency_customer_invitations_admin_read / _owner_read`,
+  `client_request_links_admin_read`. Become per workspace.
+- **Notifications (5):** `notifications_read_own / _mark_own`,
+  `notification_settings_read_own / _insert_own / _update_own`. Stay "own", plus the
+  workspace column.
+- **Task history (1):** `task_stage_events_read`. Gains the workspace.
+- **File storage (14):** `agency_files_read / _upload / _delete`,
+  `agency_customer_files_read / _upload / _delete / _staff_update`,
+  `agency_assets_admin_read / _member_upload / _owner_update / _owner_delete`,
+  `agency_branding_admin_read / _admin_upload / _admin_delete`. See 3.6.
+
+### 3.4 Database functions (141)
+
+Every one of them either checks the role ("is admin") or finds a related record by id
+alone. Both must gain the workspace. Grouped by area:
+
+| Area | Functions | Change |
+|---|---|---|
+| **Role checks** | `is_agency_admin`, `is_active_agency_member`, `is_active_agency_staff`, `is_active_agency_customer`, `is_agency_manager_of`, `is_agency_team_task_assignment`, `is_agency_resource_assigned`, `is_agency_post_client_assignee`, `is_active_portal_client_owner`, `is_lead_member`, `can_see_lead`, `can_read_record`, `can_read_client_without_post`, `can_read_resource_without_task`, `can_work_on_social_post`, `can_delete_post_media`, `can_approve_task`, `is_self_on_post`, `current_portal_client_id` | take a workspace id; read `workspace_members`. During the change, the old no-argument forms stay and mean "workspace 1", then are removed (step 14) |
+| **Numbering** | `next_invoice_number`, `next_proposal_number`, `next_receipt_number`, `next_payslip_number` | count per workspace; prefix, financial year and **time zone** (today fixed to `Asia/Kolkata` in 6 migrations) come from the workspace |
+| **Timer** | `start_timer`, `stop_timer`, `switch_timer`, `time_log_new_timer`, `time_log_overlaps`, `time_log_stop_overlaps`, `time_log_clash_text`, `time_log_moment`, `time_log_person`, `time_log_stopped`, `time_log_is_invoiced`, `enforce_time_log_timer_rules`, `enforce_time_log_invoice_rules`, `release_invoiced_time` | one running timer and **no overlapping time per person across all workspaces** (D3). The clash check looks in every workspace, but what it says depends on who asks: **the person** sees which agency and task clashes and when; **any admin** sees only "This person already has time recorded then", with no agency, task or times. `time_log_clash_text` gets the asker as an input and builds the message accordingly |
+| **Tasks** | `enforce_task_stage_rules`, `record_task_stage_change`, `has_worked_on_task`, `task_reviewer_unchanged`, `enforce_task_client_access`, `prevent_task_stage_event_changes` | related lookups (time logs, history, the assignee's manager) inside the workspace |
+| **Invoices and money** | `enforce_invoice_lock`, `enforce_invoice_payment`, `invoice_payment_total`, `sync_invoice_paid_status`, `sync_invoice_payment_status`, `enforce_recurring_invoice_period`, `enforce_recurring_expense_rules`, `default_currency_for_client`, `enforce_user_pay_fields`, `enforce_payslip_rules`, `prevent_deleting_issued_payslip` | same-workspace lookups; default currency from the workspace |
+| **Customer portal** | `portal_branding`, `portal_job_belongs_to_client`, `portal_media_visible`, `portal_post_content`, `portal_post_content_from`, `portal_post_fields`, `portal_post_stage`, `refresh_portal_assignee_labels`, `refresh_portal_job_hours`, `refresh_portal_post`, `sync_portal_billable_hours`, `sync_portal_post`, `sync_portal_service`, `sync_portal_work_item`, `sync_client_from_portal_profile`, `sync_client_portal_profile`, `client_portal_statuses`, `prepare_customer_job_request`, `prepare_customer_job_delivery`, `prepare_customer_profile_change_request`, `respond_to_customer_job_quote`, `respond_to_portal_post`, `record_quote_answer`, `is_portal_post_response`, `enforce_portal_post_read_only`, `prevent_deleting_portal_client`, `validate_agency_customer_client_link` | the customer's client record is per workspace (`workspace_members`); `portal_branding` reads **that** workspace's logo and name |
+| **Social posts and approvals** | `enforce_social_post_approval_rules`, `social_post_field`, `social_post_ready`, `social_post_stage`, `is_locked_social_post`, `is_client_approved_post`, `stamp_whatsapp_post_approval`, `enforce_approval_log_rules`, `enforce_client_approved_media`, `enforce_media_asset_post_lock`, `reset_client_decision_on_resubmit` | same-workspace lookups |
+| **Client requests and request links** | `admin_new_request_link`, `admin_request_link`, `admin_set_request_link_enabled`, `new_request_link_code`, `request_link_client`, `request_link_info`, `request_link_start`, `request_link_file_slot`, `request_link_finish`, `request_link_session_job`, `request_link_take_stale_sessions`, `request_plan_used`, `request_task_id`, `request_intake_after_save`, `link_request_task`, `mark_request_delivered`, `add_request_comment`, `enforce_client_intake_admin_only` | the link's `code` finds its workspace; everything it creates goes into that workspace |
+| **Leads** | `enforce_lead_rules`, `enforce_lead_activity_rules`, `enforce_lead_value_owner`, `sync_lead_value_owner`, `log_lead_stage` | same-workspace lookups |
+| **Clients, projects, staff limits** | `enforce_client_project_staff_limits`, `prevent_self_staff_access_edits`, `same_record_value`, `agency_record_exists`, `private_file_entity` | same-workspace lookups |
+| **Notifications** | `agency_records_notify`, `notify_person`, `notification_admins`, `notification_customers`, `notification_uuid`, `my_notifications`, `open_notification` | "the admins" means the admins **of that workspace**; notifications carry the workspace |
+| **People and sign-up** | `create_agency_profile_for_auth_user`, `sync_agency_profile_email`, `create_user_account_profile`, `sync_user_account_profile`, `audit_user_account_profile_update`, `admin_set_account_photo`, `is_username_available`, `create_remote_work_profile`, `admin_save_remote_work_profile`, `sync_remote_work_availability` | a new login no longer becomes a pending member of "the" agency. It gets an identity only, and membership comes from creating a workspace or accepting an invitation. `admin_set_account_photo` is removed (rule 9); `sync_agency_profile_email` only follows the person's own change in Supabase Auth |
+| **Housekeeping** | `touch_agency_record`, `touch_agency_private_settings`, `touch_remote_work_record`, `agency_missing_schema` | `touch_…` unchanged; `agency_missing_schema` is unchanged but shown only to workspace admins and the platform owner |
+
+### 3.5 Triggers (60)
+
+- **47 on `agency_records`.** These run the functions above, for example
+  `…enforce_task_stage_rules`, `…sync_portal_post`, `…notify`, `…touch_updated_at`. None
+  needs a new trigger. The functions they call change as in 3.4. One new trigger stops
+  `workspace_id` being changed on a saved row.
+- **3 on `auth.users`:** `on_auth_user_created_agency_profile`,
+  `on_auth_user_created_account_profile`, `on_auth_user_updated_agency_profile`.
+  Sign-up creates an identity, not a membership (3.4, "People and sign-up").
+- **10 others:** `agency_profiles_validate_customer_client_link` and
+  `agency_profile_create_remote_work_profile` move to `workspace_members`. Unchanged:
+  `agency_private_settings_touch`, `agency_remote_work_profiles_touch`, `agency_remote_work_settings_touch`, `agency_staff_availability_touch`, `agency_remote_work_profiles_sync_availability`,
+  `task_stage_events_read_only`, and the 2 on `user_account_profiles`.
+
+### 3.6 File storage (4 buckets)
+
+| Bucket | Path today | Problem | Change |
+|---|---|---|---|
+| `agency-files` (private) | `<Entity>/<recordId>/<userId>/<uuid>-<name>`, `account/<userId>/<userId>/…` | record ids will repeat across workspaces | new files: `w/<workspace_id>/<Entity>/<recordId>/…`. **Old paths (no `w/`) are workspace 1**, and the rules read them that way, so stored links keep working |
+| `agency-customer-files` (private) | `<jobId>/<userId>/…` | same | new: `w/<workspace_id>/<jobId>/…`; old = workspace 1 |
+| `agency-branding` (public) | `branding/<uuid>-<name>` | any admin can delete any logo | new: `w/<workspace_id>/branding/…`; delete/upload only by that workspace's admins; old = workspace 1 |
+| `agency-assets` (old, being emptied by `fileMigration.js`) | `<userId>/…` | admins read all | read-only for workspace 1 admins until empty, then removed |
+
+The backup (Part A) lists every stored file, so the step can be checked file by file.
+
+### 3.7 Edge Functions (8, plus shared code) — the riskiest part
+
+They use the **service-role key, which ignores all access rules**. So each one must check
+membership itself, against the workspace of the record it touches. It must never trust
+the workspace the browser names.
+
+| Function | Change |
+|---|---|
+| `manage-staff-invitation` | take the workspace; caller must be its admin; invitation and email belong to it; sender from that workspace's email settings; accept = add membership. **The answer is the same whether or not the email already has an account or belongs to another agency** (rule 9), and the email is the same too: "You're invited to join <agency>". An existing account signs in, a new one sets a password, and only the invitee learns which |
+| `manage-customer-invitation` | same, for customers, with the same no-reveal rule; the client record must be in that workspace |
+| `manage-email-settings` | per-workspace settings row; test email from the shared sender with that agency's name, **reply-to the agency's own email** (D5) |
+| `manage-auth-settings` | project-wide sign-in switches → **platform owner only**; per-workspace "staff invitations on/off" stays with workspace admins |
+| `manage-resend-webhook` | finds the email activity by provider id, which already gives its workspace. Unchanged apart from the column |
+| `request-link` (public, no login) | the link `code` decides the workspace; nothing from the browser does. Rate limits per workspace |
+| `create-checkout-session` | **workspace 1 only** at launch (D6): refused for every other workspace. The invoice's workspace goes into the metadata |
+| `stripe-webhook` | workspace 1 only; reads the workspace from metadata; refuses an event whose invoice is not in that workspace |
+| `_shared/emailUrl.ts` | builds links from `APP_SITE_URL`, one address for all. It becomes the one `workspaceUrl` helper for Edge Functions (section 2) |
+
+### 3.8 Public links and emails
+
+- **Request links** `/r/<code>`: they keep working. The code is unique for everyone and
+  maps to its workspace.
+- **Portal and invitation links** (`/portal/…`, `/invite/accept`,
+  `/portal/invite/accept`, `/auth/callback`, `/reset-password`): links already sent
+  carry no workspace. Invitation tokens are looked up, which gives their workspace; old
+  portal links send the customer to their only workspace, or to a picker if they have
+  several.
+- **Emails sent by the app** (Resend: staff invitation, customer invitation, staff
+  welcome, test email): one shared sender address, showing the agency's name, with
+  **reply-to set to the agency's own email** (D5). Wording and links come from that
+  workspace's settings.
+- **Emails sent by Supabase Auth** (confirm email, reset password, magic link): there is
+  **one template for the whole project**, so it cannot name the agency. It must be neutral
+  ("Your Agency OS sign-in link"). The product name comes from **one setting**
+  (`PRODUCT_NAME`, "Agency OS" for now, D2), used by the login pages, these emails and the
+  browser title.
+
+### 3.9 Scheduled jobs
+
+There are no database cron jobs today. `RecurringRunner.jsx` makes due recurring
+invoices and expenses **in an admin's browser**, once per session. This moves to **the server**: a scheduled
+job that makes each workspace's due drafts, in that workspace's time zone (D8). It must
+work **before a second agency joins** (step 13b). Read-only workspaces are skipped.
+
+### 3.10 Browser caches and stored settings
+
+| Key | Change |
+|---|---|
+| `__agency_os_branding_cache__` (logo and name) | key per workspace, or one agency's logo would flash on another's page |
+| `__agency_os_db__`, `__agency_os_custom_presets__`, `__agency_os_custom_industries__`, `__agency_os_custom_expense_categories__`, `__agency_os_custom_budget_types__` | key per workspace |
+| `agency-os.tasks.view`, `agency-os.leads.view`, `agency-os:quick-add-client:<user>`, `agency-os:timer-kept` | key per workspace |
+| `__agency_os_chunk_reload__` | unchanged (per browser) |
+| In-memory lists (`useLookups`, `sharedLists`, `WorkspaceSettingsContext`, `checkSchemaOnce`) | cleared on switching workspace |
+
+### 3.11 Pages (40)
+
+Most pages read through `src/lib/dataClient.js`, so **one change there** (send and check
+`workspace_id`) covers them. These pages have something extra:
+
+- **New:** workspace picker and switcher (header); "Create your workspace" sign-up; a
+  platform-owner console (workspaces, plans, trials; no business data).
+- **Register / Login / AuthCallback:** sign-up creates a workspace (or joins by
+  invitation). Login with several workspaces opens the picker.
+- **AcceptInvitation, AcceptCustomerInvitation:** join the inviting workspace.
+- **Settings, BrandingSettings, Staff** (single settings records: `WorkspaceSettings`
+  read with "first one", `StaffSettings` with `limit 1`): per workspace.
+- **Invoices, InvoiceEditor, Proposals, ProposalEditor, Payroll, RecurringInvoices,
+  RecurringInvoiceEditor, RecurringExpenses, Statements:** numbering and the time zone
+  per workspace.
+- **RequestLink** (public), **CustomerJobs, CustomerJobDetail, CustomerContent,
+  CustomerProfile:** branding from the right workspace; a customer of two agencies
+  chooses.
+- **Dashboard, MyDay, TimeTracking, Tasks, Leads, Clients, Projects, Financials,
+  FinancialReports, StatusReports, Targets, Services, ContentCalendar, ClientRequests,
+  Workflows, WorkflowBuilder:** covered by the data-client change. Their tests run once
+  with two workspaces.
+- **Login, ForgotPassword, ResetPassword:** neutral branding (`PRODUCT_NAME`) until a
+  workspace is known.
+- **Settings → payments:** new agencies show their own bank and UPI details on invoices;
+  "pay online" stays off for them (D6). Pumpkin's current online payments stay as today.
+- **Live updates:** none today (no Supabase Realtime). See rule 12.
+
+### 3.12 Pages left open during the change
+
+- Old pages keep working during the change because every new `workspace_id` column
+  starts with **workspace 1 as its default** (steps 3–8). An old page saving without a
+  workspace saves into workspace 1, which is correct, since today only workspace 1
+  exists.
+- The database also gets a minimum app version. Pages older than it get "A new version
+  is ready, please refresh" instead of saving (the existing `staleBuild.js` handles
+  reloading).
+- Only after that do the defaults go (step 14), so an old page can never save without a
+  workspace once more agencies exist.
+
+---
+
+## 4. Steps (each can be tested on its own)
+
+Risk: 🟢 low · 🟡 medium · 🔴 **high**. Every step runs first on the test copy (Part B),
+with a backup taken first (Part A), and passes the tests of section 5 there before it
+runs on the live database.
+
+| # | Step | Risk | Test | Undo |
+|---|---|---|---|---|
+| 0 | Backup download, restore script, test copy | 🟢 | restore sample data, counts and totals match | — |
+| 0b | Remove the automatic rights on live that the migrations never granted (see 4.1). One migration, run on the test project first | 🟡 | on the test project with live's rights copied in: the rights listing matches the migrations exactly, every role test and the app check with each role pass | grant back the removed rights (listed in the migration) |
+| 1 | Create `workspaces`, `workspace_members`, `platform_owners`, `platform_audit`, `workspace_domains`, `support_access`. Make workspace 1 with the name from today's settings and `app.pumpk.media` as its address (data, not code). Copy each person's role/status into membership of workspace 1 | 🟢 | the new tables match `agency_profiles` exactly; nothing in the app changes | drop the new tables |
+| 2 | Add the `is_workspace_…(ws)`, `my_workspace_ids()`, `workspace_writable(ws)` and `is_platform_owner()` helpers (unused) | 🟢 | two-workspace database tests of the helpers only | drop the functions |
+| 3 | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
+| 4 | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
+| 5 | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
+| 6 | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
+| 7 | Rewrite all 49 access rules to "member of this row's workspace", using `my_workspace_ids()` once per query, and `workspace_writable` on every save | 🔴 | the attack tests (section 5), on PGlite **and** on the test project; the speed test (5.4) | restore the previous rules (kept in the migration) |
+| 8 | Make all 141 functions and their triggers stay inside the row's workspace, area by area (timer, tasks, money, portal, posts, requests, leads, notifications, people), **one migration per area**. The timer keeps its across-agencies rule with the privacy rule (D3); people lose the admin's power to change identity (rule 9) | 🔴 | per area: the attack tests for that area | each area's migration restores the previous bodies |
+| 9 | Storage: new `w/<workspace>/…` paths and rules; old paths = workspace 1 | 🔴 | open, upload and delete files across two workspaces; every file in the backup list still opens | restore the previous storage rules |
+| 10 | Edge Functions check membership, use the workspace's settings, never reveal existing accounts, refuse online payment outside workspace 1 | 🔴 | the function tests, plus invitations and request links across two workspaces, called directly on the test project | deploy the previous versions |
+| 11 | App: `dataClient` sends `workspace_id`; workspace in the address; one `workspaceUrl` helper; `PRODUCT_NAME` setting; picker; caches per workspace; minimum-version check | 🟡 | the full suite; manual check with two workspaces in two tabs | revert the app commit (the database still defaults to workspace 1) |
+| 12 | Sign-up creates a workspace **waiting for your approval**, behind a switch that is off | 🟡 | sign up on the test copy; the new workspace is empty and sees nothing of workspace 1 | turn the switch off |
+| 13 | Platform-owner console (approve agencies, plans, trials, read-only), two-step login required; support access with the agency-visible log | 🟡 | the platform owner reads no business row; without two-step login the console refuses; read-only refuses every save but allows reading and download | remove the page and its functions |
+| 13b | Server-side recurring invoices and expenses, per workspace and time zone (D8) | 🟡 | due drafts made once, in the right workspace, with no browser open; read-only workspaces skipped | switch the schedule off; the browser runner still exists until step 14 |
+| 14 | Remove the "workspace 1" defaults, the no-argument role checks and the browser recurring runner | 🔴 | the full suite; old pages get "please refresh" | re-add the defaults. **Only while workspace 1 is the only one with data** |
+| ⛔ | **POINT OF NO RETURN: you approve the first agency other than Pumpkin (step 15).** From then on, steps 4, 5 and 14 cannot be undone, because two agencies' data would then share one table under per-workspace rules. Problems are fixed forward, never by going back | | **Before it:** a full backup of the live database is taken **and** restored to the test project, with counts and money totals matching (Part A). Steps 1–14 have all passed section 5 on the test project | — |
+| 15 | Approve the first new agency; later, open sign-up | 🟡 | that agency's end-to-end check on the live app; the attack tests rerun | suspend that agency (read-only), never undo the steps |
+
+Order matters: no second agency (step 15) until steps 7–14 have passed the attack tests
+on the test project.
+
+### 4.1 Step 0b: the automatic rights on live
+
+The live project gives `anon` and `authenticated` automatic rights on four tables that
+the test project does not: `agency_profiles`, `agency_records`, `staff_invitations` and
+`stripe_webhook_events`. The access rules block them today, but a right that is not
+needed is one rule-mistake away from a leak, and in a shared app that leak would cross
+agencies. So live should hold exactly what the migrations grant, and nothing more.
+
+What the migrations grant on these four tables (everything else is automatic):
+
+| Table | `authenticated` | `anon` |
+|---|---|---|
+| `agency_profiles` | read, change | none |
+| `agency_records` | read, add, change, delete | none |
+| `staff_invitations` | read | none |
+| `stripe_webhook_events` | none | none |
+
+`service_role` (the Edge Functions) keeps full access; it is not changed.
+
+1. **List live's rights, read only.** A query of `information_schema.role_table_grants`
+   for `anon` and `authenticated` on all 21 tables, run by you in the live project's SQL
+   Editor. It changes nothing. Compare it with the same query on the test project.
+2. **Write one migration** that revokes from `anon` and `authenticated` every right that
+   the migrations above don't grant (including TRUNCATE, REFERENCES and TRIGGER), on those
+   four tables and on any other table the comparison shows. It states its grants, as
+   every new migration must. It lists the removed rights in a comment, for undo.
+3. **Test it on the test project first:** copy live's extra rights onto the test
+   project, run the migration, check the rights listing now matches the table above
+   exactly, then run every role and access test and the app with each test login
+   (admin, manager, staff, customer, signed out, request links, invitations).
+4. **Run it on live** only after your approval and a backup (step 0), then list the rights
+   again and compare. Undo: grant the rights from the migration's comment back.
+5. **Later automatic rights:** also stop live from giving `anon` and `authenticated`
+   automatic rights on new tables and functions, so live and the test project behave the
+   same. Every new migration already states its own grants (AGENTS.md), so nothing should
+   depend on them. This is part of the same migration, and tested the same way.
+
+## 5. The two-workspace attack tests
+
+These are database tests (on PGlite, as `src/lib/taskApprovalDb.test.js` already does)
+plus app tests. They run with **agency A and agency B**, each with an admin, staff and a
+customer, plus **a freelancer in both** and **a customer of both**.
+
+**Read**
+- B's admin lists every kind of record: sees none of A's. Covers all 43 kinds, settings,
+  bank details, salaries, payslips, notifications, email activity, the audit log, task
+  history, invitations and request links.
+- B's staff and customer: the same.
+- The freelancer in A sees only A's data, and in B only B's. The data never mixes in one
+  list.
+
+**Change**
+- B's admin updates or deletes an A record by its real id: 0 rows change, and the app
+  shows an error.
+- B creates a record that names workspace A: refused.
+- B moves its own record into A (changes `workspace_id`): refused.
+
+**Guess ids**
+- The same record id exists in both A and B: each sees only its own.
+- Calling every database function with A's ids (start a timer on A's task, number an
+  invoice, approve A's task, answer A's quote, read A's portal post): refused or empty.
+
+**Files**
+- B opens, downloads, uploads to, overwrites or deletes A's files, by guessing paths in
+  all 4 buckets (new paths and old ones): refused.
+- A customer of both opens only the files of the workspace they are in.
+
+**Search**
+- Search, filters, the dashboard, reports and counts in B never include A's rows.
+
+**Links and emails**
+- A's request link creates its job in A only, even if the browser names B.
+- A's invitation joins A only. Accepting it never adds the person to B.
+- Stripe: a payment for A's invoice marks A's invoice only. An event naming another
+  workspace is refused.
+- Emails from A use A's sender and A's address.
+
+**Numbers**
+- A and B can both issue `INV/2026-27/001`. A second `INV/2026-27/001` inside A is
+  refused. Workspace 1's next number continues from today's.
+
+**Shared person**
+- An admin of A tries to change a shared person's login email, name, username or photo,
+  through the app, a direct table call or a function: refused. The person can change
+  them, and both agencies see the change.
+- A changes the person's role, status, job details and pay in A: B's values stay as
+  they are.
+- Inviting an email that already has an account, or belongs to B, gives exactly the
+  same answer and email as inviting a new one.
+
+**Timer across agencies**
+- The freelancer runs a timer in A and starts one in B: refused, and **they** see which
+  agency and task clashes.
+- Overlapping time entered in B for an hour already recorded in A: refused. B's admin
+  sees only "This person already has time recorded then". A test checks that the
+  message holds no agency, task or time.
+
+**Read-only workspace**
+- A read-only workspace's admin, staff and customer can read and download, and every
+  save is refused, including direct table calls, functions, file uploads and Edge
+  Functions. Request links show "not accepting requests".
+
+**Platform owner**
+- The platform owner lists workspaces, plans and trials, but reads **no** business row,
+  file or setting in any workspace. Every action is in `platform_audit`.
+
+**No workspace**
+- A logged-in person with no membership sees nothing and saves nothing.
+
+### 5.1 Where the tests run
+
+1. **PGlite** (Postgres inside the test runner, as `src/lib/taskApprovalDb.test.js`
+   does today): fast, on every `npm test`. **This is not enough on its own.**
+2. **The test project, through the public API, with real logins.** A script signs in as
+   each test person (A's admin, staff and customer, B's, the freelancer, the customer of
+   both and the platform owner) with the public key only, never the service key, and
+   repeats every attack above as:
+   - direct table calls (REST: select, insert, update, delete, with filters and guessed
+     ids);
+   - direct function calls (every function people may call);
+   - file calls on all 4 buckets (list, download, signed links, upload, overwrite,
+     delete);
+   - Edge Function calls, with other workspaces' ids in the request.
+
+   It runs on the test project only. It refuses to start unless the project address is
+   the test project's, the same guard as the restore script. It writes a full report,
+   and every line must say PASS.
+
+### 5.2 Nothing new without a workspace test
+
+A check reads the real list of **tables, access rules, functions and storage buckets
+from the database** (its catalog, not from the migration files). It compares it with the
+list the attack tests cover. A new table, rule, function or bucket with no workspace
+test **fails the build**. Allowed exceptions (for example `stripe_webhook_events`) are
+listed by name, with a reason.
+
+### 5.3 Workspace 1 still works
+
+All of today's tests, plus: every file in the backup list opens, every request link
+opens, and the next invoice, proposal, receipt and payslip numbers continue from
+today's.
+
+### 5.4 Speed
+
+- Access rules use `workspace_id = any ((select public.my_workspace_ids()))`. The
+  `(select …)` makes the database work out the membership **once per query**, not once
+  per row. Every table's indexes start with `workspace_id`.
+- A test fills a database with **20 agencies and 100,000 records**, with the mix of
+  record kinds of today's data. It checks the query plans (no membership check per row)
+  and the time of the app's main lists (tasks, invoices, time entries, dashboard). It
+  must stay within 20% of the same lists with one agency.
+
+---
+
+## 6. Decisions (made 2026-12-29)
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | How each agency reaches the app | **Path now** (`/w/<slug>/…`). All addresses are built in one place (section 2), so sub-addresses (`<slug>.<your domain>`) can be switched on at launch once the domain is chosen |
+| D2 | Product name where no agency is known | **One setting, `PRODUCT_NAME`, "Agency OS" for now** |
+| D3 | Timers for a person in several agencies | **One running timer and no overlapping time per person across all agencies.** Only the person sees which agency and task clashes. Any admin sees only "This person already has time recorded then", with no agency, task or times |
+| D4 | Photo and name per agency | **One profile per person**, changed only by the person (rule 9) |
+| D5 | Sender emails | **One shared sender** showing the agency's name; **replies go to the agency's own email** |
+| D6 | Online payments | **Money never passes through your account.** At launch, online card payments are **off** for new agencies; they show their own bank and UPI details on invoices. Pumpkin's current setup stays. Each agency's own payment account comes later. **Before choosing a provider, check which ones Indian agencies can really join** (open item 7.1) |
+| D7 | After a trial ends or a payment is missed | **Read-only**, and they can still download their data. **No automatic blocking or deletion in version 1.** Deletion only on the agency's request, after a warning. **The database enforces read-only** (`workspace_writable`) |
+| D8 | Recurring invoices | **On the server**, working **before a second agency joins** (step 13b) |
+| D9 | Platform owner support access | **Only when the agency's admin turns it on: read-only, time-limited, every view logged, and the agency can see the log** |
+| D10 | Time zone and financial year | **Per agency, India as the default** (Asia/Kolkata, April–March, INR) |
+| D11 | New agencies | **You approve each new agency at first**; open sign-up later |
+| D12 | Pumpkin's address | **`app.pumpk.media` keeps opening Pumpkin**, stored as data in `workspace_domains`, not in code |
+
+## 7. Open items
+
+### 7.1 Payment providers for Indian agencies (D6)
+
+Before building each agency's own payment account, check, from the providers' own
+current terms, which providers an Indian agency can really sign up with, and for each:
+who holds the money, the documents needed, fees, UPI support, and whether it supports a
+platform connecting many agencies' own accounts. Candidates to check: Razorpay,
+Cashfree, PayU, Stripe. Nothing is chosen until this is done.
+
+### 7.2 Backup per workspace
+
+The backup built in Part A (before workspaces exist) saves today's single agency. Once
+step 3 adds `workspace_id`, the backup **saves only the admin's own workspace**: it
+filters every table, file list and setting by that workspace, and a test checks that a
+backup from A contains nothing of B's. The full-database backup before the point of no
+return is a separate, platform-level backup.
+
+### 7.3 Not covered yet
+
+- Billing for plans (charging agencies), beyond storing the plan and trial dates.
+- Per-workspace storage and email limits.
+- Deleting a workspace on request (D7): the warning, the waiting period and the final
+  export.

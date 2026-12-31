@@ -216,7 +216,14 @@ checks(n, result) as (
       when b.public is distinct from e.is_public then 'FAIL bucket ' || e.id || ' should be ' || case when e.is_public then 'public' else 'private' end
       else 'PASS bucket ' || e.id || ' exists and is ' || case when e.is_public then 'public' else 'private' end end
   from expected_buckets e left join storage.buckets b on b.id = e.id
-  union all
+${tables.includes("workspace_members") ? `  union all
+  select 6, case when count(*) = 0 then 'PASS workspace 1 membership matches agency_profiles (' || (select count(*) from public.agency_profiles) || ' people)'
+    else 'FAIL workspace 1 membership differs from agency_profiles for ' || count(*) || ' people: ' || string_agg(coalesce(p.email, m.user_id::text), ', ') end
+  from public.agency_profiles p
+  full join (select * from public.workspace_members where workspace_id = '00000000-0000-0000-0000-000000000001') m on m.user_id = p.id
+  where p.id is null or m.user_id is null
+     or (p.role, p.status, p.client_record_id, p.customer_owner) is distinct from (m.role, m.status, m.client_record_id, m.customer_owner)
+` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'
     else 'FAIL logins that are not test logins: ' || (select string_agg(email, ', ') from auth.users where lower(email) not like '%@example.com') end

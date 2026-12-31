@@ -16,8 +16,9 @@ import { randomBytes } from "node:crypto";
 export const LIVE_REF = "kpxqjpzilsfsyeusubyb"; // AGENCY OS - LIVE: never
 export const TEST_REF = "isoonryhbsllsliazpli"; // AGENCY OS - TEST: the only one allowed
 
-// Tables a backup never holds (backup_left_out() in 20270120000000_backups.sql).
-export const NEVER_RESTORED = ["staff_invitations", "agency_customer_invitations", "client_request_links", "request_link_sessions", "backup_runs"];
+// Tables a backup never holds (backup_left_out() in 20270120000000_backups.sql and
+// 20270121000000_workspaces.sql).
+export const NEVER_RESTORED = ["staff_invitations", "agency_customer_invitations", "client_request_links", "request_link_sessions", "backup_runs", "platform_owners", "platform_audit"];
 
 // Columns that point at a login (auth.users). Every id in them must exist before the restore.
 const LOGIN_COLUMNS = {
@@ -25,6 +26,7 @@ const LOGIN_COLUMNS = {
   user_account_profiles: ["user_id"],
   notification_settings: ["user_id"],
   notifications: ["recipient_id"],
+  workspace_members: ["user_id"],
 };
 
 export class RestoreRefused extends Error {}
@@ -120,8 +122,11 @@ function dollarTag(texts) {
   }
 }
 
-/** profiles first (other tables point at them), then A–Z. */
-const restoreOrder = (tables) => [...tables].sort((a, b) => (a.name === "agency_profiles" ? -1 : b.name === "agency_profiles" ? 1 : a.name.localeCompare(b.name)));
+// Tables other tables point at come first, in this order (and are emptied last):
+// people, then workspaces, then their members. Every other table follows, A–Z.
+export const RESTORE_FIRST = ["agency_profiles", "workspaces", "workspace_members"];
+const rank = (name) => (RESTORE_FIRST.includes(name) ? RESTORE_FIRST.indexOf(name) : RESTORE_FIRST.length);
+export const restoreOrder = (tables) => [...tables].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
 
 export function buildRestoreSql({ manifest, tables }) {
   const ordered = restoreOrder(tables);
@@ -195,6 +200,17 @@ where to_regclass('public.task_stage_events') is not null and pg_get_serial_sequ
 `);
   for (const table of ordered) parts.push(`alter table public.${ident(table.name)} enable trigger user;\n`);
   parts.push(`
+-- Until workspaces step 6, agency_profiles decides workspace 1's membership. The trigger
+-- that keeps them in step was off above, so make workspace 1's members match the
+-- restored people now (this also covers a backup made before workspaces existed).
+do $sync$
+begin
+  if to_regprocedure('public.sync_workspace_one_members()') is not null then
+    perform public.sync_workspace_one_members();
+  end if;
+end
+$sync$;
+
 commit;
 
 -- Compare these with summary.txt in the backup.

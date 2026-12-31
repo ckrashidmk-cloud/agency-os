@@ -181,6 +181,22 @@ export const REQUIRED_SCHEMA = {
     "function:backup_counts",
     "function:backup_finish",
   ],
+  "20270121000000_workspaces.sql": [
+    "table:workspaces",
+    "table:workspace_members",
+    "table:platform_owners",
+    "table:platform_audit",
+    "function:workspace_one_id",
+    "function:sync_workspace_one_member",
+    "function:sync_workspace_one_members",
+    "trigger:agency_profiles_sync_workspace_one",
+    "function:is_workspace_member",
+    "function:is_workspace_staff",
+    "function:is_workspace_admin",
+    "function:is_workspace_customer",
+    "function:workspace_manager_of",
+    "function:my_workspaces",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */
