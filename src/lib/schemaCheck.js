@@ -223,8 +223,14 @@ export const REQUIRED_SCHEMA = {
     "trigger:agency_records_00_workspace_guard",
     "trigger:agency_records_sync_workspace_name",
   ],
-  // 20270123000000_workspace_unique_rules.sql only replaces indexes, which this check
-  // does not look at; supabase/test-copy/check.sql checks them on the test copy.
+  // 20270123000000_workspace_unique_rules.sql only replaces indexes, and
+  // 20270124000000_workspace_keys.sql only keys, which this check does not look at;
+  // supabase/test-copy/check.sql checks them on the test copy.
+  "20270125000000_workspace_roles.sql": [
+    "function:workspace_one_profile_matches",
+    "function:protect_workspace_one",
+    "trigger:workspaces_protect_workspace_one",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

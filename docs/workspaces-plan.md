@@ -1,7 +1,7 @@
 # Workspaces plan: one shared app for many agencies
 
-Status: **approved in direction** (2026-12-29). Steps 1 and 2 are built and live (2026-12-31).
-Steps 3 and 4 are built on `feature/workspaces-2` and not run yet (7.4).
+Status: **approved in direction** (2026-12-29). Steps 1 to 4 are built and live (2026-12-31).
+Steps 5 and 6 are built on `feature/workspaces-3` and not run yet (7.5).
 Written against
 `main` at e5462ff (36 migrations, the last being `20270119000000_task_approval.sql`).
 
@@ -333,10 +333,10 @@ runs on the live database.
 | 0b | Remove the automatic rights on live that the migrations never granted (see 4.1). One migration, run on the test project first | 🟡 | on the test project with live's rights copied in: the rights listing matches the migrations exactly, every role test and the app check with each role pass | grant back the removed rights (listed in the migration) |
 | 1 | Create `workspaces`, `workspace_members`, `platform_owners`, `platform_audit`, `workspace_domains`, `support_access`. Make workspace 1 with the name from today's settings and `app.pumpk.media` as its address (data, not code). Copy each person's role/status into membership of workspace 1 | 🟢 | the new tables match `agency_profiles` exactly; nothing in the app changes | drop the new tables |
 | 2 | Add the `is_workspace_…(ws)`, `my_workspace_ids()`, `workspace_writable(ws)` and `is_platform_owner()` helpers (unused) | 🟢 | two-workspace database tests of the helpers only | drop the functions |
-| 3 built, not run yet | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
-| 4 built, not run yet | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
-| 5 | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
-| 6 | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
+| 3 live | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
+| 4 live | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
+| 5 built, not run yet | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
+| 6 built, not run yet | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
 | 7 | Rewrite all 49 access rules to "member of this row's workspace", using `my_workspace_ids()` once per query, and `workspace_writable` on every save | 🔴 | the attack tests (section 5), on PGlite **and** on the test project; the speed test (5.4) | restore the previous rules (kept in the migration) |
 | 8 | Make all 141 functions and their triggers stay inside the row's workspace, area by area (timer, tasks, money, portal, posts, requests, leads, notifications, people), **one migration per area**. The timer keeps its across-agencies rule with the privacy rule (D3); people lose the admin's power to change identity (rule 9) | 🔴 | per area: the attack tests for that area | each area's migration restores the previous bodies |
 | 9 | Storage: new `w/<workspace>/…` paths and rules; old paths = workspace 1 | 🔴 | open, upload and delete files across two workspaces; every file in the backup list still opens | restore the previous storage rules |
@@ -582,7 +582,7 @@ that check `is_workspace_admin` (or the platform owner), never by granting the c
 **Done in step 3:** the workspace name now follows Settings (trigger
 `agency_records_sync_workspace_name`, see 7.4).
 
-### 7.4 Steps 3 and 4 as built (on `feature/workspaces-2`)
+### 7.4 Steps 3 and 4 as built (live 2026-12-31)
 
 `20270122000000_workspace_columns.sql` (step 3) and
 `20270123000000_workspace_unique_rules.sql` (step 4). Tests:
@@ -618,7 +618,61 @@ that check `is_workspace_admin` (or the platform owner), never by granting the c
   functions do not know about workspaces yet. Only the server can save in another
   workspace before step 7, and nothing does.
 
-### 7.5 Not covered yet
+### 7.5 Steps 5 and 6 as built (on `feature/workspaces-3`)
+
+`20270124000000_workspace_keys.sql` (step 5) and `20270125000000_workspace_roles.sql`
+(step 6). Tests: `src/lib/workspaceKeysRolesDb.test.js`.
+
+**Step 5, keys.** New primary keys: `agency_records (workspace_id, entity, record_id)`;
+`agency_email_settings`, `agency_private_settings`, `agency_remote_work_settings`
+`(workspace_id)`; `agency_number_sequences (workspace_id, kind, year)`;
+`agency_staff_availability`, `agency_remote_work_profiles (workspace_id, staff_id)`;
+`notification_settings (workspace_id, user_id)`; `client_request_links (workspace_id,
+client_id)`; `task_assignment_history (workspace_id, task_id, user_id)`. Each old key is
+kept as the unique rule `<table>_old_key`. While those rules exist, a record id, counter,
+person or link can be in one workspace only, and the 3 settings tables (still `check (id)`)
+hold one row in all. No foreign key points at these keys. With 50,000 records step 5 took
+0.56 s on the test database (PGlite).
+
+**Every place that uses an old key, and the step that moves it.** The old unique rules
+are dropped **only when this list is empty, and before a second agency is approved
+(step 15)**, in one migration with its own check.
+
+| Uses | Where | Moved in |
+|---|---|---|
+| `on conflict (entity, record_id)` | database functions `create_agency_profile_for_auth_user` (sign-up), `link_request_task`, `mark_request_delivered`, `record_quote_answer`, `refresh_portal_job_hours`, `refresh_portal_post`, `request_intake_after_save`, `sync_client_portal_profile`, `sync_portal_service`, `sync_portal_work_item` | step 8 (people, requests, portal) |
+| `on conflict (kind, year)` | `next_invoice_number`, `next_proposal_number`, `next_receipt_number`, `next_payslip_number` | step 8 (money) |
+| `on conflict (staff_id)` | `create_remote_work_profile`, `admin_save_remote_work_profile`, `sync_remote_work_availability` | step 8 (people) |
+| `on conflict (client_id)` | `admin_new_request_link`, `admin_request_link` | step 8 (requests) |
+| `onConflict: "user_id"` | app `src/lib/notifications.js` (notification settings), and every page of the live app left open | step 11 (app), with the minimum-version check so older pages must refresh |
+| the backup's keys | `scripts/restoreTestCopy.mjs` restores with the key each backup names: backups made before step 5 name the old keys | when the old rules go, backups from before step 5 restore only through a conversion that adds the workspace (a test must show it) |
+| no conflict target (follows the primary key) | app `privateSettingsService.js`; Edge Functions `manage-staff-invitation` and `_shared/staffActivation.ts` upserts on `agency_records` | nothing to move; step 10/11 make them send the workspace |
+
+`on conflict do nothing` with no target (`record_task_stage_change`) works with any key.
+The one-off inserts in older migrations (`on conflict (id)` on the settings rows, and so on)
+never run again.
+
+**Step 6, roles.** `is_active_agency_member`, `is_agency_admin`, `is_active_agency_staff`,
+`is_active_agency_customer`, `current_portal_client_id` and `is_active_portal_client_owner`
+read workspace 1's membership, and refuse unless it matches the person's `agency_profiles`
+row exactly. The other role checks of 3.4 call these. Still reading `agency_profiles` (to
+choose who is notified, or to show a name), moved in step 8: `notify_person`,
+`notification_admins`, `notification_customers`, `agency_records_notify`,
+`request_intake_after_save`, `client_portal_statuses`, `prevent_deleting_portal_client`,
+and the name look-ups in `add_request_comment`, `record_quote_answer`,
+`mark_request_delivered`, `stamp_whatsapp_post_approval`, `respond_to_portal_post`,
+`time_log_person`, `backup_start`.
+
+**Workspace 1's status.** The old checks ignore it, as before. From step 7 the rules use
+`is_workspace_…`, which shut a suspended or closed workspace, admins included. So workspace
+1 can be set only to `active` or `trial` (and never removed) unless the same transaction
+first runs `select set_config('agency.workspace_one_status', '<status>', true)`. The
+platform console (step 13) must keep that rule for workspace 1.
+
+**One owner per client** is now also a rule of `workspace_members`, per workspace. The rule
+on `agency_profiles` is dropped when roles stop being edited there.
+
+### 7.6 Not covered yet
 
 - Billing for plans (charging agencies), beyond storing the plan and trial dates.
 - Per-workspace storage and email limits.

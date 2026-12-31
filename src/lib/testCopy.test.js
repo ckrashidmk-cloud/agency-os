@@ -334,6 +334,25 @@ describe("on a new, empty test project", () => {
     }
     expect(await lines()).toEqual([]);
   });
+
+  it("check.sql says FAIL for a key not per workspace, workspace 1 suspended, or a role check not reading membership", async () => {
+    await as(db, null);
+    const lines = async () => (await checkLines(db)).filter((text) => !text.startsWith("PASS"));
+    await db.exec("alter table public.notification_settings drop constraint notification_settings_old_key");
+    expect(await lines()).toEqual(["FAIL keys not as expected: notification_settings"]);
+    await db.exec("alter table public.notification_settings add constraint notification_settings_old_key unique (user_id)");
+    await db.exec("begin; select set_config('agency.workspace_one_status', 'suspended', true); update public.workspaces set status = 'suspended' where id = '00000000-0000-0000-0000-000000000001'; commit;");
+    expect(await lines()).toEqual(["FAIL workspace 1 is suspended: everyone in it would be shut out once the access rules check the workspace"]);
+    await db.exec("update public.workspaces set status = 'active' where id = '00000000-0000-0000-0000-000000000001'");
+    const [{ src }] = (await db.query("select prosrc as src from pg_proc where proname = 'is_agency_admin' and pronamespace = 'public'::regnamespace")).rows;
+    await db.exec("create or replace function public.is_agency_admin() returns boolean language sql stable security definer set search_path = public as $$ select false $$");
+    try {
+      expect(await lines()).toEqual(["FAIL not every old role check reads workspace 1's membership"]);
+    } finally {
+      await db.exec(`create or replace function public.is_agency_admin() returns boolean language sql stable security definer set search_path = public as $body$${src}$body$`);
+    }
+    expect(await lines()).toEqual([]);
+  });
 });
 
 describe("on a new project that gives no automatic table access", () => {

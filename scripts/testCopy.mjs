@@ -58,6 +58,21 @@ export function migrationBuckets(list = migrations()) {
 // count per workspace. check.sql checks them once setup.sql includes those migrations.
 export const WORKSPACE_COLUMNS_MIGRATION = "20270122000000_workspace_columns.sql";
 export const WORKSPACE_UNIQUE_RULES_MIGRATION = "20270123000000_workspace_unique_rules.sql";
+export const WORKSPACE_KEYS_MIGRATION = "20270124000000_workspace_keys.sql";
+export const WORKSPACE_ROLES_MIGRATION = "20270125000000_workspace_roles.sql";
+// Step 5: each table's new primary key, and its old key, kept as the unique rule <table>_old_key.
+export const WORKSPACE_KEYS = {
+  agency_records: [["workspace_id", "entity", "record_id"], ["entity", "record_id"]],
+  agency_email_settings: [["workspace_id"], ["id"]],
+  agency_private_settings: [["workspace_id"], ["id"]],
+  agency_remote_work_settings: [["workspace_id"], ["id"]],
+  agency_number_sequences: [["workspace_id", "kind", "year"], ["kind", "year"]],
+  agency_staff_availability: [["workspace_id", "staff_id"], ["staff_id"]],
+  agency_remote_work_profiles: [["workspace_id", "staff_id"], ["staff_id"]],
+  notification_settings: [["workspace_id", "user_id"], ["user_id"]],
+  client_request_links: [["workspace_id", "client_id"], ["client_id"]],
+  task_assignment_history: [["workspace_id", "task_id", "user_id"], ["task_id", "user_id"]],
+};
 export const WORKSPACE_TABLES = [
   "agency_records", "staff_invitations", "agency_customer_invitations", "agency_email_settings",
   "agency_private_settings", "auth_security_audit", "agency_remote_work_settings", "agency_remote_work_profiles",
@@ -278,6 +293,24 @@ ${WORKSPACE_TABLES.map((table) => `    select ${quote(table)} as name, true as h
     left join pg_indexes i on i.schemaname = 'public' and i.indexname = e.name
     group by e.name
   ) rules
+` : ""}${list.some((item) => item.name === WORKSPACE_KEYS_MIGRATION) ? `  union all
+  select 30, case when count(*) = 0 then 'PASS the ${Object.keys(WORKSPACE_KEYS).length} tables have their per-workspace primary keys, and their old keys as unique rules'
+    else 'FAIL keys not as expected: ' || string_agg(name, ', ' order by name) end
+  from (
+${Object.entries(WORKSPACE_KEYS).map(([table, [primary, old]]) => `    select ${quote(table)} as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.${table}'::regclass and contype = 'p')), '') <> ${quote(`PRIMARY KEY (${primary.join(", ")})`)}
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.${table}'::regclass and conname = '${table}_old_key')), '') <> ${quote(`UNIQUE (${old.join(", ")})`)}`).join("\n    union all\n")}
+  ) wrong
+` : ""}${list.some((item) => item.name === WORKSPACE_ROLES_MIGRATION) ? `  union all
+  select 31, case
+    when (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') not in ('active', 'trial')
+      then 'FAIL workspace 1 is ' || (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') || ': everyone in it would be shut out once the access rules check the workspace'
+    when not exists (select 1 from pg_trigger where tgname = 'workspaces_protect_workspace_one' and tgenabled <> 'D')
+      then 'FAIL workspace 1 is not protected from being suspended or closed by accident'
+    when to_regclass('public.workspace_members_one_customer_owner_per_client') is null
+      then 'FAIL workspace_members has no one-owner-per-client rule'
+    when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('is_active_agency_member', 'is_agency_admin', 'is_active_agency_staff', 'is_active_agency_customer', 'current_portal_client_id', 'is_active_portal_client_owner') and prosrc like '%workspace_members%') <> 6
+      then 'FAIL not every old role check reads workspace 1''s membership'
+    else 'PASS the role checks read workspace 1''s membership; workspace 1 is ' || (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') || ' and protected; one owner per client in workspace_members' end
 ` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'

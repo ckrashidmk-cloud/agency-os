@@ -31,8 +31,8 @@ checks(n, result) as (
   select 1, case when (select label from marker) = 'agency-os-test' then 'PASS' else 'FAIL' end
     || ' this is the test copy (marker made ' || coalesce((select created_at::date::text from marker), '?') || ')'
   union all
-  select 2, case when (select migrations from marker) = array['20261015000000_independent_auth_and_data.sql', '20261016000000_auth_controls_and_verified_access.sql', '20261017000000_user_account_settings.sql', '20261017120000_email_configuration.sql', '20261018000000_remote_staff_management.sql', '20261115000000_customer_portal_release_1.sql', '20261115100000_email_activity.sql', '20261223000000_restrict_financial_records.sql', '20261224000000_restrict_service_and_timelog_writes.sql', '20261225000000_content_post_rules.sql', '20261226000000_lock_approved_posts.sql', '20261227000000_approval_log_task_media_rules.sql', '20261228000000_client_project_staff_limits.sql', '20261228100000_portal_posts.sql', '20261229000000_client_approved_changes.sql', '20261230000000_client_decision_lifecycle.sql', '20261231000000_schema_check.sql', '20270101000000_project_currency.sql', '20270102000000_proposal_numbers.sql', '20270103000000_proposal_number_padding.sql', '20270104000000_agency_private_settings.sql', '20270105000000_admin_only_project_create.sql', '20270106000000_invoice_numbers.sql', '20270107000000_invoice_payments.sql', '20270108000000_invoice_payments_fix.sql', '20270109000000_recurring_and_service_rates.sql', '20270110000000_payroll.sql', '20270111000000_private_files.sql', '20270112000000_leads.sql', '20270113000000_request_links.sql', '20270114000000_recurring_expenses.sql', '20270115000000_posts_branding_invoiced_time.sql', '20270116000000_notifications.sql', '20270117000000_client_requests.sql', '20270118000000_one_timer_per_person.sql', '20270119000000_task_approval.sql', '20270120000000_backups.sql', '20270121000000_workspaces.sql', '20270122000000_workspace_columns.sql', '20270123000000_workspace_unique_rules.sql']::text[]
-    then 'PASS' else 'FAIL' end || ' setup used the current 40 migrations (last 20270123000000_workspace_unique_rules.sql)'
+  select 2, case when (select migrations from marker) = array['20261015000000_independent_auth_and_data.sql', '20261016000000_auth_controls_and_verified_access.sql', '20261017000000_user_account_settings.sql', '20261017120000_email_configuration.sql', '20261018000000_remote_staff_management.sql', '20261115000000_customer_portal_release_1.sql', '20261115100000_email_activity.sql', '20261223000000_restrict_financial_records.sql', '20261224000000_restrict_service_and_timelog_writes.sql', '20261225000000_content_post_rules.sql', '20261226000000_lock_approved_posts.sql', '20261227000000_approval_log_task_media_rules.sql', '20261228000000_client_project_staff_limits.sql', '20261228100000_portal_posts.sql', '20261229000000_client_approved_changes.sql', '20261230000000_client_decision_lifecycle.sql', '20261231000000_schema_check.sql', '20270101000000_project_currency.sql', '20270102000000_proposal_numbers.sql', '20270103000000_proposal_number_padding.sql', '20270104000000_agency_private_settings.sql', '20270105000000_admin_only_project_create.sql', '20270106000000_invoice_numbers.sql', '20270107000000_invoice_payments.sql', '20270108000000_invoice_payments_fix.sql', '20270109000000_recurring_and_service_rates.sql', '20270110000000_payroll.sql', '20270111000000_private_files.sql', '20270112000000_leads.sql', '20270113000000_request_links.sql', '20270114000000_recurring_expenses.sql', '20270115000000_posts_branding_invoiced_time.sql', '20270116000000_notifications.sql', '20270117000000_client_requests.sql', '20270118000000_one_timer_per_person.sql', '20270119000000_task_approval.sql', '20270120000000_backups.sql', '20270121000000_workspaces.sql', '20270122000000_workspace_columns.sql', '20270123000000_workspace_unique_rules.sql', '20270124000000_workspace_keys.sql', '20270125000000_workspace_roles.sql']::text[]
+    then 'PASS' else 'FAIL' end || ' setup used the current 42 migrations (last 20270125000000_workspace_roles.sql)'
   union all
   select 3, case when count(*) = 0 then 'PASS every one of the 26 tables exists'
     else 'FAIL missing tables: ' || string_agg(name, ', ') end
@@ -140,6 +140,51 @@ checks(n, result) as (
     left join pg_indexes i on i.schemaname = 'public' and i.indexname = e.name
     group by e.name
   ) rules
+  union all
+  select 30, case when count(*) = 0 then 'PASS the 10 tables have their per-workspace primary keys, and their old keys as unique rules'
+    else 'FAIL keys not as expected: ' || string_agg(name, ', ' order by name) end
+  from (
+    select 'agency_records' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_records'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, entity, record_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_records'::regclass and conname = 'agency_records_old_key')), '') <> 'UNIQUE (entity, record_id)'
+    union all
+    select 'agency_email_settings' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_email_settings'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_email_settings'::regclass and conname = 'agency_email_settings_old_key')), '') <> 'UNIQUE (id)'
+    union all
+    select 'agency_private_settings' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_private_settings'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_private_settings'::regclass and conname = 'agency_private_settings_old_key')), '') <> 'UNIQUE (id)'
+    union all
+    select 'agency_remote_work_settings' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_remote_work_settings'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_remote_work_settings'::regclass and conname = 'agency_remote_work_settings_old_key')), '') <> 'UNIQUE (id)'
+    union all
+    select 'agency_number_sequences' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_number_sequences'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, kind, year)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_number_sequences'::regclass and conname = 'agency_number_sequences_old_key')), '') <> 'UNIQUE (kind, year)'
+    union all
+    select 'agency_staff_availability' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_staff_availability'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, staff_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_staff_availability'::regclass and conname = 'agency_staff_availability_old_key')), '') <> 'UNIQUE (staff_id)'
+    union all
+    select 'agency_remote_work_profiles' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_remote_work_profiles'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, staff_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.agency_remote_work_profiles'::regclass and conname = 'agency_remote_work_profiles_old_key')), '') <> 'UNIQUE (staff_id)'
+    union all
+    select 'notification_settings' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.notification_settings'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, user_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.notification_settings'::regclass and conname = 'notification_settings_old_key')), '') <> 'UNIQUE (user_id)'
+    union all
+    select 'client_request_links' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.client_request_links'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, client_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.client_request_links'::regclass and conname = 'client_request_links_old_key')), '') <> 'UNIQUE (client_id)'
+    union all
+    select 'task_assignment_history' as name where coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.task_assignment_history'::regclass and contype = 'p')), '') <> 'PRIMARY KEY (workspace_id, task_id, user_id)'
+       or coalesce(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.task_assignment_history'::regclass and conname = 'task_assignment_history_old_key')), '') <> 'UNIQUE (task_id, user_id)'
+  ) wrong
+  union all
+  select 31, case
+    when (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') not in ('active', 'trial')
+      then 'FAIL workspace 1 is ' || (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') || ': everyone in it would be shut out once the access rules check the workspace'
+    when not exists (select 1 from pg_trigger where tgname = 'workspaces_protect_workspace_one' and tgenabled <> 'D')
+      then 'FAIL workspace 1 is not protected from being suspended or closed by accident'
+    when to_regclass('public.workspace_members_one_customer_owner_per_client') is null
+      then 'FAIL workspace_members has no one-owner-per-client rule'
+    when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('is_active_agency_member', 'is_agency_admin', 'is_active_agency_staff', 'is_active_agency_customer', 'current_portal_client_id', 'is_active_portal_client_owner') and prosrc like '%workspace_members%') <> 6
+      then 'FAIL not every old role check reads workspace 1''s membership'
+    else 'PASS the role checks read workspace 1''s membership; workspace 1 is ' || (select status from public.workspaces where id = '00000000-0000-0000-0000-000000000001') || ' and protected; one owner per client in workspace_members' end
   union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'
