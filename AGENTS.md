@@ -42,6 +42,17 @@
    `can_read_record(entity, record_id)`, stay as they are. Step 7 of
    `docs/workspaces-plan.md` follows this; `supabase/test-copy/check.sql` line 32 fails a
    rule that does not.
+8. **Every access rule checks the row's workspace.** Since step 7 of
+   `docs/workspaces-plan.md`, a rule on a table with `workspace_id` compares it with the
+   signed-in person's own list for the role it needs, as `(select …)`:
+   `workspace_id = any ((select my_staff_workspace_ids())::uuid[])` (also
+   `my_admin_…`, `my_customer_…`, `my_workspace_ids`), and every save also needs
+   `my_writable_workspace_ids()`. Never use the workspace 1 checks (`is_agency_admin()`
+   and the others of rule 7) in a new rule. A new table or rule needs a two-workspace test
+   and an entry in the catalog check in `src/lib/workspaceRulesDb.test.js`, and its rights
+   in `TABLE_RIGHTS` (`scripts/testCopy.mjs`); without them the tests fail. New tables and
+   functions get no rights for `anon` or `authenticated` automatically (step 0b): state
+   each grant.
 
 ## Before handing work back
 

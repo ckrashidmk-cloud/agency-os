@@ -1,8 +1,8 @@
 # Workspaces plan: one shared app for many agencies
 
 Status: **approved in direction** (2026-12-29). Steps 1 to 4 are built and live (2026-12-31).
-Steps 5 and 6, and the access-rule speed change, are built on `feature/workspaces-3` and not
-run yet (7.5).
+Steps 5 and 6, and the access-rule speed change, are live (2027-01-01, 7.5). Steps 0b and 7
+are built on `feature/workspaces-4` and not run yet (7.6).
 Written against
 `main` at e5462ff (36 migrations, the last being `20270119000000_task_approval.sql`).
 
@@ -331,14 +331,14 @@ runs on the live database.
 | # | Step | Risk | Test | Undo |
 |---|---|---|---|---|
 | 0 | Backup download, restore script, test copy | 🟢 | restore sample data, counts and totals match | — |
-| 0b | Remove the automatic rights on live that the migrations never granted (see 4.1). One migration, run on the test project first | 🟡 | on the test project with live's rights copied in: the rights listing matches the migrations exactly, every role test and the app check with each role pass | grant back the removed rights (listed in the migration) |
+| 0b built, not run yet | Remove the automatic rights on live that the migrations never granted (see 4.1). One migration, run on the test project first | 🟡 | on the test project with live's rights copied in: the rights listing matches the migrations exactly, every role test and the app check with each role pass | grant back the removed rights (listed in the migration) |
 | 1 | Create `workspaces`, `workspace_members`, `platform_owners`, `platform_audit`, `workspace_domains`, `support_access`. Make workspace 1 with the name from today's settings and `app.pumpk.media` as its address (data, not code). Copy each person's role/status into membership of workspace 1 | 🟢 | the new tables match `agency_profiles` exactly; nothing in the app changes | drop the new tables |
 | 2 | Add the `is_workspace_…(ws)`, `my_workspace_ids()`, `workspace_writable(ws)` and `is_platform_owner()` helpers (unused) | 🟢 | two-workspace database tests of the helpers only | drop the functions |
 | 3 live | Add `workspace_id` (default workspace 1, not empty) to every table marked "add `workspace_id`" or "one row per workspace" in 3.1 | 🟡 | every row has workspace 1; old pages still save | drop the columns |
 | 4 live | Make every unique rule per workspace (3.2): build new indexes alongside, then drop the old | 🟡 | duplicate invoice numbers refused within a workspace, allowed across two | recreate the old indexes. **Only while workspace 1 is the only one with data** |
-| 5 built, not run yet | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
-| 6 built, not run yet | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
-| 7 | Rewrite all 49 access rules to "member of this row's workspace", using `my_workspace_ids()` once per query, and `workspace_writable` on every save | 🔴 | the attack tests (section 5), on PGlite **and** on the test project; the speed test (5.4) | restore the previous rules (kept in the migration) |
+| 5 live | Change the key of `agency_records` to `(workspace_id, entity, record_id)` and of the settings and sequence tables | 🔴 | the full suite and every database test; record counts before and after | restore the old key. **Only while workspace 1 is the only one with data** |
+| 6 live | Make the old role checks read membership (still meaning workspace 1) | 🟡 | the full suite unchanged; every role test passes | restore the old function bodies |
+| 7 built, not run yet | Rewrite all 49 access rules to "member of this row's workspace", using `my_workspace_ids()` once per query, and `workspace_writable` on every save | 🔴 | the attack tests (section 5), on PGlite **and** on the test project; the speed test (5.4) | restore the previous rules (kept in the migration) |
 | 8 | Make all 141 functions and their triggers stay inside the row's workspace, area by area (timer, tasks, money, portal, posts, requests, leads, notifications, people), **one migration per area**. The timer keeps its across-agencies rule with the privacy rule (D3); people lose the admin's power to change identity (rule 9) | 🔴 | per area: the attack tests for that area | each area's migration restores the previous bodies |
 | 9 | Storage: new `w/<workspace>/…` paths and rules; old paths = workspace 1 | 🔴 | open, upload and delete files across two workspaces; every file in the backup list still opens | restore the previous storage rules |
 | 10 | Edge Functions check membership, use the workspace's settings, never reveal existing accounts, refuse online payment outside workspace 1 | 🔴 | the function tests, plus invitations and request links across two workspaces, called directly on the test project | deploy the previous versions |
@@ -554,9 +554,9 @@ Steps 1 and 2 were built with only four tables (`workspaces`, `workspace_members
 | `workspace_domains` | which address opens which workspace | step 11, before the app reads the workspace from the address |
 | `app.pumpk.media` as workspace 1's address (D12) | a row in `workspace_domains`, data not code | step 11, with `workspace_domains` |
 | `support_access` | the agency admin's time-limited grant of read-only support access, and its log (D9) | step 13, with the console |
-| `my_workspace_ids()` | the person's workspace ids, checked once per query by the access rules | step 7, before the access rules are rewritten |
-| `workspace_writable(ws)` | false when `read_only` (and when `closed`, `suspended` or `pending_approval`); every save rule requires it (D7) | step 7, in the same migration as the rules that use it |
-| `is_platform_owner()` | in `platform_owners` **and** signed in with two-step login (`aal2`) | step 13, with the console |
+| `my_workspace_ids()` | the person's workspace ids, checked once per query by the access rules | **built in step 7** (7.6) |
+| `workspace_writable(ws)` | false when `read_only` (and when `closed`, `suspended` or `pending_approval`); every save rule requires it (D7) | **built in step 7** (7.6), with the list form `my_writable_workspace_ids()` the rules use |
+| `is_platform_owner()` | in `platform_owners` **and** signed in with two-step login (`aal2`) | **built in step 7** (7.6); used by the console in step 13 |
 
 **The workspace name must follow the agency's own Settings.** Today `workspaces.name` is a
 copy taken once, from the oldest `WorkspaceSettings` record, when the migration runs.
@@ -619,7 +619,7 @@ that check `is_workspace_admin` (or the platform owner), never by granting the c
   functions do not know about workspaces yet. Only the server can save in another
   workspace before step 7, and nothing does.
 
-### 7.5 Steps 5 and 6 as built (on `feature/workspaces-3`)
+### 7.5 Steps 5 and 6 as built (live 2027-01-01)
 
 `20270124000000_workspace_keys.sql` (step 5) and `20270125000000_workspace_roles.sql`
 (step 6). Tests: `src/lib/workspaceKeysRolesDb.test.js`.
@@ -697,7 +697,62 @@ From now on every access rule must write no-argument role checks as `(select …
 `workspace_id = any ((select public.my_workspace_ids()))` and `(select …)` for every other
 no-argument check, and `check.sql` line 32 fails any rule that does not.
 
-### 7.6 Not covered yet
+### 7.6 Steps 0b and 7 as built (on `feature/workspaces-4`)
+
+`20270127000000_table_rights.sql` (step 0b) and `20270128000000_workspace_rules.sql`
+(step 7). Tests: `src/lib/tableRightsDb.test.js`, `src/lib/workspaceRulesDb.test.js`
+(with `src/test/twoAgencies.js`). Test-copy check lines 33 and 34.
+
+**Step 0b, rights.** On every table and sequence in public, `anon`, `authenticated` and
+`PUBLIC` hold exactly the list in the migration (the same list is `TABLE_RIGHTS` in
+`scripts/testCopy.mjs`), column rights included; everything else is taken away,
+TRUNCATE, REFERENCES and TRIGGER included. On live that removes the extra rights on
+`agency_profiles`, `agency_records`, `staff_invitations`, `stripe_webhook_events` and the
+sequence `task_stage_events_id_seq`; on the test project it changes nothing. New tables,
+sequences and functions made by `postgres` get no rights for `anon` or `authenticated`,
+and new functions no "everyone may run it" right. It stops and changes nothing if public
+has a table it does not know. Rights on existing functions are not changed. Not possible
+from the SQL Editor: the automatic rights of objects made by `supabase_admin` (Supabase's
+own), which the migrations never create.
+
+**Step 7, rules.** Helpers, all per workspace and once per query: `my_workspace_ids()`,
+`my_staff_workspace_ids()`, `my_admin_workspace_ids()`, `my_customer_workspace_ids()`,
+`my_writable_workspace_ids()` (active or trial), `my_joined_workspace_ids()` (any
+membership status: own notifications only), `my_workspace_roles()`, `my_portal_clients()`,
+`my_owned_portal_clients()`, `my_admin_people_ids(ws)`, plus `workspace_writable(ws)` and
+`is_platform_owner()`. For workspace 1 they also need the agency_profiles match of step 6.
+All 38 rules in public were rewritten (36 changed, the two "own" rules of
+`workspace_members` and `workspaces` checked and left).
+
+| What | Rule now |
+|---|---|
+| business rows (`agency_records` and the 16 tables with `workspace_id`) | the row's `workspace_id` is in my list for the role; saves also need it writable |
+| helpers that look up another record by id (assigned project/client, post client, lead activity, post media, reviewer unchanged, manager of) | that part of the rule also needs `workspace_id = workspace 1` until step 8 makes the helper workspace-aware. So in another workspace, staff see their own tasks, time, leads and payslips, but not assigned projects or clients, lead activity, or a manager's view, until step 8 |
+| customers | the client is the one of their membership in that workspace (`my_portal_clients()`) |
+| people (`agency_profiles`, `user_account_profiles`) | self, or an admin of a workspace the person has a membership in. Changing roles: workspace 1's admins only, for workspace 1's people |
+| `auth_security_settings`, `backup_runs` | workspace 1's admins only (no real workspace yet; `backup_runs.workspace_id` is the text label `default`) |
+| own notifications and their settings | mine, in a workspace where I have a membership of any status (as before: an inactive person still reads their own) |
+| platform owner | nothing: no rule names it |
+
+**The lock stays.** `workspace_row_guard()` still refuses browser saves outside workspace 1
+(also inside the functions they call). New: they also need workspace 1 to be writable, so
+read-only covers the database functions too. **Removing the lock (after steps 8 to 11):**
+one migration replaces the browser part of `workspace_row_guard()` with "the row's
+workspace is writable and I am a member of it" (or drops that part, since every rule and
+every function then checks it), keeping "a saved row never moves" for good.
+
+**One change for workspace 1, on purpose:** an admin no longer reads the account profile of
+someone removed from `agency_profiles` (no membership is left). Everything else every kind
+of person sees and saves in workspace 1 is exactly as before (tested).
+
+**Speed** (PGlite, 100,002 records in 20 agencies): the main lists (tasks, invoices, time
+entries, dashboard) for an admin and for staff took 5 to 13 ms, against 5 to 12 ms for the
+same lists with one agency; the membership check ran a few times per query, not per row.
+
+**Storage** is not changed (step 9). Its rules call the workspace 1 checks, so a member of
+another workspace only gets nothing from storage (tested).
+
+### 7.7 Not covered yet
 
 - Billing for plans (charging agencies), beyond storing the plan and trial dates.
 - Per-workspace storage and email limits.

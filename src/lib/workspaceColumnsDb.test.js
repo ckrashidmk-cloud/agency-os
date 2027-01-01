@@ -254,6 +254,9 @@ describe("two workspaces: rules per workspace, and the browser kept to workspace
     await as(db, null);
     await db.query("insert into public.agency_records (workspace_id, entity, record_id, payload) values ($1, 'Client', 'b-client', '{\"id\":\"b-client\",\"company_name\":\"B Co\"}')", [WS2]);
     await db.query("insert into public.notifications (workspace_id, recipient_id, kind, record_entity, record_id, title) values ($1, $2, 'task_assigned', 'Task', 'tb', 'In B')", [WS2, ids.staff]);
+    // Since step 7 the rules refuse a non-member by themselves; as members of B, the rules
+    // would let them, and the lock still refuses.
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role, status) values ($1, $2, 'admin', 'active'), ($1, $3, 'user', 'active')", [WS2, ids.admin, ids.staff]);
     await as(db, ids.admin);
     expect((await attempt(db, "update public.agency_records set payload = payload || '{\"company_name\":\"Changed\"}' where entity = 'Client' and record_id = 'b-client'")).error).toMatch(/only in workspace 1/);
     expect((await attempt(db, "delete from public.agency_records where entity = 'Client' and record_id = 'b-client'")).error).toMatch(/only in workspace 1/);
@@ -261,6 +264,8 @@ describe("two workspaces: rules per workspace, and the browser kept to workspace
     expect((await attempt(db, "update public.notifications set read_at = now() where record_id = 'tb'")).error).toMatch(/only in workspace 1/);
     expect(await query(db, "select payload ->> 'company_name' as name from public.agency_records where entity = 'Client' and record_id = 'b-client'")).toEqual([{ name: "B Co" }]);
     expect(await query(db, "select read_at from public.notifications where record_id = 'tb'")).toEqual([{ read_at: null }]);
+    await as(db, null);
+    await db.query("delete from public.workspace_members where workspace_id = $1 and user_id = any($2)", [WS2, [ids.admin, ids.staff]]);
   });
 
   it("database functions a browser user calls are refused too; the server is not", async () => {

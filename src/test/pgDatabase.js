@@ -34,23 +34,43 @@ create function storage.filename(name text) returns text language sql immutable 
   select (string_to_array(name, '/'))[array_length(string_to_array(name, '/'), 1)] $$;
 create function storage.extension(name text) returns text language sql immutable as $$ select split_part(storage.filename(name), '.', 2) $$;
 grant execute on all functions in schema storage to anon, authenticated, service_role;
--- Supabase's default privileges for new public objects.
+`;
+
+// Supabase's automatic rights on new public objects, as the live project gives them.
+// The test project gives them only to service_role (scripts/testCopy.mjs).
+const AUTOMATIC_RIGHTS = {
+  live: `
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-`;
+`,
+  test: `
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant execute on functions to service_role;
+`,
+};
 
-/** A new, empty Supabase project: auth and storage stand-ins, no migrations. */
-export async function supabaseDatabase() {
+/**
+ * A new, empty Supabase project: auth and storage stand-ins, no migrations.
+ * `start`: "live" (default) gives anon and authenticated automatic rights on new tables,
+ * functions and sequences, as the live project does; "test" gives them only to
+ * service_role, as the test project does.
+ */
+export async function supabaseDatabase({ start = "live" } = {}) {
   const db = new PGlite({ extensions: { pgcrypto } });
-  await db.exec(SUPABASE_STANDINS);
+  await db.exec(SUPABASE_STANDINS + AUTOMATIC_RIGHTS[start]);
   return db;
 }
 
-/** Postgres with every migration in supabase/migrations applied, in order. */
-export async function migratedDatabase() {
-  const db = await supabaseDatabase();
-  for (const name of readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql")).sort()) {
+/** The migration files, oldest first. */
+export const migrationNames = () => readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql")).sort();
+
+/** Postgres with every migration in supabase/migrations applied, in order (up to `until`, not included). */
+export async function migratedDatabase({ start = "live", until } = {}) {
+  const db = await supabaseDatabase({ start });
+  for (const name of migrationNames()) {
+    if (until && name >= until) break;
     try {
       await db.exec(readFileSync(resolve(MIGRATIONS_DIR, name), "utf8"));
     } catch (error) {

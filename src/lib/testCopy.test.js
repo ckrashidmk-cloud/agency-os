@@ -372,6 +372,58 @@ describe("on a new, empty test project", () => {
   });
 });
 
+describe("check.sql lines 33 and 34 (steps 0b and 7)", () => {
+  // No logins or sample data here: only the lines these tests change are read.
+  let db;
+  beforeAll(async () => {
+    db = await supabaseDatabase();
+    const error = await run(db, SETUP);
+    if (error) throw new Error(`setup.sql failed: ${error}`);
+  }, SLOW);
+
+  it("says FAIL for a right no migration grants, a missing right, or an automatic right", async () => {
+    await as(db, null);
+    const lines = async () => (await checkLines(db)).filter((text) => !text.startsWith("PASS") && !text.startsWith("INFO") && !/^FAIL login .* is missing$/.test(text));
+    expect(await lines()).toEqual([]);
+    await db.exec(`grant truncate on public.agency_records to authenticated; grant select on public.stripe_webhook_events to anon;
+      revoke select on public.task_stage_events from authenticated;
+      alter default privileges in schema public grant select on tables to anon;`);
+    try {
+      const found = await lines();
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatch(/^FAIL rights not as the migrations grant: /);
+      for (const part of ["extra agency_records authenticated TRUNCATE", "extra stripe_webhook_events anon SELECT", "missing task_stage_events authenticated SELECT", "automatic r for anon"]) {
+        expect(found[0]).toContain(part);
+      }
+    } finally {
+      await db.exec(`revoke truncate on public.agency_records from authenticated; revoke select on public.stripe_webhook_events from anon;
+        grant select on public.task_stage_events to authenticated;
+        alter default privileges in schema public revoke select on tables from anon;`);
+    }
+    expect(await lines()).toEqual([]);
+  });
+
+  it("says FAIL for an access rule that still uses a workspace 1 role check, or a guard without the lock", async () => {
+    await as(db, null);
+    const lines = async () => (await checkLines(db)).filter((text) => !text.startsWith("PASS") && !text.startsWith("INFO") && !/^FAIL login .* is missing$/.test(text));
+    const [{ qual }] = (await db.query("select qual from pg_policies where policyname = 'staff_invitations_admin_read'")).rows;
+    await db.exec("alter policy staff_invitations_admin_read on public.staff_invitations using ((select is_agency_admin()))");
+    try {
+      expect(await lines()).toEqual(["FAIL access rules that still use the workspace 1 role checks: staff_invitations staff_invitations_admin_read"]);
+    } finally {
+      await db.exec(`alter policy staff_invitations_admin_read on public.staff_invitations using (${qual})`);
+    }
+    const [{ d }] = (await db.query("select pg_get_functiondef('public.workspace_row_guard()'::regprocedure) as d")).rows;
+    await db.exec(`create or replace function public.workspace_row_guard() returns trigger language plpgsql as $$ begin return new; end $$;`);
+    try {
+      expect(await lines()).toEqual(["FAIL the browser lock (workspace 1 only, and writable) is not in workspace_row_guard"]);
+    } finally {
+      await db.exec(d);
+    }
+    expect(await lines()).toEqual([]);
+  });
+});
+
 describe("on a new project that gives no automatic table access", () => {
   let db;
   beforeAll(async () => {

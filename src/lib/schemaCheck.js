@@ -233,6 +233,22 @@ export const REQUIRED_SCHEMA = {
   ],
   // 20270126000000_policy_speed.sql only rewrites access rules (same logic, calls as
   // (select …)) and creates nothing; supabase/test-copy/check.sql line 32 checks it.
+  // 20270127000000_table_rights.sql only changes rights and creates nothing;
+  // supabase/test-copy/check.sql line 33 checks it.
+  "20270128000000_workspace_rules.sql": [
+    "function:my_workspace_ids",
+    "function:my_staff_workspace_ids",
+    "function:my_admin_workspace_ids",
+    "function:my_customer_workspace_ids",
+    "function:my_writable_workspace_ids",
+    "function:my_joined_workspace_ids",
+    "function:my_workspace_roles",
+    "function:my_portal_clients",
+    "function:my_owned_portal_clients",
+    "function:my_admin_people_ids",
+    "function:workspace_writable",
+    "function:is_platform_owner",
+  ],
 };
 
 /** The migration that adds agency_missing_schema itself. */

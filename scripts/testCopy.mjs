@@ -62,6 +62,56 @@ export const WORKSPACE_KEYS_MIGRATION = "20270124000000_workspace_keys.sql";
 export const WORKSPACE_ROLES_MIGRATION = "20270125000000_workspace_roles.sql";
 // The speed migration: access rules call their no-argument role checks as (select …).
 export const POLICY_SPEED_MIGRATION = "20270126000000_policy_speed.sql";
+// Step 0b: what anon and authenticated may do on public, exactly (table, role, right; a
+// column right is "table.column").
+export const TABLE_RIGHTS_MIGRATION = "20270127000000_table_rights.sql";
+const columns = (table, right, names) => names.map((name) => `${table}.${name} authenticated ${right}`);
+export const TABLE_RIGHTS = [
+  "agency_customer_invitations authenticated SELECT",
+  "agency_email_activity authenticated SELECT",
+  "agency_private_settings authenticated INSERT",
+  "agency_private_settings authenticated SELECT",
+  "agency_private_settings authenticated UPDATE",
+  "agency_profiles authenticated SELECT",
+  "agency_profiles authenticated UPDATE",
+  "agency_records authenticated DELETE",
+  "agency_records authenticated INSERT",
+  "agency_records authenticated SELECT",
+  "agency_records authenticated UPDATE",
+  "agency_remote_work_profiles authenticated SELECT",
+  ...columns("agency_remote_work_profiles", "UPDATE", ["preferred_communication", "remote_location", "timezone", "updated_at", "working_days", "working_hours_end", "working_hours_start"]),
+  "agency_remote_work_settings authenticated SELECT",
+  ...columns("agency_remote_work_settings", "UPDATE", ["default_timezone", "default_work_arrangement", "default_working_days", "default_working_hours_end", "default_working_hours_start", "enabled", "updated_at", "updated_by"]),
+  "agency_staff_availability authenticated SELECT",
+  ...columns("agency_staff_availability", "UPDATE", ["availability"]),
+  "auth_security_audit authenticated SELECT",
+  "auth_security_settings authenticated SELECT",
+  "backup_runs authenticated SELECT",
+  "client_request_links authenticated SELECT",
+  "notification_settings authenticated INSERT",
+  "notification_settings authenticated SELECT",
+  ...columns("notification_settings", "UPDATE", ["off_kinds", "updated_at", "user_id"]),
+  "notifications authenticated SELECT",
+  ...columns("notifications", "UPDATE", ["read_at"]),
+  "staff_invitations authenticated SELECT",
+  "task_stage_events authenticated SELECT",
+  "user_account_profiles authenticated SELECT",
+  ...columns("user_account_profiles", "UPDATE", ["avatar_url", "display_name", "security_notifications_enabled", "username"]),
+  "workspace_members authenticated SELECT",
+  ...columns("workspaces", "SELECT", ["id", "name", "slug"]),
+].sort();
+// Step 7: every access rule in public checks the row's workspace.
+export const WORKSPACE_RULES_MIGRATION = "20270128000000_workspace_rules.sql";
+// The rights listing check.sql and the tests compare with TABLE_RIGHTS.
+export const RIGHTS_LISTING_SQL = `select c.relname || ' ' || coalesce(nullif(pg_get_userbyid(a.grantee), ''), 'PUBLIC') || ' ' || a.privilege_type as line
+    from pg_class c, aclexplode(c.relacl) a
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+      and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon', 'authenticated'))
+    union all
+    select c.relname || '.' || t.attname || ' ' || coalesce(nullif(pg_get_userbyid(a.grantee), ''), 'PUBLIC') || ' ' || a.privilege_type
+    from pg_class c join pg_attribute t on t.attrelid = c.oid, aclexplode(t.attacl) a
+    where c.relnamespace = 'public'::regnamespace and t.attacl is not null
+      and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon', 'authenticated'))`;
 // Step 5: each table's new primary key, and its old key, kept as the unique rule <table>_old_key.
 export const WORKSPACE_KEYS = {
   agency_records: [["workspace_id", "entity", "record_id"], ["entity", "record_id"]],
@@ -323,6 +373,31 @@ ${Object.entries(WORKSPACE_KEYS).map(([table, [primary, old]]) => `    select ${
       and regexp_replace(coalesce(qual, '') || ' ' || coalesce(with_check, ''), '\\( SELECT [a-z_.]+\\(\\) AS [a-z_]+\\)', '', 'g')
         ~ '(^|[^a-z_.])(auth\\.uid|is_agency_admin|is_active_agency_staff|is_active_agency_customer|is_active_agency_member|current_portal_client_id)\\(\\)'
   ) slow
+` : ""}${list.some((item) => item.name === TABLE_RIGHTS_MIGRATION) ? `  union all
+  select 33, case when count(*) = 0 then 'PASS anon and authenticated hold exactly the rights the migrations grant on public, and get none automatically'
+    else 'FAIL rights not as the migrations grant: ' || string_agg(name, ', ' order by name) end
+  from (
+    select 'extra ' || line as name from (${RIGHTS_LISTING_SQL}) r where line <> all (${textArray(TABLE_RIGHTS)})
+    union all
+    select 'missing ' || e.line from unnest(${textArray(TABLE_RIGHTS)}) as e(line)
+    where e.line not in (select line from (${RIGHTS_LISTING_SQL}) r)
+    union all
+    select 'automatic ' || d.defaclobjtype::text || ' for ' || coalesce(nullif(pg_get_userbyid(a.grantee), ''), 'PUBLIC')
+    from pg_default_acl d, aclexplode(d.defaclacl) a
+    where pg_get_userbyid(d.defaclrole) = current_user
+      and (pg_get_userbyid(a.grantee) in ('anon', 'authenticated') or (a.grantee = 0 and d.defaclobjtype = 'f'))
+  ) wrong
+` : ""}${list.some((item) => item.name === WORKSPACE_RULES_MIGRATION) ? `  union all
+  select 34, case
+    when to_regprocedure('public.my_workspace_ids()') is null then 'FAIL the workspace helpers are missing (my_workspace_ids)'
+    when exists (select 1 from pg_policies where schemaname = 'public'
+        and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ '(is_agency_admin|is_active_agency_staff|is_active_agency_customer|is_active_agency_member|current_portal_client_id|is_active_portal_client_owner)\\(')
+      then 'FAIL access rules that still use the workspace 1 role checks: ' || (select string_agg(tablename || ' ' || policyname, ', ' order by tablename, policyname) from pg_policies where schemaname = 'public'
+        and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ '(is_agency_admin|is_active_agency_staff|is_active_agency_customer|is_active_agency_member|current_portal_client_id|is_active_portal_client_owner)\\(')
+    when (select prosrc from pg_proc where oid = 'public.workspace_row_guard()'::regprocedure) not like '%workspace_one_only%'
+      or (select prosrc from pg_proc where oid = 'public.workspace_row_guard()'::regprocedure) not like '%workspace_read_only%'
+      then 'FAIL the browser lock (workspace 1 only, and writable) is not in workspace_row_guard'
+    else 'PASS every access rule checks the row''s workspace; browser saves still only in workspace 1, and only while it can be saved to' end
 ` : ""}  union all
   select 20, case when (select count(*) from auth.users where lower(email) not like '%@example.com') = 0
     then 'PASS every login is a test login (@example.com)'
