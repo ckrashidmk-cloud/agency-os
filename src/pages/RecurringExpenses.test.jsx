@@ -159,6 +159,20 @@ describe("recurring expenses page", () => {
     expect(expenses()).toHaveLength(0);
   });
 
+  it("on 2 January, a bill due in December and skipped today stays on the page as skipped; Undo brings it back", async () => {
+    vi.setSystemTime(new Date("2027-01-02T10:00:00+05:30"));
+    const user = userEvent.setup();
+    put("RecurringExpense", item({ first_due_date: "2026-12-29", tracking_from: "2026-12-01", repeat: "yearly" }));
+    renderAt("/recurring-expenses");
+    await user.click(await screen.findByRole("button", { name: /More actions for Office rent/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Skip this time" }));
+    expect(await screen.findByRole("region", { name: "Skipped this time" })).toHaveTextContent("Office rent");
+    expect(mocks.store["RecurringExpense:r1"]).toMatchObject({ skipped_periods: ["2026-12-29"], skipped_on: { "2026-12-29": "2027-01-02" } });
+    await user.click(screen.getByRole("button", { name: /^Undo skip: Office rent/ }));
+    expect(await screen.findByRole("region", { name: "Overdue" })).toHaveTextContent("Office rent");
+    expect(mocks.store["RecurringExpense:r1"]).toMatchObject({ skipped_periods: [], skipped_on: {} });
+  });
+
   it("salaries come from Payroll, read-only, with a link; says when they are not set up", async () => {
     renderAt("/recurring-expenses");
     const salaries = await screen.findByRole("region", { name: "Salaries" });

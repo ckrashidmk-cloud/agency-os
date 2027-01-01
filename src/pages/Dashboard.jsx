@@ -186,7 +186,7 @@ export default function Dashboard() {
   // Payslips and people without a login, for "Salaries due". Best effort, like the
   // schedules: they need the payroll database update, so never a load error.
   const [payroll, setPayroll] = useState(undefined);
-  const payrollReady = useMigrationReady(isAdmin ? user?.id : null, PAYROLL_MIGRATION).state === "ready";
+  const payrollReady = useMigrationReady(isAdmin ? user : null, PAYROLL_MIGRATION).state === "ready";
   useEffect(() => {
     if (!isAdmin || !payrollReady || !isModuleEnabled("payroll")) return undefined;
     let active = true;
@@ -198,7 +198,7 @@ export default function Dashboard() {
 
   // Leads, for follow-ups due. Best effort: they need the leads database update.
   const [leads, setLeads] = useState(undefined);
-  const leadsReady = useMigrationReady(user?.id, LEADS_MIGRATION).state === "ready";
+  const leadsReady = useMigrationReady(user, LEADS_MIGRATION).state === "ready";
   useEffect(() => {
     if (!leadsReady || !isModuleEnabled("leads")) return undefined;
     let active = true;
@@ -211,7 +211,7 @@ export default function Dashboard() {
   // Recurring expenses and the expenses that pay them, for "To pay this month" and
   // the bill reminders. Best effort: they need the database update.
   const [bills, setBills] = useState(undefined);
-  const billsReady = useMigrationReady(isAdmin ? user?.id : null, RECURRING_EXPENSE_MIGRATION).state === "ready";
+  const billsReady = useMigrationReady(isAdmin ? user : null, RECURRING_EXPENSE_MIGRATION).state === "ready";
   useEffect(() => {
     if (!isAdmin || !billsReady || !isModuleEnabled("financials")) return undefined;
     let active = true;

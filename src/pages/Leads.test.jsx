@@ -4,9 +4,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-const mocks = vi.hoisted(() => ({ store: {}, check: { status: "ok" }, user: { id: "admin-1", role: "admin" } }));
+const mocks = vi.hoisted(() => ({ store: {}, check: { status: "ok" }, checks: [], failUpdate: null, toast: null, user: { id: "admin-1", role: "admin" } }));
 vi.mock("@/lib/supabaseClient", () => ({ supabase: { rpc: vi.fn() }, isDevelopmentAuthBypass: false, isSupabaseConfigured: true }));
-vi.mock("@/lib/schemaCheck", async (original) => ({ ...(await original()), checkSchemaOnce: async () => mocks.check }));
+vi.mock("@/lib/schemaCheck", async (original) => ({ ...(await original()), checkSchemaOnce: async (userId) => { mocks.checks.push(userId); return mocks.check; } }));
 vi.mock("@/lib/dataClient", () => {
   const key = (name, id) => `${name}:${id}`;
   const rows = (name) => Object.entries(mocks.store).filter(([k]) => k.startsWith(`${name}:`)).map(([, v]) => v);
@@ -19,7 +19,7 @@ vi.mock("@/lib/dataClient", () => {
       mocks.store[key(name, id)] = { created_date: "2026-12-25T06:00:00Z", ...data, id };
       return mocks.store[key(name, id)];
     },
-    update: async (id, patch) => { mocks.store[key(name, id)] = { ...mocks.store[key(name, id)], ...patch }; return mocks.store[key(name, id)]; },
+    update: async (id, patch) => { if (mocks.failUpdate) throw mocks.failUpdate; mocks.store[key(name, id)] = { ...mocks.store[key(name, id)], ...patch }; return mocks.store[key(name, id)]; },
     delete: async (id) => { delete mocks.store[key(name, id)]; },
   });
   return { db: { entities: new Proxy({}, { get: (_t, name) => entity(String(name)) }) } };
@@ -30,7 +30,7 @@ vi.mock("@/hooks/useLookups", () => ({ useLookups: () => ({
   userMap: { "admin-1": { full_name: "Owner" }, u1: { full_name: "Anu" }, u2: { full_name: "Bala" } },
   clients: [{ id: "c1", company_name: "Kochi Foods", phone: "9847012345" }], services: [{ id: "s1", name: "Logo design" }], loaded: true,
 }) }));
-vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: (...args) => mocks.toast?.(...args) }) }));
 
 import Leads from "./Leads";
 import { todayISO } from "@/lib/format";
@@ -42,11 +42,47 @@ beforeEach(() => {
   window.__AGENCY_OS_SETTINGS__ = { default_currency: "INR", timezone: "Asia/Kolkata" };
   window.localStorage.clear();
   mocks.check = { status: "ok" };
+  mocks.checks = [];
+  mocks.failUpdate = null;
+  mocks.toast = vi.fn();
   mocks.user = { id: "admin-1", role: "admin" };
   mocks.store = {
     "Lead:L1": { id: "L1", name: "Ravi", company: "Ravi Traders", phone: "9847012345", stage: "contacted", source: "instagram", owner_id: "u1", helper_ids: ["u2"], next_follow_up: "2026-12-01", created_date: "2026-11-20" },
     "LeadValue:L1": { id: "L1", lead_id: "L1", owner_id: "u1", amount: 40000, currency: "INR" },
   };
+});
+
+describe("Leads: the database check", () => {
+  it("admin: the check runs; when it cannot run, the page says so", async () => {
+    mocks.check = { status: "unknown" };
+    renderAt();
+    expect(await screen.findByText("The database could not be checked")).toBeInTheDocument();
+    expect(mocks.checks).toEqual(["admin-1"]);
+  });
+
+  it("staff: the check (admins only) is never called, and the page opens normally", async () => {
+    // What staff got before: the check is refused (403), so it "could not be checked".
+    mocks.check = { status: "unknown" };
+    mocks.user = { id: "u1", role: "user" };
+    renderAt();
+    expect(await screen.findByLabelText("Leads board")).toBeInTheDocument();
+    expect(screen.queryByText("The database could not be checked")).toBeNull();
+    expect(mocks.checks).toEqual([]);
+  });
+
+  it("staff: a save that fails shows its error", async () => {
+    const user = userEvent.setup();
+    mocks.user = { id: "u1", role: "user" };
+    mocks.failUpdate = new Error("Could not find the table 'public.agency_records'");
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "More actions for Ravi" }));
+    const items = await screen.findAllByRole("menuitem", { name: /^Move to / });
+    await user.click(items.find((item) => !/Lost|Won/.test(item.textContent)));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "The lead could not be moved", description: "Could not find the table 'public.agency_records'", variant: "destructive",
+    })));
+    expect(mocks.checks).toEqual([]);
+  });
 });
 
 describe("Leads", () => {

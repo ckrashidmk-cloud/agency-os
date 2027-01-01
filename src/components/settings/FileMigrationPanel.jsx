@@ -37,7 +37,7 @@ export async function loadFileLists() {
 export default function FileMigrationPanel({ loadLists = loadFileLists }) {
   const { user } = useAuth();
   const { reloadSettings } = useWorkspaceSettings();
-  const migration = useMigrationReady(user?.id, PRIVATE_FILES_MIGRATION);
+  const migration = useMigrationReady(user, PRIVATE_FILES_MIGRATION);
   const [lists, setLists] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");

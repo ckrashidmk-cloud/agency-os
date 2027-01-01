@@ -99,7 +99,7 @@ export default function RecurringInvoices() {
   const { user } = useAuth();
   const lookups = useLookups();
   const { toast } = useToast();
-  const { state, recheck } = useMigrationReady(user?.id, RECURRING_MIGRATION);
+  const { state, recheck } = useMigrationReady(user, RECURRING_MIGRATION);
   const [schedules, setSchedules] = useState([]);
   const [drafts, setDrafts] = useState([]);
   const [loading, setLoading] = useState(true);

@@ -11,10 +11,13 @@ export function createFakeSupabase() {
     account: { username: "asha", display_name: "Asha", avatar_url: "" },
     // Set to an Error to make the next server calls fail (a lost connection).
     networkError: null,
+    // Or only these calls fail that way: "getUser", "authSettings", "agency_profiles", "user_account_profiles".
+    downFor: [],
     calls: { getUser: 0, authSettings: 0, agency_profiles: 0, user_account_profiles: 0, workspaceSettings: 0 },
     listeners: [],
   };
   const total = () => Object.values(state.calls).reduce((sum, value) => sum + value, 0);
+  const down = (name) => Boolean(state.networkError) || (state.downFor || []).includes(name);
   const emit = (event, session = state.session) => state.listeners.forEach((listener) => listener(event, session));
 
   const table = (name) => {
@@ -22,7 +25,7 @@ export function createFakeSupabase() {
       if (name === "agency_profiles") state.calls.agency_profiles += 1;
       if (name === "user_account_profiles") state.calls.user_account_profiles += 1;
       if (name === "agency_records") state.calls.workspaceSettings += 1;
-      if (state.networkError) return { data: null, error: { message: "Failed to fetch", code: "" } };
+      if (down(name)) return { data: null, error: { message: "TypeError: Failed to fetch", details: "", hint: "", code: "" } };
       if (name === "agency_profiles") return { data: state.profile, error: null };
       if (name === "user_account_profiles") return { data: state.account, error: null };
       return { data: { record_id: "ws", payload: { workspace_name: "Pumpkin" } }, error: null };
@@ -40,7 +43,7 @@ export function createFakeSupabase() {
       getSession: async () => ({ data: { session: state.session }, error: null }),
       getUser: async () => {
         state.calls.getUser += 1;
-        if (state.networkError) return { data: { user: null }, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", status: 0 }) };
+        if (down("getUser")) return { data: { user: null }, error: Object.assign(new Error("Failed to fetch"), { name: "AuthRetryableFetchError", status: 0 }) };
         return { data: { user: state.session ? state.authUser : null }, error: null };
       },
       onAuthStateChange: (callback) => {
@@ -54,7 +57,7 @@ export function createFakeSupabase() {
     functions: {
       invoke: async () => {
         state.calls.authSettings += 1;
-        if (state.networkError) return { data: null, error: new Error("Failed to send a request to the Edge Function") };
+        if (down("authSettings")) return { data: null, error: Object.assign(new Error("Failed to send a request to the Edge Function"), { name: "FunctionsFetchError" }) };
         return { data: { settings: { email_password_enabled: true, google_login_enabled: true, email_verification_required: false }, providers: { email: true, google: true } }, error: null };
       },
     },

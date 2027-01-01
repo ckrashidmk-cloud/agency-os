@@ -34,6 +34,18 @@ export function accessDenied(message) {
 /** True when the error means access was refused, not that the check failed. */
 export const isAccessDenied = (error) => Boolean(error?.accessDenied);
 
+// The server could not be reached (no connection, a dropped request): not an answer.
+const NETWORK_NAMES = new Set(["AuthRetryableFetchError", "FunctionsFetchError"]);
+const NETWORK_MESSAGE = /failed to fetch|networkerror|network request failed|load failed|fetch failed|failed to send a request|internet connection/i;
+
+/** True when the check could not reach the server, so it says nothing about the person. */
+export const isNetworkError = (error) => Boolean(error) && !isAccessDenied(error) && (
+  error.network === true
+  || NETWORK_NAMES.has(error.name)
+  || NETWORK_MESSAGE.test(String(error.message || ""))
+);
+const asNetworkError = (error) => Object.assign(error instanceof Error ? error : new Error(error?.message || "Failed to fetch"), { network: true });
+
 // The server answered that the session is no longer valid (expired, revoked, user deleted).
 const isRejectedSession = (error) => Number(error?.status) >= 400 && Number(error?.status) < 500;
 
@@ -53,10 +65,11 @@ export const authService = {
   async getCurrentUser() {
     const client = requireSupabase();
     const { data: sessionData, error: sessionError } = await client.auth.getSession();
-    if (sessionError) throw sessionError;
+    if (sessionError) throw isNetworkError(sessionError) ? asNetworkError(sessionError) : sessionError;
     if (!sessionData.session) return null;
     const { data: authData, error: authError } = await client.auth.getUser();
     if (authError) {
+      if (isNetworkError(authError)) throw asNetworkError(authError);
       if (isRejectedSession(authError)) throw Object.assign(authError, { accessDenied: true });
       throw authError;
     }
@@ -82,6 +95,7 @@ export const authService = {
       .maybeSingle();
     if (profileError) {
       logAuthLookupFailure("workspace membership lookup", profileError);
+      if (isNetworkError(profileError)) throw asNetworkError(profileError);
       throw new Error("Could not verify your workspace membership. Please try again or contact an administrator.");
     }
     if (!profile) {
@@ -114,6 +128,7 @@ export const authService = {
       .single();
     if (accountProfileError) {
       logAuthLookupFailure("account profile lookup", accountProfileError);
+      if (isNetworkError(accountProfileError)) throw asNetworkError(accountProfileError);
       if (accountProfileError.code === "PGRST116") {
         throw accessDenied("Your workspace membership is active, but its account profile is missing or inconsistent. Contact an administrator.");
       }

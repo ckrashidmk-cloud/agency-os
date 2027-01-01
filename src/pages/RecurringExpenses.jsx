@@ -128,7 +128,7 @@ export default function RecurringExpenses() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.includes(params.get("tab")) ? params.get("tab") : "this-month";
   const setTab = (value) => setParams((current) => { const next = new URLSearchParams(current); next.set("tab", value); return next; }, { replace: true });
-  const { state, recheck } = useMigrationReady(user?.id, RECURRING_EXPENSE_MIGRATION);
+  const { state, recheck } = useMigrationReady(user, RECURRING_EXPENSE_MIGRATION);
   const [data, setData] = useState({ items: [], expenses: [], users: [], people: [], payslips: [] });
   const [loadedKeys, setLoadedKeys] = useState([]);
   const [failures, setFailures] = useState([]);
@@ -211,7 +211,7 @@ export default function RecurringExpenses() {
   });
 
   const skip = (entry) => change(entry.key, async () => {
-    await update(entry.item, skipPatch(entry.item, entry.period));
+    await update(entry.item, skipPatch(entry.item, entry.period, today));
     toast({
       title: `Skipped ${formatDate(entry.period)}`,
       description: `${entry.item.name} is not paid this time.`,

@@ -34,7 +34,7 @@ const readView = () => {
 export default function Leads() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const migration = useMigrationReady(user?.id, LEADS_MIGRATION);
+  const migration = useMigrationReady(user, LEADS_MIGRATION);
   if (migration.state !== "ready") {
     return (
       <div className="p-4 md:p-6">

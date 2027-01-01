@@ -42,6 +42,7 @@ async function invoke(action, settings) {
   if (error) {
     let detail = error.message;
     let plain = "";
+    let unreachable = false;
     if (typeof error.context?.clone === "function") {
       try {
         const context = error.context;
@@ -59,11 +60,13 @@ async function invoke(action, settings) {
         }
       }
     } else if (/failed to send a request/i.test(detail)) {
+      unreachable = true;
       plain = "Could not reach the sign-in settings service. Check your connection and try again.";
       detail = await diagnoseFunctionEndpoint()
         || "Could not reach the Supabase manage-auth-settings Edge Function. Check that it is deployed and that its CORS settings allow this app's origin.";
     }
-    if (plain) throw technicalError(plain, detail);
+    // Could not reach it at all (no connection): marked, so a sign-in check tries again.
+    if (plain) throw Object.assign(technicalError(plain, detail), unreachable ? { network: true } : {});
     throw new Error(detail || "Authentication settings could not be loaded.");
   }
   return data;

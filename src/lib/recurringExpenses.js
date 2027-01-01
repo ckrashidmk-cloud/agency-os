@@ -9,6 +9,9 @@
 //   pauses          [{ from, to }]: due dates inside a pause are left out
 //   stopped_on      due dates after it are left out
 //   skipped_periods due dates skipped this time (Undo takes one back out)
+//   skipped_on      { due date: the day it was skipped }, so a bill from an earlier month
+//                   skipped this month still shows this month (skips made before this
+//                   field existed have no date and show only in their own month)
 //
 // It is a plan, never money spent. Financials, Reports and Net Profit count only
 // Expense records. Marking a due date paid makes ONE normal Expense (id fixed as
@@ -187,13 +190,16 @@ export function thisMonth({ items = [], expenses = [], people = [], payslips = [
   const month = today.slice(0, 7);
   const start = `${month}-01`;
   const end = monthEnd(month);
-  // Due before this month: still unpaid (overdue), or paid this month (shown as paid in
-  // the month it was paid). A bill is in one of these lists only, so no total counts it twice.
+  // Due before this month: still unpaid (overdue), paid this month (shown as paid in the
+  // month it was paid), or skipped this month (shown as skipped, counted in no total).
+  // A bill is in one of these lists only, so no total counts it twice.
   const earlier = billEntries(items, expenses, earliestDue(items, today), addDaysISO(start, -1), today);
   const overdue = earlier.filter((entry) => entry.state === "overdue");
   const paidLate = earlier.filter((entry) => entry.state === "paid" && entry.expense.date_incurred >= start && entry.expense.date_incurred <= end);
+  const inMonth = (date) => Boolean(date) && date >= start && date <= end;
+  const skippedLate = earlier.filter((entry) => entry.state === "skipped" && inMonth((entry.item.skipped_on || {})[entry.period]));
   const current = billEntries(items, expenses, start, end, today);
-  const bills = [...overdue, ...paidLate].sort((a, b) => a.period.localeCompare(b.period) || String(a.item.name).localeCompare(String(b.item.name))).concat(current);
+  const bills = [...overdue, ...paidLate, ...skippedLate].sort((a, b) => a.period.localeCompare(b.period) || String(a.item.name).localeCompare(String(b.item.name))).concat(current);
   const salaries = salaryEntries({ people, payslips, month, workspace });
   let toPay = 0;
   let paid = 0;
@@ -299,6 +305,7 @@ export function itemRecord(form, existing = null, today = todayISO(), workspace 
     tracking_from: existing?.tracking_from || today,
     pauses: existing?.pauses || [],
     skipped_periods: existing?.skipped_periods || [],
+    skipped_on: existing?.skipped_on || {},
     ...(existing?.stopped_on ? { stopped_on: existing.stopped_on } : {}),
   };
 }
@@ -311,8 +318,14 @@ export const resumePatch = (item, today = todayISO()) => ({
 });
 /** Stop: no due dates after today. Earlier unpaid ones can still be paid. */
 export const stopPatch = (item, today = todayISO()) => ({ ...(item.status === "paused" ? resumePatch(item, today) : {}), status: "stopped", stopped_on: today });
-export const skipPatch = (item, period) => ({ skipped_periods: [...new Set([...(item.skipped_periods || []), period])].sort() });
-export const unskipPatch = (item, period) => ({ skipped_periods: (item.skipped_periods || []).filter((date) => date !== period) });
+export const skipPatch = (item, period, today = todayISO()) => ({
+  skipped_periods: [...new Set([...(item.skipped_periods || []), period])].sort(),
+  skipped_on: { ...(item.skipped_on || {}), [period]: (item.skipped_on || {})[period] || today },
+});
+export const unskipPatch = (item, period) => {
+  const { [period]: _undone, ...skippedOn } = item.skipped_on || {};
+  return { skipped_periods: (item.skipped_periods || []).filter((date) => date !== period), skipped_on: skippedOn };
+};
 
 export const expenseIdFor = (item, period) => `recurring-${item.id}-${period}`;
 

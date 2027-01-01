@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
+import NoConnection from '@/components/NoConnection';
 
 const DefaultFallback = () => (
   <div className="fixed inset-0 flex items-center justify-center">
@@ -10,13 +11,18 @@ const DefaultFallback = () => (
 );
 
 export default function ProtectedRoute({ fallback = <DefaultFallback />, unauthenticatedElement }) {
-  const { isAuthenticated, isLoadingAuth, authChecked, authError, checkUserAuth, isDevelopmentAuthBypass } = useAuth();
+  const { isAuthenticated, isLoadingAuth, authChecked, authError, authRetrying, checkUserAuth, retryAuth, isDevelopmentAuthBypass } = useAuth();
 
   useEffect(() => {
     if (!authChecked && !isLoadingAuth) {
       checkUserAuth();
     }
   }, [authChecked, isLoadingAuth, checkUserAuth]);
+
+  // The check could not reach the server: stay here, show nothing private, try again.
+  if (authError?.type === 'offline') {
+    return <NoConnection message={authError.message} retrying={authRetrying} onRetry={() => (retryAuth || checkUserAuth)()} />;
+  }
 
   if (isLoadingAuth || !authChecked) {
     return fallback;

@@ -33,7 +33,7 @@ export default function Services() {
   const [editing, setEditing] = useState(null);
   const [rates, setRates] = useState({});
   // Rates are admin-only records once the database update has run.
-  const { state: ratesState } = useMigrationReady(isAdmin ? user?.id : null, RECURRING_MIGRATION);
+  const { state: ratesState } = useMigrationReady(isAdmin ? user : null, RECURRING_MIGRATION);
   const ratesReady = isAdmin && ratesState === "ready";
 
   const load = async () => {

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { authService, isAccessDenied } from "@/lib/authService";
+import { authService, isAccessDenied, isNetworkError } from "@/lib/authService";
 import { isDevelopmentAuthBypass, isSupabaseConfigured } from "@/lib/supabaseClient";
 
 const AuthContext = createContext(null);
@@ -13,8 +13,12 @@ const USER_FIELDS = [
 const fingerprint = (user) => JSON.stringify(USER_FIELDS.map((key) => user?.[key] ?? null));
 export const sameUser = (a, b) => Boolean(a && b) && fingerprint(a) === fingerprint(b);
 
-// After a failed background check (a lost connection), try again after these waits.
+// After a failed check (a lost connection), try again after these waits.
 export const RETRY_DELAYS_MS = [5000, 15000, 30000, 60000];
+
+// The first check could not reach the server: nobody is signed in on screen (no private
+// data), the address stays, and ProtectedRoute shows this with Try again.
+export const OFFLINE_ERROR = Object.freeze({ type: "offline", message: "No connection. Trying again…" });
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -27,6 +31,10 @@ export const AuthProvider = ({ children }) => {
   const generation = useRef(0);
   const retryTimer = useRef(null);
   const retryCount = useRef(0);
+  // True while the first check is waiting for the connection: retries keep the
+  // "No connection" screen instead of swapping it for the loading spinner.
+  const offline = useRef(false);
+  const [retrying, setRetrying] = useState(false);
 
   const clearRetry = useCallback(() => {
     clearTimeout(retryTimer.current);
@@ -35,6 +43,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const signedOut = useCallback((error = null) => {
+    offline.current = false;
     userRef.current = null;
     setUser(null);
     setIsAuthenticated(false);
@@ -87,8 +96,12 @@ export const AuthProvider = ({ children }) => {
     const id = ++generation.current;
     if (!quiet) {
       if (force) userRef.current = null;
-      setIsLoadingAuth(true);
-      setAuthError(null);
+      if (offline.current) {
+        setRetrying(true);
+      } else {
+        setIsLoadingAuth(true);
+        setAuthError(null);
+      }
     }
     const promise = (async () => {
       try {
@@ -99,6 +112,7 @@ export const AuthProvider = ({ children }) => {
           signedOut();
           return null;
         }
+        offline.current = false;
         const kept = sameUser(userRef.current, next) ? userRef.current : next;
         userRef.current = kept;
         setUser(kept);
@@ -117,6 +131,22 @@ export const AuthProvider = ({ children }) => {
           retryTimer.current = setTimeout(() => checkUserAuth({ background: true }), delay);
           return userRef.current;
         }
+        if (isNetworkError(error)) {
+          // The first check could not reach the server. Not an answer: stay on this
+          // address, show nobody's data, and try again.
+          console.warn("Account check could not reach the server; trying again:", error?.message || error);
+          offline.current = true;
+          userRef.current = null;
+          setUser(null);
+          setIsAuthenticated(false);
+          setAuthError(OFFLINE_ERROR);
+          setAuthChecked(true);
+          const delay = RETRY_DELAYS_MS[Math.min(retryCount.current, RETRY_DELAYS_MS.length - 1)];
+          retryCount.current += 1;
+          clearTimeout(retryTimer.current);
+          retryTimer.current = setTimeout(() => checkUserAuth(), delay);
+          return null;
+        }
         console.error("Authentication check failed:", error);
         clearRetry();
         signedOut({ type: "auth_required", message: error?.message || "Could not verify your account." });
@@ -124,7 +154,10 @@ export const AuthProvider = ({ children }) => {
       } finally {
         if (id === generation.current) {
           inFlight.current = null;
-          if (!quiet) setIsLoadingAuth(false);
+          if (!quiet) {
+            setIsLoadingAuth(false);
+            setRetrying(false);
+          }
         }
       }
     })();
@@ -177,6 +210,12 @@ export const AuthProvider = ({ children }) => {
     }
   }, [clearRetry, signedOut]);
 
+  /** Try again now (the "Try again" button); the waits start over if it fails. */
+  const retryAuth = useCallback(() => {
+    clearRetry();
+    return checkUserAuth();
+  }, [checkUserAuth, clearRetry]);
+
   const navigateToLogin = useCallback(() => {
     window.location.assign("/login");
   }, []);
@@ -188,11 +227,13 @@ export const AuthProvider = ({ children }) => {
     isLoadingPublicSettings: false,
     authError,
     authChecked,
+    authRetrying: retrying,
     isDevelopmentAuthBypass,
     checkUserAuth,
+    retryAuth,
     navigateToLogin,
     logout,
-  }), [user, isAuthenticated, isLoadingAuth, authError, authChecked, checkUserAuth, navigateToLogin, logout]);
+  }), [user, isAuthenticated, isLoadingAuth, authError, authChecked, retrying, checkUserAuth, retryAuth, navigateToLogin, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

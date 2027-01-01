@@ -16,7 +16,7 @@ async function copy(text) {
  */
 export function useClientRequestActions({ isAdmin, userId, clients, agencyName }) {
   const { toast } = useToast();
-  const ready = useMigrationReady(isAdmin ? userId : null, REQUEST_LINKS_MIGRATION).state === "ready";
+  const ready = useMigrationReady(isAdmin && userId ? { id: userId, role: "admin" } : null, REQUEST_LINKS_MIGRATION).state === "ready";
   const [states, setStates] = useState({});
   const [pasteFor, setPasteFor] = useState(null);
 

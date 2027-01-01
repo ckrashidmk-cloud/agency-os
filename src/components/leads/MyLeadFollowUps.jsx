@@ -10,9 +10,10 @@ import { LEADS_MIGRATION, followUpsDue, leadName } from "@/lib/leads";
 import QuickAddLead from "@/components/leads/QuickAddLead";
 
 /** My Day: your own lead follow-ups due today or overdue, and Quick add. */
-export default function MyLeadFollowUps({ userId, services = [] }) {
+export default function MyLeadFollowUps({ user, services = [] }) {
+  const userId = user?.id;
   const { isModuleEnabled } = useWorkspaceSettings();
-  const ready = useMigrationReady(userId, LEADS_MIGRATION).state === "ready";
+  const ready = useMigrationReady(user, LEADS_MIGRATION).state === "ready";
   const enabled = ready && isModuleEnabled("leads");
   const [leads, setLeads] = useState(undefined);
   const [failed, setFailed] = useState(false);

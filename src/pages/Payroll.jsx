@@ -431,7 +431,7 @@ function GovernmentTab({ payslips, expenses, onPay }) {
 function AdminPayroll({ user }) {
   const { settings } = useWorkspaceSettings();
   const { toast } = useToast();
-  const ready = useMigrationReady(user.id, PAYROLL_MIGRATION);
+  const ready = useMigrationReady(user, PAYROLL_MIGRATION);
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = TABS.some((item) => item.id === searchParams.get("tab")) ? searchParams.get("tab") : "month";
   const month = /^\d{4}-\d{2}$/.test(searchParams.get("month") || "") ? searchParams.get("month") : monthISO();

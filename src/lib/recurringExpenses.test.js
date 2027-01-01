@@ -175,6 +175,29 @@ describe("this month", () => {
     expect(unpaid.paid).toBe(0);
   });
 
+  it("a bill from last month skipped this month stays visible as skipped, in no total", () => {
+    const rent = item({ first_due_date: "2026-12-29", tracking_from: "2026-12-01" });
+    const skipped = { ...rent, ...skipPatch(rent, "2026-12-29", "2027-01-02") };
+    expect(skipped.skipped_on).toEqual({ "2026-12-29": "2027-01-02" });
+    const january = thisMonth({ items: [skipped], today: "2027-01-02" });
+    expect(january.bills.map((entry) => `${entry.period} ${entry.state}`)).toEqual(["2026-12-29 skipped", "2027-01-29 upcoming"]);
+    expect(january.toPay).toBe(30000);
+    expect(january.paid).toBe(0);
+    expect(january.total).toBe(30000);
+    expect(january.missing).toEqual([]);
+    expect(comingMonths({ items: [skipped], count: 1, today: "2027-01-02" }).months[0].total).toBe(30000);
+    // Gone the month after; skipped last month (or before skip dates were kept): not shown.
+    expect(thisMonth({ items: [skipped], today: "2027-02-01" }).bills.map((entry) => entry.period)).toEqual(["2027-01-29", "2027-02-28"]);
+    const skippedInDecember = { ...rent, ...skipPatch(rent, "2026-12-29", "2026-12-30") };
+    expect(thisMonth({ items: [skippedInDecember], today: "2027-01-02" }).bills.map((entry) => entry.period)).toEqual(["2027-01-29"]);
+    const oldSkip = { ...rent, skipped_periods: ["2026-12-29"] };
+    expect(thisMonth({ items: [oldSkip], today: "2027-01-02" }).bills.map((entry) => entry.period)).toEqual(["2027-01-29"]);
+    // Undo takes the date away too, and it is overdue again.
+    const undone = { ...skipped, ...unskipPatch(skipped, "2026-12-29") };
+    expect(undone.skipped_on).toEqual({});
+    expect(thisMonth({ items: [undone], today: "2027-01-02" }).bills.map((entry) => `${entry.period} ${entry.state}`)).toEqual(["2026-12-29 overdue", "2027-01-29 upcoming"]);
+  });
+
   it("an item in another currency without a rate is shown as missing a rate, never added", () => {
     const tool = item({ id: "r3", name: "Design tool", category: "software", currency: "USD", amount: 20, first_due_date: "2026-03-20" });
     const result = thisMonth({ items: [tool], today: "2026-03-10" });

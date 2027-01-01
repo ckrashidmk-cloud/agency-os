@@ -32,7 +32,7 @@ function recordsProgressText(progress) {
 export function BackupReminder() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const migration = useMigrationReady(isAdmin ? user?.id : null, BACKUP_MIGRATION);
+  const migration = useMigrationReady(isAdmin ? user : null, BACKUP_MIGRATION);
   const [last, setLast] = useState(undefined);
   useEffect(() => {
     if (!isAdmin || migration.state !== "ready") return undefined;
@@ -54,7 +54,7 @@ export function BackupReminder() {
 export default function BackupPanel({ downloadRecords = downloadRecordsBackup, downloadFiles = downloadFilesBackup, loadLast = loadLastBackups }) {
   const { user } = useAuth();
   const { settings } = useWorkspaceSettings();
-  const migration = useMigrationReady(user?.id, BACKUP_MIGRATION);
+  const migration = useMigrationReady(user, BACKUP_MIGRATION);
   const [last, setLast] = useState(null);
   const [lastError, setLastError] = useState("");
   const [busy, setBusy] = useState("");

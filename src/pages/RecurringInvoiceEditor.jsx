@@ -55,7 +55,7 @@ export default function RecurringInvoiceEditor() {
   const { user } = useAuth();
   const lookups = useLookups();
   const { toast } = useToast();
-  const { state, recheck } = useMigrationReady(user?.id, RECURRING_MIGRATION);
+  const { state, recheck } = useMigrationReady(user, RECURRING_MIGRATION);
   const [record, setRecord] = useState(null);
   const [form, setForm] = useState(blankForm);
   const [sources, setSources] = useState({ templates: [], invoices: [] });

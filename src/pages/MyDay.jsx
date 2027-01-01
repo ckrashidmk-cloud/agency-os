@@ -371,7 +371,7 @@ export default function MyDay() {
         {quickError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{quickError}</p>}
       </form>
 
-      {user?.id && <MyLeadFollowUps userId={user.id} services={lookups.services || []} />}
+      {user?.id && <MyLeadFollowUps user={user} services={lookups.services || []} />}
 
       {myContentCount > 0 && (
         <section className="mb-6 rounded-xl border p-4" aria-labelledby="my-content-heading">
